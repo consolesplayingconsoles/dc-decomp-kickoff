@@ -313,10 +313,11 @@ The ten steps, in order. Each one is announced and closed as the section above s
    points at an entry). Expect hundreds, about half backed by a pointer. They matter for C units, whose ends must be function boundaries. Report the count
    and leave the list for review: adding an entry never changes the bytes (still `MATCH`), only
    `python3 tools/progress.py` gives the starting state.
-   Then the routines listed code reaches or hands on: `python3 tools/common/boundaries.py --discover --values > candidates.txt`
-   (what it jumps or calls to, and the code addresses in pool words it loads and passes on: callbacks, state handlers), then
-   `python3 tools/common/boundaries.py candidates.txt` (the plan: each candidate checked, data refused) and `--apply`, `split_asm.py`,
-   `bash build.sh` (`MATCH`). Run it twice: a routine named only by another unlisted one shows in the second round. Without the
+   Then the routines listed code reaches or hands on: `python3 tools/common/boundaries.py --discover --values --apply`
+   (what it jumps or calls to, and the code addresses in pool words it loads and passes on: callbacks, state handlers; each candidate
+   checked, data refused; round after round until one adds nothing, since a routine named only by another unlisted one shows later),
+   then `split_asm.py` and `bash build.sh` (`MATCH`). To read the plan first, leave `--apply` out, write the output to a file and give
+   `boundaries.py` the file. Without the
    values, Jet Set Radio's 830 such routines (151 KB) stayed unlisted until the build from C (step 8) refused to hand on their addresses;
    from the executable alone the first round names 816 of them.
    Then `python3 tools/1-2-baseline/checksizes.py --extend --write`, `split_asm.py` and `bash build.sh` (`MATCH`): the analysis
@@ -439,6 +440,9 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 - **Polish.** `python3 tools/5-generated/gen_equiv --direct` / `--retest` widen the cases, guided by how much of the original they run, and list functions whose C fails on them.
 - **Do not lose work.** `state/kept` and `gen_equiv --recheck` keep and re-check what failed; `tools/common/consistency.py --fix` after overlapping runs; run in byte batches (`GEN_BATCH`); `tools/5-generated/remaining.py --table` shows where every function stands.
 - **The SDK's C in its own folder.** The generator writes into `src/`, which is the game's own code. A function inside a library block of `sdk.txt` is the SDK's: its C belongs in `sdk/<library>/` (`sdk/shinobi/`, `sdk/kamui/`, `sdk/naomi/`, `sdk/sofdec/`, `sdk/runtime/`, `sdk/boot/`). `python3 tools/5-generated/sdk_place.py` prints the plan, `--fix` moves each file (or splits a file that mixes libraries, its cases following each function). Run it after each generator run, before the step's report.
+- **Unlisted routines, after every generation or regeneration.** The agent runs `python3 tools/common/boundaries.py --discover --values`
+  and `python3 tools/5-generated/rawcalls.py`, and deals with what they list before going on (a routine the C reaches and
+  `functions.txt` does not list stops the build from C much later).
 - End the step with `python3 tools/progress.py` and the instruction coverage `equiv.py` reports.
 
 ### Step 6: Experience-driven agentic decomp
@@ -697,7 +701,7 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/8-build/relocptr.py`               | in the repo: pointer words to game functions, in what stays where it is, follow the functions |
 | `scripts/tools/8-build/codeconsts.py`             | in the repo: C that reads a constant from the original's code by its address (a literal pool the build overwrites): lists them, `--write` puts the values in |
 | `scripts/tools/8-build/retcheck.py`               | in the repo: each function's result register from the original's code before its `rts` against its C declaration; `make c` and the pre-commit hook run it, a mismatch refuses |
-| `scripts/tools/8-build/protocheck.py`             | in the repo: calls that pass fewer stack words or argument registers than the callee takes; `--lost` keeps the ones where the original sets the register before the call, which `consistency.py` lists as `short call` and `--fix` hands back to the generator; a callee with no C in `src/` (library code kept as the original) is checked on the registers its original reads at its entry |
+| `scripts/tools/8-build/protocheck.py`             | in the repo: calls that pass fewer stack words or argument registers than the callee takes, also with no declaration, one inside the function, a `(...)` that the definition does not have, or through a cast (an empty `()` is left alone), and values loaded right before a call and passed nowhere; `--lost` keeps the ones where the original sets the register before the call, which `consistency.py` lists as `short call` and `--fix` hands back to the generator; `consistency.py` prints the rest as `short, listed`, some of them harmless; a callee with no C in `src/` (library code kept as the original) is checked on the registers its original reads at its entry |
 | `scripts/tools/8-build/disc.py`                   | in the repo: `make disc` runs it. Builds the way `status.txt`'s `MODE` says and writes the result into a copy of the disc: `equivalent` (or no MODE line) is `make c`; `matching` is `build.sh`, then `build_overlays.sh` when the repo has overlays, which must match |
 | `scripts/tools/common/layout.py`                  | in the repo: reads `layout.txt` (the regions the build and the cases need) |
 | `scripts/tools/8-build/PROMPT_triage.md`               | a prompt to hand an agent: a build from C that stopped, traced from its own message to the step that fixes it |
@@ -709,7 +713,7 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 |--------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `scripts/tools/progress.py`                | in the repo: done (equivalent C), matching C, named functions and globals, documented. "done: equivalent C" stays the first row of the first section: Pluto finds the main metric by that label                                                                                                  |
 | `scripts/tools/toolpath.py`                | in the repo: every tools folder on the import path, so a tool imports another by name |
-| `scripts/tools/common/boundaries.py`              | in the repo: function boundaries from reachability: which addresses are functions of their own (`--apply` writes `functions.txt`); `--discover [--values]` names the candidates (what listed code jumps or calls to; with `--values`, also the code addresses in pool words it loads and hands on); a `bra` or a conditional branch to another listed function is a tail jump, not more of the function |
+| `scripts/tools/common/boundaries.py`              | in the repo: function boundaries from reachability: which addresses are functions of their own (`--apply` writes `functions.txt`); `--discover [--values]` names the candidates (what listed code jumps or calls to; with `--values`, also the code addresses in pool words it loads and hands on); a `bra` or a conditional branch to another listed function is a tail jump, not more of the function; `--discover --gaps` adds the searches `missed_funcs.py` prints (data pointers, prologues and leaves in gaps) |
 | `scripts/tools/common/rename.py`                  | in the repo: rename functions and globals everywhere at once |
 | `scripts/tools/common/consistency.py`, `ledger.py`, `status.py`, `watch.py` | in the repo: C and cases agree; nothing learnt about a function is lost; what is running; progress of a run |
 | `template/setup.sh`                  | in the repo: extract + verify the user's executable, regenerate `asm/` and `text-map/`                                                                                                                                                                                                           |

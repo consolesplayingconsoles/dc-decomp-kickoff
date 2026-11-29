@@ -3,7 +3,9 @@
 
     python3 tools/common/boundaries.py candidates.txt            report the plan
     python3 tools/common/boundaries.py candidates.txt --apply    write functions.txt (a copy is kept in build/functions.before-boundaries)
-    python3 tools/common/boundaries.py --discover [--values]    print the candidates the listed code points at: one line per address
+    python3 tools/common/boundaries.py --discover [--values] [--gaps] --apply
+                                                                the two steps above, again and again until a round adds nothing
+    python3 tools/common/boundaries.py --discover [--values] [--gaps]    print the candidates the listed code points at: one line per address
                                                                 (a candidates file; `> candidates.txt` and run the two lines above)
 
 --discover names the addresses to ask about: every listed entry is walked, and an address in a gap (inside no listed range) that its code
@@ -11,6 +13,9 @@
 42-byte routine after the 34-byte FUN_0c0b817c that two `bra` of FUN_0c0b857c jump to: unlisted, so the generator wrote the four
 functions it jumps to inline). A forward `bra` into a gap that the function's own branches reach is more of that function, not a candidate.
 The checks below then accept or refuse each one.
+
+--gaps adds what no listed code names (gap_candidates, the rules missed_funcs.py prints): a word pointing into a gap or into a listed
+body, a prologue or a tiny leaf right after something that ends a function, an address the C names. Noisier: read the plan.
 
 candidates.txt: one address per line (hex), optionally followed by a name; # starts a comment. For each address the tool checks
 that it begins a function, by what the code can do rather than by how it looks:
@@ -32,18 +37,21 @@ import toolpath  # noqa: E402,F401
 import os
 import re
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shdis
+import layout  # noqa: E402
 
 def mirror(a):
     """The address in the 0C mirror of the same RAM (layout.mirror): the build tools work in 0C, a game linked at 8C lists 8c."""
     return (a & 0x1FFFFFFF) | 0x0C000000
 
 
-BASE = mirror(int(open('BASE').read().strip(), 16))
-BIN = open('1ST_READ.BIN', 'rb').read()
+# read from the repo this runs in; missed_funcs.py imports gap_candidates and gives it the bytes itself, from anywhere
+BASE = mirror(int(open('BASE').read().strip(), 16)) if os.path.exists('BASE') else 0
+BIN = open('1ST_READ.BIN', 'rb').read() if os.path.exists('1ST_READ.BIN') else b''
 
 
 def word(a):
@@ -64,7 +72,8 @@ _held = {}
 
 def reach(start, stop_at=None, tails=(), funcs=None, bra_tails=()):
     """(end, flags): the end of the code reachable from start by its own branches (calls are not followed), the set of reached
-    addresses, and what was seen: 'table' (a jump through a register), 'off' (ran past stop_at or the executable).
+    addresses, and what was seen: 'table' (a jump through a register that is neither a jump table nor an address of this function's
+    own code: its arms are followed, shdis.switch_at), 'off' (ran past stop_at or the executable).
     tails: entry addresses a `bra` to is a tail jump into that function, not more of this one (Zombie Revenge 0C04179C ends with
     `bra FUN_0c041f2a`, a function after it: followed, it ran into that entry and seven functions the C calls stayed unlisted).
     bra_tails: the same for an unconditional `bra` only (a conditional branch to it stays a branch of this function): the entries and the
@@ -72,8 +81,13 @@ def reach(start, stop_at=None, tails=(), funcs=None, bra_tails=()):
     routine, not a label of the holder)."""
     seen, todo, flags, end = set(), [start], set(), start
     top = BASE + len(BIN)
+    # where this function can reach at most: its listed end, else the next entry a jump to which is a tail jump (a jump table's
+    # entries and a jump to its own label are read inside this range: shdis.switch_at, shdis.track)
+    later = [t for t in set(tails) | set(bra_tails) if t > start]
+    hi = stop_at if stop_at is not None else min(later) if later else top
     while todo:
         a = todo.pop()
+        regval = {}
         while True:
             if a in seen:
                 break
@@ -85,6 +99,7 @@ def reach(start, stop_at=None, tails=(), funcs=None, bra_tails=()):
             text, pool, psize, target = shdis.decode(w, a)
             m = text.split()[0] if text else ''
             end = max(end, a + 2)
+            shdis.track(regval, text or '', pool, target, BIN, BASE)
             if funcs is not None:
                 # data that happens to decode (a table of floats, a model: Zombie Revenge 0C0F4310 and nine more were listed as functions
                 # because the walk reached something like a return; the build then rewrote their bytes as branches and pool loads and
@@ -130,7 +145,15 @@ def reach(start, stop_at=None, tails=(), funcs=None, bra_tails=()):
             if m in ('jmp', 'braf'):
                 seen.add(a + 2)
                 end = max(end, a + 4)
-                flags.add('table')
+                sw = shdis.switch_at(BIN, BASE, a, start, min(hi, top))
+                mj = re.match(r'jmp @r(\d+)$', text)
+                v = regval.get(int(mj.group(1))) if mj else None
+                if sw:                                 # a jump table: its arms are more of this function
+                    todo.extend(sw['targets'])
+                elif v is not None and start <= mirror(v) < min(hi, top) and not v & 1:
+                    todo.append(mirror(v))             # a jump to its own code, by this or another of its addresses
+                else:
+                    flags.add('table')                 # through a register nothing explains: the extent is not known
                 break
             if m in ('jsr', 'bsr', 'bsrf'):
                 seen.add(a + 2)
@@ -212,6 +235,120 @@ def discover(values=False):
     return found
 
 
+def gap_candidates(exe, base, funcs):
+    """{address: (the entry it follows or is inside, {reasons})}: where code no entry owns may start a routine, from the bytes and the
+    entries funcs [(address, size, name)] sorted: words pointing into a gap, a prologue or a tiny leaf right after something that ends
+    a function, a word pointing inside a listed body, an address the C names. Candidates only: the plan checks each one
+    (main), and missed_funcs.py prints the same ones."""
+    end = base + len(exe)
+    gaps = []                                      # every gap; small ones (under 2 KB) are pools and
+    for i, (a, size, name) in enumerate(funcs):     # padding, a big one is data or whole missed functions
+        nxt = funcs[i + 1][0] if i + 1 < len(funcs) else end
+        if a + size < nxt:
+            gaps.append((a + size, nxt, name))
+    small = lambda g: g[1] - g[0] < 0x800
+
+    def in_gap(x):
+        lo, hi = 0, len(gaps)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if gaps[mid][1] <= x: lo = mid + 1
+            else: hi = mid
+        return gaps[lo] if lo < len(gaps) and gaps[lo][0] <= x < gaps[lo][1] else None
+
+    starts = [a for a, s, n in funcs]
+    import bisect
+    sizes_all = {a: s_ for a, s_, n in funcs}
+    def owner(x):
+        i = bisect.bisect_right(starts, x) - 1
+        return starts[i] if i >= 0 else None
+
+    def in_body(x, f):                             # x inside f's analysed bytes (its own switch tables live there)
+        return f is not None and f <= x < f + sizes_all.get(f, 0)
+
+
+    def hw(x):
+        return struct.unpack_from('<H', exe, x - base)[0]
+
+    PUSH = {0x4f22} | {0x2f06 | (r << 4) for r in range(8, 15)} | {0xff0b | (r << 4) for r in range(12, 16)}
+    # sts.l pr,@-r15 / mov.l rN,@-r15 / fmov.s frN,@-r15 (fr12-fr15: Virtua Tennis 8c0c4c84 saves fr15 first)
+    def ends(op):                                  # rts, a tail jump (jmp @rN, braf rN) or bra: a delay slot follows
+        return op == 0x000b or op & 0xf0ff in (0x402b, 0x0023) or op >> 12 == 0xa
+
+
+    def looks_like_entry(x):                       # right after an ending branch and its delay slot, or a prologue
+        return (x >= base + 4 and ends(hw(x - 4))) or hw(x) in PUSH or (hw(x) >> 8 == 0x7f and hw(x) & 0x80)
+    found = {}
+    # 1. pointers into gaps (any 4-byte-aligned word, with the cached/uncached mirrors folded)
+    for o in range(0, len(exe) - 3, 4):
+        v = struct.unpack_from('<I', exe, o)[0]
+        t = (v & 0x1fffffff) | (base & 0xe0000000)
+        if base <= t < end and not t & 1:
+            g = in_gap(t)
+            if g and hw(t) not in (0x0009, 0xeeee, 0x0000) and not in_body(base + o, owner(t)) and \
+                    (small(g) or looks_like_entry(t)):       # in a big gap only what looks like an entry
+                found.setdefault(t, set()).add('pointed to from %08x' % (base + o))
+    # 2. a function start or a tiny leaf, right after something that ends a function: an rts and its
+    #    delay slot, nop/0xEEEE padding, or a literal-pool word holding an address
+    def after_end(x):
+        if x >= base + 4 and ends(hw(x - 4)):
+            return True
+        if hw(x - 2) in (0x0009, 0xeeee, 0x0000):     # nop, 0xEEEE or zero padding
+            return True
+        if not x & 3:
+            w = struct.unpack_from('<I', exe, x - 4 - base)[0]
+            return base <= ((w & 0x1fffffff) | (base & 0xe0000000)) < base + 0x1000000
+        return False
+    for lo, hi, name in filter(small, gaps):
+        for x in range(lo, hi - 2, 2):
+            if not after_end(x):
+                continue
+            if hw(x) in PUSH or (hw(x) >> 8 == 0x7f and hw(x) & 0x80):     # add #-n,r15
+                found.setdefault(x, set()).add('function start')
+            elif hw(x) >> 12 == 0xd and hw(x + 2) == 0x000b:
+                found.setdefault(x, set()).add('leaf: pool load + rts')
+    # 3. pointers into an analysed body (not its start): a merged function, if it looks like an entry
+    sizes = {a: s_ for a, s_, n in funcs}
+    names = {a: n for a, s_, n in funcs}
+    for o in range(0, len(exe) - 3, 4):
+        v = struct.unpack_from('<I', exe, o)[0]
+        t = (v & 0x1fffffff) | (base & 0xe0000000)
+        if not (base <= t < end) or t & 1 or t in sizes:
+            continue
+        f = owner(t)
+        if f is None or not (f < t < f + sizes[f]) or owner(base + o) == f:
+            continue
+        if looks_like_entry(t):
+            found.setdefault(t, set()).add('pointed to from %08x, inside %s (merged?)' % (base + o, names[f]))
+    # 4. numbers the C names (src/*.c, once there is C): a call or a table through an address no word holds (Virtua Tennis: a call to
+    #    8c0c4c84, floats read at 8c089f00 with the function 8c089f20 behind them; the build copied each up to the next entry as data).
+    #    A number at a pool word also gives the first function start after it in the same gap.
+    LIT = re.compile(r'(?<![\w.])0[xX]([0-9A-Fa-f]{7,8})\b(?![.\w])')
+    for f in sorted(layout.c_files()):
+        for i, line in enumerate(open(f, errors='replace'), 1):
+            if line.lstrip().startswith(('/*', '*', '//')):
+                continue
+            for m in LIT.finditer(line):
+                v = int(m.group(1), 16)
+                t = (v & 0x1fffffff) | (base & 0xe0000000)
+                g = in_gap(t) if base <= t < end and not t & 1 and (v >> 24) in (0x0c, 0x8c, 0xac) else None
+                if not g or not small(g):          # a big gap is data the C reads by address (Virtua Tennis: 50 such after _mvsto2b)
+                    continue
+                why = 'named in %s:%d' % (os.path.basename(f), i)
+                if looks_like_entry(t):
+                    found.setdefault(t, set()).add(why)
+                    continue
+                for x in range(t + 2, g[1] - 2, 2):
+                    if hw(x) in PUSH or (hw(x) >> 8 == 0x7f and hw(x) & 0x80):
+                        found.setdefault(x, set()).add('after a pool %s' % why)
+                        break
+    out = {}
+    for x in found:
+        g = in_gap(x)
+        out[x] = (g[2] if g else names.get(owner(x), '?'), found[x])
+    return out
+
+
 def not_an_entry(a, size):
     """Why code at a, reached by its own branches up to size bytes, is a piece of a function that starts earlier, or None (the three
     wrong Virtua Tennis entries of 2026-10-31): an undecodable word before its first branch (8c0886cc, the low half of a pointer word
@@ -241,9 +378,28 @@ def name_given(n):
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
+    if argv[1] == '--discover' and '--apply' in argv:      # rounds: a new entry's code names further routines
+        os.makedirs('build', exist_ok=True)
+        path = os.path.join('build', 'candidates.txt')
+        for n in range(1, 51):
+            before = open('functions.txt').read()
+            with open(path, 'w') as f:
+                subprocess.run([sys.executable, os.path.abspath(__file__)] + [a for a in argv[1:] if a != '--apply'], stdout=f, check=True)
+            subprocess.run([sys.executable, os.path.abspath(__file__), path, '--apply'], check=True)
+            if open('functions.txt').read() == before:
+                print('%d rounds, the last added nothing' % n)
+                return
+        sys.exit('[ERROR] still adding entries after 50 rounds: read build/candidates.txt')
     if argv[1] == '--discover':
-        for t, (kind, name, a) in sorted(discover('--values' in argv).items()):
+        found = discover('--values' in argv)
+        for t, (kind, name, a) in sorted(found.items()):
             print('%08x  # %s from %s at %08x' % (t, kind, name, a))
+        if '--gaps' in argv:                      # what no listed code names: the searches of the gaps
+            base = int(open('BASE').read().strip(), 16)
+            funcs = sorted((int(p[1], 16), int(p[2]), p[3]) for p in (l.split() for l in open('functions.txt')) if len(p) > 3 and p[0] == 'F')
+            for x, (near, why) in sorted(gap_candidates(BIN, base, funcs).items()):
+                if mirror(x) not in found:
+                    print('%08x  # %s (near %s)' % (mirror(x), '; '.join(sorted(why))[:100], near))
         return
     apply = '--apply' in argv
     cands = []

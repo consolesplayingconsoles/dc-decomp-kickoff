@@ -7,6 +7,7 @@ import sys,re,json,os,subprocess,struct,random,zlib,time
 sys.path.insert(0,os.path.dirname(__file__))
 import gen_core as G
 import unpoke_code
+import shcruntime
 Skip=G.Skip
 def build(name,ret,passthru=False):
     """The generator's C for one function: gen_drv._build, behind the size gate on `frame` (GEN_FRAME=gate builds it with and without
@@ -427,7 +428,7 @@ def const_pool(name):
     if name not in _CPOOL:
         import shdis
         st,sz=G.SPANS.get(name,(0,0)); words=set()
-        for pc in range(st,st+sz,2):
+        for pc in sorted(shdis.reachable(G.BIN,G.BASE,st,st+sz)):      # the loads of its code: a constant that decodes as a load names no pool word
             t,pool,psize,_=shdis.decode(struct.unpack_from('<H',G.BIN,pc-G.BASE)[0],pc)
             if pool is not None and t.startswith(('mov.l','mov.w')):
                 words.add(pool&~3)
@@ -474,7 +475,7 @@ def stack_top():
         return sh4sim.STACK_TOP-0x100
     except Exception: raise Skip('no simulator for stack arguments')
 LAST_READS=[]
-RUNTIME={a for a,n in G.FUNCS.items() if n.startswith('_') or n in G.HELPER_OF}       # the compiler's runtime helpers run for real, as equiv.py runs them
+RUNTIME={a for a,n in G.FUNCS.items() if shcruntime.is_runtime(n) or n in G.HELPER_OF}       # the compiler's runtime helpers run for real, as equiv.py runs them
 ERRS={}             # why the original did not finish on the cases drawn, counted (for the failure report)
 HW=[True]           # whether the function names a hardware address: only then are its device accesses part of a case
 HWNAMED=[set()]     # the addresses outside RAM the function's code names (masked to 29 bits): its hardware
@@ -778,6 +779,86 @@ def hand_cases(name):
         return []
     if isinstance(d,dict): d=list(d.get('dev',[]))+list(d.get('holdout',[]))
     return [x for x in d if isinstance(x,dict)]
+def compared_values(src):
+    """The values cases are drawn from that the function's text names: each constant it compares with or adds, one past each side and
+    its double; and each `case` label of a switch with one past each side (a label past the small values was never drawn: its arm,
+    and every arm, ran in no case)."""
+    out=set()
+    for m in re.findall(r'(?:==|!=|&|>=|>|<=|<|\+|-)\s*\(?(0x[0-9A-Fa-f]+|\d+)',src):
+        try:
+            v=int(m,0); out|={v&0xffffffff,(v+1)&0xffffffff,(v-1)&0xffffffff,(v<<1)&0xffffffff}
+        except Exception: pass
+    for m in re.findall(r'\bcase\s+\(?(-?(?:0x[0-9A-Fa-f]+|\d+))\s*\)?\s*:',src):
+        try:
+            v=int(m,0); out|={v&0xffffffff,(v+1)&0xffffffff,(v-1)&0xffffffff}
+        except Exception: pass
+    return out
+def float_answers(src):
+    """The bit patterns a mocked call's fr0 is drawn from: six ordinary values, then each float the function's text writes and the
+    float directly on either side of it (a threshold is only crossed by an answer past it). Neighbours are taken on the bits, with no
+    arithmetic; around zero they are the smallest normal numbers (a denormal reads as zero, FPSCR.DN = 1)."""
+    bits=lambda f:struct.unpack('<I',struct.pack('<f',f))[0]
+    out=[bits(f) for f in (0.5,1.0,2.5,-3.0,100.0,0.1)]
+    for m in re.findall(r'(?<![\w.])(-?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+))f?(?![\w.])',src):
+        try: v=bits(float(m))
+        except (ValueError,OverflowError): continue
+        mag=v&0x7FFFFFFF; sign=v&0x80000000
+        if not mag: near=(v,0x00800000,0x80800000)
+        else: near=(v,sign|(mag-1),sign|(mag+1))
+        out+=[x for x in near if x not in out and x&0x7F800000!=0x7F800000]
+    return out
+def equal_values(src):
+    """The constants the text tests for equality (`==`, `!=`, `case`), casts before them allowed, each with one past each side."""
+    num=r'-?(?:0x[0-9A-Fa-f]+|\d+)(?![\w.])'
+    cast=r'(?:\(\s*(?:unsigned\s+|signed\s+)?\w+\s*\**\s*\)\s*)*\(?\s*'
+    out=set()
+    for pat in (r'(?:==|!=)\s*'+cast+'('+num+')', r'(?<![\w.])('+num+r')\s*\)?\s*(?:==|!=)', r'\bcase\s+'+cast+'('+num+r')\s*\)?\s*:'):
+        for m in re.findall(pat,src):
+            try:
+                v=int(m,0); out|={v&0xffffffff,(v+1)&0xffffffff,(v-1)&0xffffffff}
+            except ValueError: pass
+    return out
+def loop_values(consts,src):
+    """The constants a function with a loop draws from: the small ones and those just below zero, so that the loop ends, and the
+    ones tested for equality, which bound no loop in the common forms and whose branches no other value takes."""
+    return {x for x in consts if x<=0x100 or x>=0xFFFFFF00}|equal_values(src)
+def selector_values(name):
+    """The values the jump tables of the original name are taken with, and one past each side: the count of the bounds check before
+    each table (shdis.switch_at) and what is added to the value before it (`switch (mode - 100)`). Read from the original: the
+    generated switch is on the scaled position in the table, not on the value."""
+    import shdis
+    st,sz=G.SPANS.get(name,(0,0)); out=set()
+    if not sz: return out
+    text=lambda a: shdis.decode(struct.unpack_from('<H',G.BIN,a-G.BASE)[0],a)[0]
+    for pc in sorted(shdis.reachable(G.BIN,G.BASE,st,st+sz)):
+        if not text(pc).startswith(('braf ','jmp @')): continue
+        sw=shdis.switch_at(G.BIN,G.BASE,pc,st,st+sz)
+        if not sw or not sw['count'] or not 0<sw['count']<=256: continue
+        reg=None; added=0
+        for a in range(sw['mova']-2,st-2,-2):
+            t=text(a)
+            if reg is None:
+                m=re.match(r'cmp/(?:hs|hi) r\d+,(r\d+)$',t)
+                if m: reg=m.group(1)
+                continue
+            m=re.match(r'add #(-?\d+),%s$'%reg,t)
+            if m: added+=int(m.group(1)); continue
+            m=re.match(r'mov (r\d+),%s$'%reg,t)
+            if m: reg=m.group(1); continue
+            if re.search(r',%s$'%reg,t) or t.startswith(('jsr','bsr','rts','bra','jmp')): break      # the value comes from there
+        out|={(k-added)&0xffffffff for k in range(-1,sw['count']+1)}
+    return out
+def list_pokes(tables,pointers,ends,values,rng):
+    """{address: hex} for a walk over a table of lists: every one of 16 slots of each table points to one of the lists, and each list
+    holds one to four values and then a stop value from there on (ends), so that the walk ends. values: what a list holds before."""
+    out={}
+    for t in tables:
+        out['%08X'%t]=struct.pack('<16I',*[rng.choice(pointers) for _ in range(16)]).hex()
+    for p in pointers:
+        end=rng.choice(ends); k=rng.randint(1,4)
+        body=[rng.choice([v for v in values if v!=end] or values) for _ in range(k)]
+        out['%08X'%(p&~3)]=struct.pack('<64I',*(body+[end]*(64-k))).hex()
+    return out
 def tests(name,c,src):
     if STEPS[0] is None: ENDLESS[name]=[]
     if STEPS[0] is None: DEADLINE[0]=time.time()+draw_seconds(name)      # the long-cap retry (this function calling itself) keeps it: it reset it, entryCharaSelExec drew 1,214 s against an alarm of 1,029
@@ -805,21 +886,21 @@ def tests(name,c,src):
     basemap={}
     for n in ip:
         if n in addr_params: basemap['a%d'%n]=0x0C800000+(n-4)*0x10000
-    consts=set()
-    for m in re.findall(r'(?:==|!=|&|>=|>|<=|<|\+|-)\s*\(?(0x[0-9A-Fa-f]+|\d+)',src):
-        try:
-            v=int(m,0); consts|={v&0xffffffff,(v+1)&0xffffffff,(v-1)&0xffffffff,(v<<1)&0xffffffff}
-        except Exception: pass
+    consts=compared_values(src)
     base=[0,1,2,3,4,5,8,16,0x100,0xFFFFFFFF,0x7FFFFFFF,0x80000000,0xFFFFFFFE,0x40000000]
     floats=(0.0,1.0,2.5,-3.0,100.0,1e9)
+    answers=float_answers(src)
     if loopy:
         # a loop runs as often as its bound says: keep the values small so that the original ends
         base=[0,1,2,3,4,5,8,16,0x40,0xFFFFFFFF,0xFFFFFFFE]
-        consts={x for x in consts if x<=0x100 or x>=0xFFFFFF00}
+        consts=loop_values(consts,src)
         floats=(0.0,1.0,2.5,-3.0,0.1)
+    selectors=selector_values(name)
+    consts|=selectors
     for f in floats: base.append(struct.unpack('<I',struct.pack('<f',f))[0])
     V=sorted(set(base)|consts)
-    small=[v for v in V if v<=0x100 or v>=0xFFFFFF00]
+    equal=(equal_values(src)|selectors) if loopy else set()
+    small=[v for v in V if v<=0x100 or v>=0xFFFFFF00 or v in equal]
     ncalls=len(re.findall(r'\b(?:t\d+ = |return )?[A-Za-z_]\w*\([^()]*\);',src))+4
     if loopy: ncalls=max(ncalls,48)
     retry=STEPS[0] is not None            # the retry at the long cap: a few candidates, one attempt (each run can take seconds)
@@ -847,6 +928,7 @@ def tests(name,c,src):
                     poke['%08X'%((b-0x20)&0xffffffff)]=struct.pack('<16I',*[rng.choice(pool) for _ in range(16)]).hex()
                     poke['%08X'%b]=struct.pack('<64I',*words).hex()
             if chained:
+                tables=[]
                 for pb in POINTERS: poke['%08X'%(pb&~3)]=struct.pack('<64I',*[rng.choice(pool) for _ in range(64)]).hex()   # memory behind those pointers
                 own_=G.SPANS.get(name,(0,0)); oend_=G.ENDS.get(name,own_[0]+own_[1])
                 for k_,e_ in c.mem_addrs:       # a table indexed by a loaded value: its entries (pointers) lie in a window after the constant base
@@ -855,6 +937,10 @@ def tests(name,c,src):
                         tb=int(hx,16)&~3
                         if 0x0C000000<=tb<0x0D000000 and not own_[0]-0x1000<=tb<oend_+0x1000 and '%08X'%tb not in poke:
                             poke['%08X'%tb]=struct.pack('<16I',*[rng.choice(pool) for _ in range(16)]).hex()
+                            tables.append(tb)
+                if i%4==3 and tables:      # every fourth candidate: a table of lists that end (its own generator, the other draws as they were)
+                    lr=random.Random(i*65599+(zlib.crc32(name.encode())&0xffff))
+                    poke.update(list_pokes(tables,POINTERS,sorted({0,0xFFFFFFFF}|equal_values(src)),small,lr))
             own=G.SPANS.get(name,(0,0)); own_end=G.ENDS.get(name,own[0]+own[1])      # the code and its pool up to the next function
             cpool=const_pool(name)
             for a in addrs:
@@ -879,7 +965,7 @@ def tests(name,c,src):
                 poke['%08X'%GBR_AREA]=struct.pack('<256I',*[rng.choice(pool) for _ in range(256)]).hex()
             if regs: d['regs']=regs
             if c.ncalls or c.tail:
-                d['calls']=[dict({'r0':'%08X'%rng.choice(pool),'fr0':'%08X'%struct.unpack('<I',struct.pack('<f',rng.choice((0.5,1.0,2.5,-3.0,100.0,0.1))))[0]},      # fr0 too: a callee that returns a float answers there
+                d['calls']=[dict({'r0':'%08X'%rng.choice(pool),'fr0':'%08X'%rng.choice(answers)},      # fr0 too: a callee that returns a float answers there
                                  **({'poke_arg':{r:struct.pack('<%dI'%pw,*[rng.choice(pool) for _ in range(pw)]).hex() for r in sorted(c.frame_regs)}} if c.frame_regs else {})) for _ in range(ncalls)]
                 if getattr(c,'frame_stack_call',False):          # a call that returns a structure: the callee fills the buffer its stack argument names
                     for e_ in d['calls']: e_['poke_stack']=struct.pack('<4I',*[rng.choice(pool) for _ in range(4)]).hex()

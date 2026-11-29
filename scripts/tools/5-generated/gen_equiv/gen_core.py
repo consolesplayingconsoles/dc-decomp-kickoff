@@ -5,6 +5,8 @@ import layout  # noqa: E402
 import glob,json,os,re,struct,subprocess,copy
 import gen_cfg
 import sh4sim
+import shdis
+import shcruntime
 BIN=open('1ST_READ.BIN','rb').read(); BASE=int(open('BASE').read().strip(),16)
 def is_device_addr(a):
     """A constant address outside main RAM (in any mirror): a device register, the BIOS or the on-chip ones. Reads and writes there are
@@ -85,7 +87,7 @@ BODY={}         # name: (start, end) of the code a function has before its entry
 for _l in open('functions.txt'):
     _p=_l.split()
     if len(_p)>=4 and _p[0]=='B': BODY[_p[3]]=(int(_p[1],16),int(_p[1],16)+int(_p[2]))
-HELPERS=('_divls','_divlu','_modls','_modlu','_divws','_quick_mvn','_quick_odd_mvn','_quick_evn_mvn','_slow_mvn','_slow_strcpy')
+HELPERS=shcruntime.OPERAND_HELPERS      # the runtime helpers read as an operator or a copy, from their operands in r0-r2
 HELPER_OF={}     # a compiler runtime helper listed under FUN_<address> with its real name only in symbols.txt: read as the helper, or its operands in r0-r2 are lost
 if os.path.exists('symbols.txt'):
     for _l in open('symbols.txt'):
@@ -209,6 +211,11 @@ def sr_get_fin(c,reg):
         t='t%d'%c.ntemp; c.ntemp+=1
         c.protos['_builtin_get_imask']=()
         c.blocks[-1].append('int %s = _builtin_get_imask();'%t); c.R[reg]=('e',t)
+def tail_bra(mn,ops):
+    """The function a `bra` jumps on to, a tail call, or None: the disassembler names a branch target that is the entry of a listed
+    function. A branch inside the function, or into the body of another one (a shared epilogue), has no such name."""
+    m=re.match(r'0x[0-9a-f]+\s*;\s*([A-Za-z_]\w*)\s*$',ops or '') if mn=='bra' else None
+    return m.group(1) if m and m.group(1) in SPANS else None
 _NOWRITE=('cmp','tst','mul','dmul','mac','jsr','jmp','bsrf','braf','lds','ldc','ocb','pref','movca','bra','bsr','bt','bf','rts','rte','nop','clrt','sett','clrmac','div0u','fcmp','ftst')
 def call_constants(ins,addr2idx):
     """{index of a jsr: the address its register holds on every path to it}, from a forward scan of the code (reaching definitions of
@@ -286,7 +293,7 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
                                                  # Zombie Revenge: fr2 and fr4-fr6 loaded for an ftrv and a fipr were taken for dead in the flat form)
             else: out.add(r_)
         return out
-    UD=[]; CA={}
+    UD=[]; CA={}; NAMED={}              # a call's node -> the registers it reads, and the callee it names
     def call_args(i):
         # the argument registers a call really reads: the block copy and division helpers their own registers, a named callee its
         # known arity (callee_arity: its code or its proven definition), anything else all of r4-r7 and fr4-fr11
@@ -294,6 +301,7 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
         nm=None
         m_=re.search(r';\s*(?:=\s*[0-9a-fA-F]+\s+)?([A-Za-z_]\w*)\s*$',ops or '')
         if m_ and mn in ('bsr',): nm=m_.group(1)
+        if mn=='bra': nm=tail_bra(mn,ops)
         if mn in ('jsr','jmp'):
             rr=re.search(r'@(r\d+)',ops or '')
             for j in range(i-1,max(-1,i-(64 if call_reads else 24 if mn=='jmp' else 8)),-1):     # entry_reads looks further back (cpuShotRange loads nlRand 9 before); a tail call's target is loaded ahead of the epilogue's pops (FUN_0c151cae, Power Stone 2: 8 before)
@@ -303,13 +311,14 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
                     nm=m2.group(1) if (m2 and mj.startswith('mov')) else None
                     break
         nm=HELPER_OF.get(nm,nm)
+        NAMED[i]=nm
         if nm in ('_quick_mvn','_quick_odd_mvn','_quick_evn_mvn','_slow_mvn'): return {'r0','r1','r2'}
         if nm in ('_divls','_divlu','_modls','_modlu','_divws'): return {'r0','r1'}
-        if call_reads and nm and not nm.startswith('_'):
+        if call_reads and nm and not shcruntime.is_runtime(nm):
             rs=call_reads(nm)
             if rs is not None: return set(rs)
         ar=None
-        if nm and not nm.startswith('_'):
+        if nm and not shcruntime.is_runtime(nm):
             try: ar=callee_arity(nm)
             except Exception: ar=None
         if ar: return {'r%d'%k for k in range(4,4+min(ar[0],4))}|{'fr%d'%k for k in range(4,4+min(ar[1],8))}
@@ -327,6 +336,9 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
             ca=call_args(i_ud); use|=expand(raw); CA[i_ud]=ca      # the callee's reads are added below, once the delay slot's writes are known
             if ca in ({'r0','r1','r2'},{'r0','r1'}): dfn|={'r0','r1','r2','r3'}       # a block mover or division helper: r0-r3 only (stageSelNameDraw:
             else: dfn|={'r%d'%k for k in range(8)}|{'fr%d'%k for k in range(12)}     # r6 set before a structure copy, passed after it)
+            nm_=NAMED.get(i_ud)
+            if nm_ in SPANS and not shcruntime.is_runtime(nm_) and keeps_args(nm_):      # a leaf that writes none of r4-r7: they are still there after it (callee_arity)
+                dfn-={'r4','r5','r6','r7'}
         elif mn in ('rts','rte'):
             use|={'r0','fr0','fr1'}|{'r%d'%k for k in range(8,15)}
         elif mn in ('nop','bra','bt','bf','bt/s','bf/s','clrt','sett','clrmac','fschg','frchg','div0u'):      # no operand: reads no register
@@ -369,7 +381,7 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
     # `FUN_0c03f346(v0_0, R5, a6, a7)`: r5 named on another path only; tests/test_gen_tailpass.py). A call before it on the path
     # writes r4-r7 (the jsr node), so nothing is carried across a call
     for i_,(mn_,_o,_p) in enumerate(ins):
-        if mn_=='jmp' and i_ not in (jumps or {}) and i_+1<n:
+        if (mn_=='jmp' and i_ not in (jumps or {}) or tail_bra(mn_,_o) and gen_cfg.target_of(_o) not in addr2idx) and i_+1<n:
             UD[i_]=(UD[i_][0]|(call_args(i_)-UD[i_+1][1]),UD[i_][1])
     succ={}
     for i,(mn,ops,pc) in enumerate(ins):
@@ -391,30 +403,38 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
             if new!=LIN[i]: LIN[i]=new; changed=True
     return {i:LIN[i] for i in range(n)}
 _ARGREGS=frozenset(['r4','r5','r6','r7']+['fr%d'%k for k in range(4,12)])
+def table_jump(ins,i,addr2idx):
+    """The jump table the braf or jmp at node i goes through (shdis.switch_at, the one reader of tables: 16-bit offsets or 32-bit
+    addresses, the entry loaded into any register), with its targets as instruction indexes ('nodes') and the mova's node ('node');
+    None when it is no table jump or the mova is not the instruction before the load. The targets end at the first that is no
+    instruction of the function."""
+    if ins[i][0] not in ('braf','jmp') or i<2 or ins[i-2][0]!='mova': return None
+    pcs=[x[2] for x in ins]
+    sw=shdis.switch_at(BIN,BASE,ins[i][2],min(pcs),max(pcs)+2)
+    if not sw or sw['mova']!=ins[i-2][2]: return None
+    nodes=[]
+    for t in sw['targets']:
+        if t not in addr2idx: break
+        nodes.append(addr2idx[t])
+    if not nodes: return None
+    return dict(sw,nodes=nodes,node=i-2)
 def braf_targets(ins,i,addr2idx):
-    """The instruction indexes a jump table's braf at node i reaches (`mova table,r0; mov.w @(r0,rX),r0; braf r0`, 16-bit offsets from
-    the braf + 4, the count from the `cmp/hs` bound before it), or None when it is not that form."""
-    if i<2 or ins[i-2][0]!='mova' or ins[i-1][0]!='mov.w' or (ins[i][1] or '').strip()!='r0': return None
-    m=re.match(r'@\((0x[0-9a-f]+),pc\),r0$',(ins[i-2][1] or '').strip())
-    if not m: return None
-    tbl=int(m.group(1),16); base=ins[i][2]+4
-    limit=None
-    for j in range(i-3,max(i-16,-1),-1):
-        if ins[j][0]=='cmp/hs':
-            lr=(ins[j][1] or '').split(',')[0].strip()
-            for k in range(j-1,max(j-14,-1),-1):
-                mm=re.match(r'#(-?\d+),%s$'%lr,(ins[k][1] or '').strip()) if ins[k][0]=='mov' else None
-                if mm: limit=int(mm.group(1)); break
-                mw=re.search(r'=(-?\d+)',ins[k][1] or '') if ins[k][0]=='mov.w' and (ins[k][1] or '').strip().endswith(','+lr) else None
-                if mw: limit=int(mw.group(1)); break
-            break
-    if limit is None: return None
-    tg=[]
-    for k in range(limit):
-        t=base+int.from_bytes(BIN[tbl+2*k-BASE:tbl+2*k-BASE+2],'little',signed=True)
-        if t not in addr2idx: return None
-        tg.append(addr2idx[t])
-    return tg or None
+    """The instruction indexes a jump table's braf at node i reaches (table_jump), when the bounds check before it gives the count and
+    every entry is an instruction of the function; else None."""
+    sw=table_jump(ins,i,addr2idx) if ins[i][0]=='braf' else None
+    if not sw or sw['count'] is None or len(sw['nodes'])!=sw['count']: return None
+    return sw['nodes']
+def tail_jmp_known(ins,i,reg,call_reads):
+    """The `jmp @reg` at node i is a tail call whose reads are known: reg was last set by a pool word that names a listed function,
+    and call_reads answers for it (reg_liveness then reads those registers at the jump). A register set again from anything else, an
+    unlisted address or a target of unknown reads leaves it unknown."""
+    if not call_reads: return False
+    for j in range(i-1,max(i-24,-1),-1):
+        mn,ops=ins[j][0],(ins[j][1] or '').strip()
+        if re.search(r',\s*%s\s*(?:;|$)'%reg,ops):
+            m=re.match(r'@\(0x[0-9a-f]+,pc\),%s\s*;\s*=[0-9a-f]{8}\s+([A-Za-z_]\w*)\s*$'%reg,ops) if mn=='mov.l' else None
+            return bool(m) and m.group(1) in SPANS and call_reads(m.group(1)) is not None
+    return False
 def entry_reads_of(ins,call_reads=None):
     """The argument registers (r4-r7, fr4-fr11) that the code ins (a function's own instructions, as _run reads them) reads before
     it writes them on some path: its register liveness at the entry. None when that cannot be told from the code alone: a jmp out
@@ -434,7 +454,7 @@ def entry_reads_of(ins,call_reads=None):
                 if m_:
                     if int(m_.group(1),16) in addr2idx: goto[i_]=[addr2idx[int(m_.group(1),16)]]
                     break
-            if i_ not in goto: return None
+            if i_ not in goto and not tail_jmp_known(ins,i_,reg_,call_reads): return None
     live=reg_liveness(ins,addr2idx,goto,call_reads)
     return frozenset(live.get(0,set())&_ARGREGS)
 _SURE=False
@@ -493,7 +513,7 @@ def _scan_key():
     except Exception:
         return None
     parts=[]
-    for fn in ('callee_arity','entry_reads','keeps_args','_combine_def','def_arity','def_used_arity','sdk_arity'):
+    for fn in ('callee_arity','tail_bra','tail_jmp_known','entry_reads','keeps_args','_combine_def','def_arity','def_used_arity','sdk_arity'):
         m=re.search(r'^def %s\(.*?(?=^\S)'%fn,txt,re.M|re.S)
         parts.append(m.group(0) if m else '')
     return hashlib.sha1('\n'.join(parts).encode()).hexdigest()[:12]
@@ -715,8 +735,11 @@ def callee_arity(fname):
                 elif re.fullmatch(r'fr(4|5|6|7|8|9|10|11)',r): maxf=max(maxf,int(r[2:])-4)
             if dest: wrote.add(dest)
             slot=next((re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',x) for x in out[out.index(l)+1:] if re.match(r'[0-9a-f]{8} ',x)),None)
-            slot_w=set(re.findall(r',\s*(r[4-7])\s*$',slot.group(4).split(';')[0])) if slot else set()      # the delay slot runs before the call: an argument it sets is the wrapper's own
-            if mn in ('jsr','bsr','bsrf','jmp','braf') and maxi<0 and maxf<0 and not ({'r4','r5','r6','r7'}&(wrote|slot_w)) and SPANS.get(fname,(0,99))[1]<=32:
+            slot_w=set(re.findall(r',\s*(r[4-7]|fr(?:[4-9]|1[01]))\s*$',slot.group(4).split(';')[0])) if slot else set()      # the delay slot runs before the call: an argument it sets is the wrapper's own
+            if slot and slot.group(3) in ('fldi0','fldi1'): slot_w.add(slot.group(4).split(';')[0].strip())      # (a constant load has one operand)
+            tail=tail_bra(mn,m.group(4).strip())
+            tail=tail if tail!=fname else None
+            if (mn in ('jsr','bsr','bsrf','jmp','braf') or tail) and maxi<0 and maxf<0 and not ({'r4','r5','r6','r7'}&(wrote|slot_w)) and SPANS.get(fname,(0,99))[1]<=32:
                 tgt_=None                # a call before it has read or written any argument register: a wrapper passing its arguments on
                 cm=l.split(';',1)[1].strip() if ';' in l else ''
                 if mn in ('bsr','bra') and re.fullmatch(r'\w+',cm): tgt_=cm
@@ -726,14 +749,15 @@ def callee_arity(fname):
                         mm=re.match(r'[0-9a-f]{8} [0-9a-f]{4}\s+mov\.l\s+@\([^)]*,pc\),%s\s*;\s*=[0-9a-f]{8}\s+(\w+)'%rg,x)
                         if mm: tgt_=mm.group(1); break
                         if re.search(r',\s*%s\s*(;|$)'%rg,x.split(';')[0]+';'): break
-                raise _PassThrough(tgt_)  # its arity is the arity of what it calls (unknown when that is unknown)
+                if not (mn in ('jsr','bsr') and tgt_ and tgt_!=fname and keeps_args(tgt_)):      # (a call to a leaf that keeps r4-r7 passes nothing on: the code after it does)
+                    raise _PassThrough(tgt_)  # its arity is the arity of what it calls (unknown when that is unknown)
             tgt_=None
-            if mn in ('jsr','bsr','jmp'):
+            if mn in ('jsr','bsr','jmp') or tail:
                 # an argument register this function has not written goes on to the callee as it came in: an argument here
                 # too when the callee reads it (when the callee is unknown, a register this function never touches at all)
                 tgt_=None
                 cm=l.split(';',1)[1].strip() if ';' in l else ''
-                if mn=='bsr' and re.fullmatch(r'\w+',cm): tgt_=cm
+                if (mn=='bsr' or tail) and re.fullmatch(r'\w+',cm): tgt_=cm
                 elif a:
                     rg=a[0].strip('@')
                     for x in reversed(out[:out.index(l)]):
@@ -1049,8 +1073,14 @@ def listed_size_guard(name,ins):
     is a tail call, written as one)."""
     if not ins: return
     pcs={x[2] for x in ins}
+    # only what control flow reaches from the entry is a branch of the function (shdis.reachable): a constant after the return, or a
+    # table word, that decodes as a `bra` far away is data. A listing whose first address is not the entry (parts read on their own)
+    # is judged whole, as before
+    sp0=SPANS.get(name)
+    code=shdis.reachable(BIN,BASE,sp0[0],sp0[0]+sp0[1]) if sp0 and sp0[0] in pcs and BASE<=sp0[0] and sp0[0]+sp0[1]<=BASE+len(BIN) else None
     for mn,ops,pc in ins:
         if mn not in _BRANCHES or not ops: continue
+        if code is not None and sp0[0]<=pc<sp0[0]+sp0[1] and pc not in code: continue
         t=gen_cfg.target_of(ops)
         if t is None or t in pcs or canon(t) in FUNCS: continue
         if inside_of(t) is not None: continue      # into the middle of another listed function: the check that names that host refuses it
@@ -3251,48 +3281,19 @@ def _run(name,passthru=False,frame=False,flat=False):
     c.rets=[]; c.lvk={}; c.lvconst={}; c.lv={}; c.exits=[]; c.conts=[]; c.nbreak=[]; c.ncont=[]; c.active=[]; c.loopstack=[]; c.steps=0; c.macl=None; c.direct=False; c.has_loop=False
     # jump tables: `mova table,r0; mov.w @(r0,rX),r0; braf r0` and a table of 16-bit offsets from the braf + 4; rX holds twice the index
     SWSC={}          # a jump table's node -> the index register's scale: 2 for a table of 16-bit offsets, 4 for one of absolute addresses
-    def find_switches_abs():
-        """`mova table,r0; mov.l @(r0,rX),r0; jmp @r0` over a table of 32-bit addresses (rX holds four times the index): the same switch"""
-        sw={}
-        for i in range(len(ins)-2):
-            if ins[i][0]!='mova' or ins[i+1][0]!='mov.l' or ins[i+2][0]!='jmp': continue
-            m=re.match(r'@\((0x[0-9a-f]+),pc\),r0$',(ins[i][1] or '').strip()); m2=re.match(r'@\(r0,(r\d+)\),r0$',(ins[i+1][1] or '').strip())
-            if not m or not m2 or (ins[i+2][1] or '').strip()!='@r0': continue
-            tbl=int(m.group(1),16); tg=[]
-            for k in range(256):
-                v=int.from_bytes(BIN[tbl+4*k-BASE:tbl+4*k-BASE+4],'little')
-                if v not in addr2idx: break
-                tg.append(addr2idx[v])
-            if not tg: continue
-            sw[i+2]=(i,m2.group(1),tg); SWSC[i+2]=4
-        return sw
     def find_switches():
+        """{jump node: (mova node, index register, target nodes)} for the function's jump tables (table_jump): `mova table,r0`, the
+        entry loaded by `mov.w @(r0,rX),rN` and `braf rN` (16-bit offsets, rX twice the index) or by `mov.l @(r0,rX),rN` and `jmp @rN`
+        (32-bit addresses, rX four times the index), rN any register: a jump through r3 was read as a call into the function's own
+        table. A table shorter than its bounds check says is not taken for one."""
         sw={}
-        for i in range(len(ins)-2):
-            if ins[i][0]!='mova' or ins[i+1][0]!='mov.w' or ins[i+2][0]!='braf': continue
-            m=re.match(r'@\((0x[0-9a-f]+),pc\),r0$',(ins[i][1] or '').strip()); m2=re.match(r'@\(r0,(r\d+)\),r0$',(ins[i+1][1] or '').strip())
-            if not m or not m2 or (ins[i+2][1] or '').strip()!='r0': continue
-            tbl=int(m.group(1),16); base=ins[i+2][2]+4
-            limit=None                                                       # the count from the bounds check before the jump: cmp/hs rLimit,rIndex
-            for j in range(i-1,max(i-14,-1),-1):
-                if ins[j][0]=='cmp/hs':
-                    lr=(ins[j][1] or '').split(',')[0].strip()
-                    for k in range(j-1,max(j-14,-1),-1):
-                        mm=re.match(r'#(-?\d+),%s$'%lr,(ins[k][1] or '').strip()) if ins[k][0]=='mov' else None
-                        if mm: limit=int(mm.group(1)); break
-                        mw=re.search(r'=(-?\d+)',ins[k][1] or '') if ins[k][0]=='mov.w' and (ins[k][1] or '').strip().endswith(','+lr) else None
-                        if mw: limit=int(mw.group(1)); break
-                    break
-            tg=[]
-            for k in range(256 if limit is None else limit):
-                off=int.from_bytes(BIN[tbl+2*k-BASE:tbl+2*k-BASE+2],'little',signed=True)
-                if base+off not in addr2idx: break
-                tg.append(addr2idx[base+off])
-            if not tg or (limit is not None and len(tg)!=limit): continue
-            sw[i+2]=(i,m2.group(1),tg)
+        for i in range(2,len(ins)):
+            t=table_jump(ins,i,addr2idx)
+            if not t or (t['count'] is not None and len(t['nodes'])!=t['count']): continue
+            sw[i]=(t['node'],t['index'],t['nodes'])
+            if t['width']==4: SWSC[i]=4
         return sw
     SWV=find_switches()
-    SWV.update(find_switches_abs())
     SW0={v[0]:b for b,v in SWV.items()}                  # the mova node -> its braf node
     # long-range gotos: `mov.l @(pc),rN ; jmp @rN` with the pool constant an address inside this function: an edge in the graph
     GOTO={}

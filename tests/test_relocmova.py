@@ -51,6 +51,9 @@ class TestRelocmova(unittest.TestCase):
         self.addCleanup(environ.stop)
         snapshot = self._snapshot_modules()
         self.addCleanup(self._restore_modules, snapshot)
+        scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts')
+        for name in [n for n, m in sys.modules.items() if (getattr(m, '__file__', None) or '').startswith(scripts)]:
+            del sys.modules[name]          # the tools read the game's files when imported: this test's folder, not one imported before
 
     @staticmethod
     def _snapshot_modules():

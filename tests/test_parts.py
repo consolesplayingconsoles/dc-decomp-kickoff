@@ -62,5 +62,44 @@ class TestParts(unittest.TestCase):
             self.fail('[ERROR] parts check failed:\n' + '\n'.join(bad))
 
 
+# mova table,r0 / mov.w @(r0,r4),r0 / braf r0 / nop / (the table: two offsets, no instructions) / two arms of five instructions
+ARM1, ARM2 = B + 0x0C, B + 0x16
+SWITCH = ([(B + 0x00, 'mova', '@(0x%08x,pc),r0' % (B + 0x08), None), (B + 0x02, 'mov.w', '@(r0,r4),r0', None),
+           (B + 0x04, 'braf', 'r0', None), (B + 0x06, 'nop', '', None)]
+          + [(a + 2 * k, mn, ops, None) for a in (ARM1, ARM2)
+             for k, (mn, ops) in enumerate([('mov', '#1,r0'), ('mov', '#2,r1'), ('add', 'r1,r0'), ('rts', ''), ('nop', '')])])
+SWITCH_WORDS = [0xC701, 0x004D, 0x0023, 0x0009, ARM1 - (B + 0x08), ARM2 - (B + 0x08),
+                0xE001, 0xE102, 0x301C, 0x000B, 0x0009, 0xE001, 0xE102, 0x301C, 0x000B, 0x0009]
+
+
+class TestTables(unittest.TestCase):
+    """A jump table's arms are where its jump goes: the parts map follows them (shdis.switch_at), as the instruction total does."""
+
+    def test_table_arms_are_the_successors_of_the_jump(self):
+        succ, _ = parts.graph(SWITCH, {B + 0x04: [ARM1, ARM2]})
+        self.assertEqual(succ[B + 0x04], {B + 0x06}, 'the braf runs its delay slot')
+        self.assertEqual(succ[B + 0x06], {ARM1, ARM2}, 'and goes from there to its two arms')
+
+    def test_table_jump_does_not_fall_into_the_first_arm(self):
+        succ, _ = parts.graph(SWITCH)
+        self.assertEqual(succ[B + 0x06], set(), 'a braf with no known table goes nowhere in the function: its delay slot does not run on '
+                                                'into what follows it')
+
+    def test_return_does_not_fall_into_what_follows(self):
+        succ, _ = parts.graph(SWITCH, {B + 0x04: [ARM1, ARM2]})
+        self.assertEqual(succ[ARM1 + 6], {ARM1 + 8}, 'the rts runs its delay slot')
+        self.assertEqual(succ[ARM1 + 8], set(), 'and the delay slot of a return leads nowhere: not into the next arm')
+
+    def test_each_arm_is_a_part(self):
+        got = parts.parts(SWITCH, maxn=6, limit=2, tables={B + 0x04: [ARM1, ARM2]})
+        self.assertEqual(sorted(a for k, a, n in got if k == 'part'), [ARM1, ARM2], 'two parts, at the arms: %s' % (got,))
+        self.assertEqual([n for k, a, n in got if k == 'part'], [5, 5], 'each arm holds its five instructions')
+
+    def test_tables_are_read_from_the_binary(self):
+        import struct
+        exe = b''.join(struct.pack('<H', w) for w in SWITCH_WORDS)
+        self.assertEqual(parts.tables(SWITCH, exe, B), {B + 0x04: [ARM1, ARM2]}, 'the jump and its targets, from the executable')
+
+
 if __name__ == '__main__':
     unittest.main()

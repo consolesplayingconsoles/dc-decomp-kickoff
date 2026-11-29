@@ -8,21 +8,38 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(os.path.dirname(HERE), 'scripts', 'tools')
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, '8-build'))
-# the tool reads the game's files from the current folder when it is imported: stand-ins in a temporary one
-_cwd = os.getcwd()
-_tmp = tempfile.TemporaryDirectory()
-os.chdir(_tmp.name)
-with open('1ST_READ.BIN', 'wb') as _f:
-    _f.write(b'\x09\x00' * 64)
-with open('BASE', 'w') as _f:
-    _f.write('8C010000\n')
-with open('functions.txt', 'w') as _f:
-    _f.write('F 8c010000 128 stubfn\n')
-import toolpath  # noqa: E402,F401
-import retcheck  # noqa: E402
-os.chdir(_cwd)
+# the tool reads the game's files from the current folder when it is imported: stand-ins in a temporary one. It is imported for this
+# module's tests (setUpModule) and taken out again after them (tearDownModule): imported while the tests are collected, it stayed
+# in sys.modules bound to this folder, and the tests that import it for a folder of their own got this one's BASE and bytes
+_SCRIPTS = os.path.join(os.path.dirname(HERE), 'scripts')
+_state = {}
+
+
+def setUpModule():
+    global retcheck
+    _state.update(cwd=os.getcwd(), path=list(sys.path), modules=dict(sys.modules), tmp=tempfile.TemporaryDirectory())
+    for name in [n for n, m in sys.modules.items() if (getattr(m, '__file__', None) or '').startswith(_SCRIPTS)]:
+        del sys.modules[name]
+    os.chdir(_state['tmp'].name)
+    with open('1ST_READ.BIN', 'wb') as f:
+        f.write(b'\x09\x00' * 64)
+    with open('BASE', 'w') as f:
+        f.write('8C010000\n')
+    with open('functions.txt', 'w') as f:
+        f.write('F 8c010000 128 stubfn\n')
+    sys.path[:0] = [os.path.join(ROOT, '8-build'), ROOT]
+    import toolpath  # noqa: F401
+    import retcheck
+    os.chdir(_state['cwd'])
+
+
+def tearDownModule():
+    for name in list(sys.modules):
+        if name not in _state['modules']:
+            del sys.modules[name]
+    sys.modules.update(_state['modules'])
+    sys.path[:] = _state['path']
+    _state['tmp'].cleanup()
 
 
 class Prototype(unittest.TestCase):
