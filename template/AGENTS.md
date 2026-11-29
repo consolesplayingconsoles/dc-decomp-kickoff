@@ -156,6 +156,16 @@ Games differ, so there is no fixed order. Try a tool on a small sample, note wha
 | `tools/1-2-baseline/sdk_identical.py` | Functions that look like the SDK's own library code | Functions byte-identical to the compiled SDK libraries |
 | Hand-written C with cases | The tools above have run dry | Functions per hour, in the order below |
 
+## After every generation or regeneration (steps 5 to 8) *(equivalent)*
+
+Run both, and deal with what they list before going on: a routine the C reaches and `functions.txt` does not list stops the build
+from C much later.
+
+```
+python3 tools/common/boundaries.py --discover --values
+python3 tools/5-generated/rawcalls.py
+```
+
 ## The C loop: Equivalent first (step 6) *(equivalent)*
 
 Take the functions that unlock the most others first: many callers, a family of similar siblings, or a neighbour whose size or arguments they settle. Smallest-first is only the tiebreak.

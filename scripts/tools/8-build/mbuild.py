@@ -151,7 +151,29 @@ def passed_values(text):
                 out.add(v)                              # stored to memory, not to a local
             elif re.match(r'\s*\*', line):
                 out.add(v)
+            else:
+                kept = re.match(r'\s*([A-Za-z_]\w*)\s*=', line)
+                if kept and after.startswith(';') and _local_handed_on(text[m.end():], kept.group(1)):
+                    out.add(v)                          # kept in a local that is handed on afterwards
     return out
+
+
+def _local_handed_on(rest, name):
+    """True when the local, set just before rest, is an argument of a call, stored to memory or returned later in the same function
+    (up to its closing brace) before it is set again. Read in the order of the text: a branch that sets it again ends the search."""
+    end = re.search(r'^\}', rest, re.M)
+    rest = rest[:end.start()] if end else rest
+    again = re.search(r'(?<![\w.>])%s\s*=(?!=)' % name, rest)
+    rest = rest[:again.start()] if again else rest
+    cast = r'(?:\(\s*(?:unsigned\s+)?\w+\s*\**\s*\)\s*)*'
+    use = r'(?<![\w.>])%s(?!\w)' % name
+    for m in re.finditer(r'([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*;', rest):      # a call: the local alone as one of its arguments
+        if m.group(1) not in ('if', 'while', 'for', 'switch', 'sizeof') and \
+                re.search(r'(?:^|,)\s*%s%s\s*(?:,|$)' % (cast, use), m.group(2)):
+            return True
+    if re.search(r'(?:^\s*\*[^;=]*|->\s*\w+\s*|\]\s*)=\s*%s%s\s*;' % (cast, use), rest, re.M):
+        return True
+    return bool(re.search(r'\breturn\s*%s%s\s*;' % (cast, use), rest))
 
 
 def unlisted_entries(values, half, decode, reach=0x200):

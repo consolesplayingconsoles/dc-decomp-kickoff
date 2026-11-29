@@ -31,7 +31,9 @@ What such an argument points at is compared too: the words from it on that each 
 a gap (pushes left out), up to the shorter run, so a local buffer handed to a call (vertices for a draw call) must hold the same.
 A call in a case's "calls" list may also carry "poke_arg": {"r7": "<hex bytes>"}: those bytes are written at
 the address the register holds when the call is made, as if the callee had filled that output slot (a loop
-that reads it can then run more than once).
+that reads it can then run more than once). Where the callee's own run shows how far it writes through that
+argument, the fill stops there.
+After an earlier call, an argument register the original assigned again and the C did not shows as UNSET.
     python3 tools/sim/equiv.py -q src/<file>.c    prints only what is not EQUIVALENT, and a count.
 
 Every pass is remembered in state/proof-cache.json under a key made of everything the proof depends on: the
@@ -67,6 +69,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sh4sim
+import shcruntime
 
 SCRATCH = 0x0E100000        # where the compiled C is linked and run (no game code there)
 FLAGS = ('-cpu=sh4 -endian=little -fpu=single -division=cpu -round=nearest -pic=0 -macsave=0 '
@@ -267,23 +270,30 @@ def prototypes(cfile):
 
 
 def code_addresses(exe, base, start, size):
-    """The addresses of the instructions of a function: its listed bytes without the literal pools its loads point to, the
-    padding nops and the data after its last return (and that return's delay slot)."""
+    """The addresses of the instructions of a function, in order: what control flow reaches from its entry (shdis.reachable), the
+    arms of its jump tables included. Its literal pools, tables, constants, padding and the data after its last return are not
+    reached. A word that only decodes as an instruction says nothing: the low half of the float 0.01 reads as a pool load, and the
+    code it "loaded from" was left out of the count."""
     import shdis
-    word = lambda pc: struct.unpack_from('<H', exe, pc - base)[0]
-    pools = set()
-    for pc in range(start, start + size, 2):
-        _, pool, psize, _ = shdis.decode(word(pc), pc)
-        if pool is not None:
-            pools.update(range(pool, pool + psize, 2))
-    addrs = [pc for pc in range(start, start + size, 2) if pc not in pools]
-    last = -1
-    for i, pc in enumerate(addrs):
-        if shdis.decode(word(pc), pc)[0].startswith(('rts', 'jmp', 'bra', 'rte')):
-            last = i
-    addrs = addrs[:last + 2] if last >= 0 else addrs
-    reach = shdis.reachable(exe, base, start, start + size)      # data between the code (tables after a branch) is not code
-    return [a for a in addrs if a in reach]
+    return sorted(shdis.reachable(exe, base, start, start + size))
+
+
+def instruction_total(exe, base, start, size, body_start=None):
+    """The instructions a function's cases can run, the total its coverage is a share of: its code (code_addresses), with the body
+    laid out before its entry (functions.txt `B`, from body_start), walked from the entry as one function. Fixed for a function: it does not depend on what the cases
+    ran (a `nop` was left out until a case ran it, so the total grew with the cases and the share was overstated)."""
+    import shdis
+    return sorted(shdis.reachable(exe, base, start, start + size, lo=body_start))
+
+
+OWN_TABLE = 'the C calls a value it reads from inside its own function (a jump table read as a table of functions)'
+
+
+def own_table_call(cfile, fn, start, size):
+    """Whether the C of fn calls what it reads from inside itself: it does not pass, whatever the cases show (the call is answered the
+    same way on both sides)."""
+    import consistency
+    return consistency.calls_own_table(open(cfile, errors='replace').read(), fn, start, size)
 
 
 def final(writes):
@@ -299,8 +309,11 @@ def final(writes):
 SHOW = 200                       # characters of each side shown for a difference; --full shows 6000
 
 
+UNSET = 'UNSET'       # shown for an argument register the original assigned for a call and the C did not
+
+
 def stackish(v):
-    if v == '*':
+    if v == '*' or v == UNSET:
         return v
     return 'STACK' if 0x0DFF0000 <= int(v, 16) < 0x0E000000 else v
 
@@ -402,6 +415,13 @@ def _orig_stack_words(name):
         return gen_core.callee_stack_words(name)
     except Exception:
         return 0
+
+
+def runtime_addresses(table):
+    """The addresses of the compiler's runtime helpers in the name table (shcruntime): the calls that run on both sides instead of being
+    mocked and compared. A helper is a name on that list, not any name with a leading underscore: the C library's own functions carry
+    one too, and a call to one of those is compared like any other."""
+    return shcruntime.addresses(table)
 
 
 def with_real(deep, case, table):
@@ -531,7 +551,7 @@ def orig_reads(addr):
     cpuShotRange, which reads fr6-fr10; its callers were compared on their leftover fr5, Virtua Tennis cpuSglPickLv07)."""
     if addr not in _READS:
         n, res = READS_NAME.get(addr), None
-        if n and not n.startswith('_'):
+        if n and not shcruntime.is_runtime(n):
             try:
                 import gen_core
                 rs = gen_core.entry_reads(n)
@@ -552,7 +572,7 @@ def orig_reads_sure(addr):
     through a pointer, and its callers were failed for the leftovers they had in r5-r7."""
     if addr not in _READS_SURE:
         n, res = READS_NAME.get(addr), None
-        if n and not n.startswith('_'):
+        if n and not shcruntime.is_runtime(n):
             try:
                 import gen_core
                 rs = gen_core.entry_reads_sure(n)
@@ -701,6 +721,26 @@ def calls_printf(cfile, fn):
     return any(re.search(r'\b%s\s*\(' % re.escape(n), text[m.end():i]) for n in PRINTF_NAMES)
 
 
+def set_since(call, key, wkey):
+    """Which argument registers a call record says the function set for the call (key: 'chg' or 'fchg'): the ones whose value
+    changed, and after an earlier mocked call also the ones it assigned again with the value they held (wkey: 'wr' or 'fwr'). A
+    callee may change its argument registers, so a function that loads the same 5 into r4 for two calls sets it twice; judged by
+    the value alone, the second was a leftover and was not compared."""
+    chg = call.get(key)
+    if not chg or not call.get('later') or not call.get(wkey):
+        return chg
+    return [a or b for a, b in zip(chg, call[wkey])]
+
+
+def dropped(call, orig, key, wkey, values):
+    """values (this side's argument registers at a call) with UNSET where the original assigned the register for the call, after an
+    earlier mocked call, and this side did not: what it holds there is what the earlier call was given, which a real callee does
+    not keep. The two sides held the same leftover and a C that passed the argument to the first call only was Equivalent."""
+    if orig is None or not orig.get('later') or not call.get('later') or not orig.get(wkey) or not call.get(wkey):
+        return values
+    return [UNSET if k < len(orig[wkey]) and orig[wkey][k] and not call[wkey][k] else v for k, v in enumerate(values)]
+
+
 def out_compared(a, outs):
     """The result registers two runs are compared on: not r0 when the original never assigned it (out_set). A function that returns on a
     path that leaves r0 as it came in hands its caller a leftover, and the C has no way to hand back the same one (Virtua Tennis
@@ -723,9 +763,10 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None):
             x, y = [stackish(x[r]) for r in outs], [stackish(y[r]) for r in outs]      # a returned address in the stack is the frame layout's, as an argument's is
         if k == 'calls':
             xs = x
-            x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), c.get('chg'), ind, c.get('fchg'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c)) for c in xs]
-            y = [callview(fix(c['to']), [fix(v) for v in c['r4-r7']], c['fr4-fr11'], arity, fix(c['stack']) if c.get('stack') else None,
-                          xs[i].get('chg') if i < len(xs) else None, ind, xs[i].get('fchg') if i < len(xs) else None, indmap,
+            x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), set_since(c, 'chg', 'wr'), ind, set_since(c, 'fchg', 'fwr'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c)) for c in xs]
+            o = lambda i: xs[i] if i < len(xs) else None
+            y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', [fix(v) for v in c['r4-r7']]), dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity, fix(c['stack']) if c.get('stack') else None,
+                          set_since(xs[i], 'chg', 'wr') if i < len(xs) else None, ind, set_since(xs[i], 'fchg', 'fwr') if i < len(xs) else None, indmap,
                           [fix(v) for v in c.get('stackw', [])], xs[i].get('stackchg') if i < len(xs) else None,
                           pushed_words(xs[i]) if i < len(xs) else 0) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
@@ -931,14 +972,14 @@ def main(argv):
     back = {a: table[n[1:]] for n, a in syms.items() if n[1:] in table}    # the file's own names
     # a call into the compiled C that is not one of its game-named functions is the C's own helper
     # (a static the original inlined, not in the map): part of the C version, so it runs
-    runtime_addrs = {a for n, a in table.items() if n.startswith('_')}
+    runtime_addrs = runtime_addresses(table)
     helpers = lambda t: (SCRATCH <= t < SCRATCH + len(code) and t not in back) or t in runtime_addrs
     arity, stackn = compared_arity(cfile, table)
     READS_NAME.update({(0x0C000000 | (a & 0x1FFFFFFF)) if 0x0C000000 <= (a & 0x1FFFFFFF) < 0x0D000000 else a: n for n, a in table.items()})
     STACKN.clear()
     STACKN.update(stackn)
     canon_ = lambda t: 0x0C000000 | (t & 0x1FFFFFFF) if 0x0C000000 <= (t & 0x1FFFFFFF) < 0x0D000000 else t
-    runtime = {a for n, a in table.items() if n.startswith('_')}        # the compiler's own helpers (_divls,
+    runtime = runtime_addresses(table)                                  # the compiler's own helpers (_divls,
     arity.update({canon_(a): (0, 0) for a in runtime})                           # _quick_odd_mvn...): run, not compared
     helpers_orig = lambda t: t in runtime
     fills = fill_regs(table)
@@ -965,6 +1006,10 @@ def main(argv):
             report(fn)
             continue
         start, size = funcs[fn]
+        if own_table_call(cfile, fn, start, size):
+            results[fn] = (False, OWN_TABLE)
+            report(fn)
+            continue
         c_at = syms['_' + fn]
         c_end = min([a for a in syms.values() if a > c_at] + [SCRATCH + len(code)])
         ok, why, n = True, '', 0
@@ -1024,12 +1069,8 @@ def main(argv):
                 break
             if not fuzz and not orig['error']:
                 queue.extend(alias_variants(case, orig))
-        total = code_addresses(exe_bytes, base, start, size)
-        b0 = sh4sim.body_before('.').get((start & 0x1FFFFFFF) | 0x0C000000)
-        if b0 is not None:      # a body laid out before the entry (functions.txt `B`): its instructions count too
-            b0 = (start & 0xE0000000) | (b0 & 0x1FFFFFFF)
-            total = code_addresses(exe_bytes, base, b0, start - b0) + total
-        total = [a for a in total if a in seen or struct.unpack_from('<H', exe_bytes, a - base)[0] != 0x0009]       # padding nops no case runs are not code
+        b0 = sh4sim.body_before('.').get((start & 0x1FFFFFFF) | 0x0C000000)      # a body laid out before the entry (functions.txt `B`)
+        total = instruction_total(exe_bytes, base, start, size, None if b0 is None else (start & 0xE0000000) | (b0 & 0x1FFFFFFF))
         cov = len([a for a in total if a in seen])
         covtext = '%d of %d instructions' % (cov, len(total)) if total else ''
         results[fn] = (ok, why or '%d cases (%s), %s' % (n, ', '.join('%d %s' % (v, k) for k, v in counts.items()), covtext))

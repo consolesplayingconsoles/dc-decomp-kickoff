@@ -7,4 +7,4 @@ __pycache__/
 tests/c/build/
 
 # The author's backlog for the next version: local only
-3.1_backlog.md
+*_backlog.md

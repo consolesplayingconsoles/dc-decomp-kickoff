@@ -78,7 +78,7 @@ def main(argv):
     CODE[:] = [phys(start), phys(start + size + 512)]            # the function's own bytes and the pool after them: a case must not change them
     CONSTS[:] = consts(start, size)
     base = int(open('BASE').read().strip(), 16)
-    runtime = {a for n, a in table.items() if n.startswith('_')}
+    runtime = equiv.runtime_addresses(table)
     helpers = lambda t: t in runtime
     reads = set()
     Base = sh4sim.Memory

@@ -29,6 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shdis
+import shcruntime
 
 BLOCK = (('ldtlb', 'MMU'),)           # everything else has an intrinsic or an inline assembly wrapper (gen_equiv)
 NOTE = (('fipr', 'fipr: exact-in-float values'), ('fmac', 'fmac: exact-in-float values'))
@@ -38,26 +39,11 @@ NO_C_FORM = ('bank', 'dbr', 'ssr', 'spc', 'sgr')      # GBR and VBR have intrins
 
 
 def reachable(exe, base, a, sz):
-    """The addresses of the instructions control flow reaches from the entry, delay slots included, following branches inside the
-    function. Data inside a function (a jump table, constants after a branch) decodes as instructions if it is read in a straight
-    line, so a decoder must only look at these. Code reached only through a jump table is not included."""
-    word = lambda pc: struct.unpack_from('<H', exe, pc - base)[0]
-    seen, work, end = set(), [a], a + sz
-    while work:
-        pc = work.pop()
-        while a <= pc < end and pc not in seen:
-            seen.add(pc)
-            t, _, _, tgt = shdis.decode(word(pc), pc)
-            op = t.split()[0]
-            delay = op in ('bra', 'bsr', 'bt/s', 'bf/s', 'jsr', 'jmp', 'rts', 'rte', 'braf', 'bsrf')
-            if delay and pc + 2 < end:
-                seen.add(pc + 2)
-            if op in ('bt', 'bf', 'bt/s', 'bf/s', 'bra', 'bsr') and tgt is not None and a <= tgt < end:
-                work.append(tgt)
-            if op in ('rts', 'rte', 'jmp', 'braf', 'bra'):
-                break
-            pc += 4 if delay else 2
-    return seen
+    """The addresses of the instructions control flow reaches from the entry, delay slots included: the one walk every tool uses
+    (shdis.reachable), which follows branches inside the function and jump tables through their entries. Data inside a function (a
+    jump table, constants after a branch) decodes as instructions if it is read in a straight line, so a decoder must only look at
+    these."""
+    return shdis.reachable(exe, base, a, a + sz)
 
 
 INPLACE = ('shll', 'shlr', 'shal', 'shar', 'shll2', 'shlr2', 'shll8', 'shlr8', 'shll16', 'shlr16', 'rotl', 'rotr', 'rotcl', 'rotcr', 'dt')
@@ -350,7 +336,7 @@ def callee_keeps(exe, base, a, sz):
                 ta = _call_target(exe, base, a, pc, mn, ops, tgt) or 0
                 nm = _name_at(ta) or ''
                 # only an assembly routine with its own convention counts (the compiler's runtime helpers keep r2-r7 by theirs)
-                if not nm.startswith('_') and _custom_callee(exe, base, ta):
+                if not shcruntime.is_runtime(nm) and _custom_callee(exe, base, ta):
                     clob = clob | frozenset(range(1, 8))
                 else:
                     clob = frozenset()

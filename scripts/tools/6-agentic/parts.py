@@ -46,9 +46,30 @@ def disasm(name):
     return code
 
 
-def graph(code):
+DELAYED = ('bra', 'jmp', 'braf', 'rts', 'rte', 'bt/s', 'bf/s', 'jsr', 'bsr', 'bsrf')
+
+
+def tables(code, exe, base):
+    """{address of a table jump: its targets} for the braf and jmp instructions of the code that go through a jump table
+    (shdis.switch_at, the one reader of tables: 16-bit offsets or 32-bit addresses, nested or not)."""
+    import shdis
+    addrs = [a for a, _, _, _ in code]
+    out = {}
+    for a, mn, ops, pv in code:
+        if mn in ('braf', 'jmp'):
+            sw = shdis.switch_at(exe, base, a, min(addrs), max(addrs) + 2)
+            if sw:
+                out[a] = sw['targets']
+    return out
+
+
+def graph(code, tables=None):
     """(successors, the shared exit or None): the control flow by instruction. A `jmp @rN` whose register was loaded from a pool word
-    goes to that word's address; when the long jumps all go to one place inside the function, that place is the shared exit"""
+    goes to that word's address; when the long jumps all go to one place inside the function, that place is the shared exit.
+    tables: {address of a table jump: its targets} (tables()): the jump goes to its arms. An instruction with a delay slot goes to the
+    slot, and the slot to where the instruction leads: a return's or a jump's slot does not run on into the code after it (the first
+    arm of a table was taken for the continuation of the jump, and the others for code nothing reaches)."""
+    tables = tables or {}
     addrs = [a for a, _, _, _ in code]
     idx = {a: i for i, a in enumerate(addrs)}
     jumps = []
@@ -56,36 +77,47 @@ def graph(code):
     for a, mn, ops, pv in code:
         if mn == 'mov.l' and pv is not None and ops.endswith(('r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7')):
             loaded[ops.split(',')[-1].strip()] = pv
-        if mn == 'jmp':
+        if mn == 'jmp' and a not in tables:
             jumps.append(loaded.get(ops.strip('@ ')))
     inside = [t for t in jumps if t in idx]
     exit_ = inside[0] if inside and all(t == inside[0] for t in inside) else None
     succ = collections.defaultdict(set)
+    slot = {}                              # a delay slot's address -> where its instruction leads
     for i, (a, mn, ops, pv) in enumerate(code):
+        if a in slot:
+            succ[a] |= slot[a]
+            continue
         nxt = addrs[i + 1] if i + 1 < len(addrs) else None
+        after = addrs[i + 2] if i + 2 < len(addrs) else None
         t = int(ops.split()[0], 16) if ops.startswith('0x') else None
         if mn == 'bra':
-            succ[a].add(t if t in idx else exit_)
+            outs = {t if t in idx else exit_}
         elif mn in BRANCH:
-            succ[a].add(t if t in idx else exit_)
-            succ[a].add(addrs[i + 2] if mn.endswith('/s') and i + 2 < len(addrs) else nxt)
-        elif mn == 'jmp':
-            succ[a].add(exit_)
+            outs = {t if t in idx else exit_, after if mn.endswith('/s') else nxt}
+        elif mn in ('jmp', 'braf'):
+            outs = {x for x in tables[a] if x in idx} if a in tables else {exit_}
         elif mn in ('rts', 'rte'):
-            pass
-        elif nxt is not None:
+            outs = set()
+        elif mn in ('jsr', 'bsr', 'bsrf'):
+            outs = {after}
+        else:
+            outs = {nxt}
+        if mn in DELAYED and nxt == a + 2:
             succ[a].add(nxt)
+            slot[nxt] = outs
+        else:
+            succ[a] |= outs
     for a in addrs:
         succ[a].discard(None)
     return succ, exit_
 
 
-def parts(code, maxn=600, limit=None):
+def parts(code, maxn=600, limit=None, tables=None):
     """[(kind, address, instructions)]: 'part' regions of at most maxn instructions (each dominated by its first instruction), and
     'glue' for what the cut leaves (the head, the blocks between parts), in address order"""
     import gen_cfg
     addrs = [a for a, _, _, _ in code]
-    succ, exit_ = graph(code)
+    succ, exit_ = graph(code, tables)
     pred = collections.defaultdict(set)
     for a, ts in succ.items():
         for t in ts:
@@ -133,7 +165,7 @@ def write_map(name, maxn):
     code = disasm(name)
     if not code:
         sys.exit('[ERROR] %s: no code (is it in functions.txt?)' % name)
-    ps = parts(code, maxn)
+    ps = parts(code, maxn, tables=tables(code, open('1ST_READ.BIN', 'rb').read(), int(open('BASE').read().strip(), 16)))
     d = os.path.join('state', 'parts', name)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'parts.txt'), 'w') as f:

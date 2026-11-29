@@ -1864,3 +1864,107 @@ Movable build from C, a debug Flycast, no input.
   registers; scratch values left inside expressions; nothing declared that is not named. All of it is in the binary.
 - What changed in the skill: `order_registers` and `drop_unused_locals` as last passes (`tests/test_rewrites_regorder`,
   `tests/test_rewrites_unused`). The walking pointer and the register-shaped variables are generator work not started.
+
+### The backlog: checker soundness and shared rules (from 2026-11-29)
+
+No entry in this section was seen on a game: no game was built or checked. Where an entry names a game's files, they were only read.
+
+- A runtime helper was any name with a leading underscore (`equiv.py`, `casesearch.py`, `diverge.py`, the drawer, the generator's call
+  reads, `classify.callee_keeps`). The `functions.txt` of seven games (Crazy Taxi, Jet Set Radio, Power Stone, Power Stone 2,
+  Sonic Adventure, Virtua Tennis, Zombie Revenge) have 8 to 65 such names each, 96 different ones: 17 are the compiler's
+  helpers (`_divls`, `_quick_odd_mvn`, `_bfslu` ...), 79 are not: the C library's own functions (`_fmtout`, `_in_coss`, `_power`,
+  `_xtostr`, `_calcnpw` ...), start-up routines (`_INITSCT`) and game or SDK functions named with an underscore (`_njDrawModelSub`,
+  `_jtActionSet`, `_pd_peripheral_error`). Power Stone has helpers only; Jet Set Radio has 10 helpers and 55 others.
+  A call to one of the others ran on both sides and was compared on nothing (arity 0, 0), so a C passing it wrong arguments was Equivalent;
+  the generator read every argument register for it. The helpers are now a list (`tools/common/shcruntime.py`; not checked against the
+  symbols of the compiler's library): division and modulo, shifts, block copies, string compare and copy, bit fields, double
+  arithmetic and conversions. Any other name is an ordinary callee (`tests/test_runtimenames`). Checked on those seven games' code
+  (`classify.no_c_form` on every underscore function): none of the 79 left off the list takes a register C does not pass (the only
+  remark is double-precision code, in `_fmtout`, `_xtostr`, `_xti`, `_log10`), so no helper seen in a game is missing from it. Not
+  run again: callers of those functions proven before must be checked again, and their cases need answers for calls that used to run.
+The next four entries describe changes whose tests use made-up code. Their accounts of the old behaviour were not verified again.
+
+- Jump tables were read in six places, each its own way: the checker's walk (`shdis.reachable`) followed tables of 16-bit offsets only;
+  the classifier's walk (`classify.reachable`) followed none, so the size checks and every classifier rule saw no arm; the generator had
+  one finder for `mov.w` / `braf` and one for `mov.l @(r0,rX),r0` / `jmp @r0`, and a third copy for the liveness. A table whose entry is
+  loaded into another register (`mov.l @(r0,rX),r3` / `jmp @r3`) matched none of them: the generator wrote a call through the function's
+  own table, `((int (*)(int, int, int, int))(t0))(a4, a5, a6, a7)`, and the checker, mocking that call the same on both sides, passed it.
+  One reader now (`shdis.switch_at`): both table forms, any register, the count from `cmp/hs` or `cmp/hi` against a constant or a pool
+  word, the table ending where its first arm begins; `shdis.reachable` is the one walk, and `classify.reachable` and the generator's
+  `find_switches` / `braf_targets` call it (`tests/test_switchwalk`, `tests/test_abstable`).
+- The walk also keeps the address a register holds (a pool constant, a `mova`, a copy, two ORed) up to a `jmp @rN`: a jump to the
+  function's own code by another mirror, a pool word or its own label ORed with `A0000000`, stays inside the function, and a register set
+  again before the jump no longer counts (`tests/test_switchwalk`).
+- The checker's instruction total was the listed bytes minus the words any decoded pool load pointed at, minus the `nop`s no case had
+  run. The float 0.01 is the words `D70A 3C23`, and `D70A` decodes as `mov.l @(disp,pc),r7`: the code that "load" pointed at left the
+  total. A `nop` in a delay slot joined the total only once a case ran it, so the total grew with the cases. The total is now the walk
+  from the entry (`equiv.instruction_total`), a body before the entry walked with it, the same whatever ran (`tests/test_switchwalk`).
+  Not measured on a game: every function's coverage figure can change, and the proof cache does not carry over.
+- The parts map (`parts.py graph`) gave a `braf` the next instruction as its successor and a `jmp` the shared exit: the first arm of a
+  jump table read as the continuation of the jump and the other arms as code nothing reaches, and every delay slot of a return or a
+  jump ran on into what followed it. The jump now goes, through its delay slot, to the arms `shdis.switch_at` reads, and a return's or
+  a jump's slot leads nowhere (`tests/test_parts` TestTables).
+
+The entries below come from reading the code and from small made-up routines and C files. They show what the tools did with those, not
+that a game was affected.
+
+- A mocked call leaves r4-r7 and fr4-fr11 as they were, so a register loaded with the same value before two calls and one loaded
+  before the first only compared as equal. Call records now say which argument registers were assigned since the mocked call before,
+  and one the original assigned and the C did not shows `UNSET` (`tests/test_mockscramble`). Overwriting the registers instead broke
+  `tests/test_fill`. A correct C may now fail where the original wrote a register for another use; not measured.
+- A `bra` to another listed function counted as taking no argument, and a call to such a routine was compared on none. It is now a
+  tail call (`gen_core.tail_bra`, `tests/test_bratail`).
+- A `jmp @rN` to a listed function loaded from a pool word was "not known" to `entry_reads`, and a caller declaring it `(void)` was
+  compared on none of its arguments. It now reads what the target reads (`gen_core.tail_jmp_known`, `tests/test_jmptail`). A table
+  jump and a register loaded from memory stay unknown.
+- A short function calling a leaf that writes none of r4-r7 before handing r4 on counted no argument; `entry_reads` took every call to
+  destroy r4-r7; a float register set in a call's delay slot counted as incoming. Fixed (`tests/test_handon`).
+- `protocheck.py` did not recognise a definition with a return type other than the basic ones, or `static`
+  (`tests/test_protocheck_types`).
+- `protocheck.py` did not list a short call from a file declaring the callee nowhere, or only with `...` while its definition takes a
+  fixed list (`scan_undeclared`, `scan_variadic`, `tests/test_protocheck_undeclared`). `consistency.py`'s `short call` list now has
+  those callers too, under its existing condition (`tests/test_consistency_undeclared`).
+- `protocheck.py` did not list a short call through a cast of the callee's name, or from a file declaring it only inside a function.
+  Both are listed now (`scan_cast`, `scan_undeclared`, `tests/test_protocheck_undeclared`); a complete cast call is not
+  (`tests/test_protocheck`), and an empty `()` declaration is still left alone.
+- The drawer's values did not include `case` labels (read in the code; no switch it missed was produced). Labels are drawn now
+  (`gen_drv.compared_values`, `tests/test_drawcases_switch`).
+- Power Stone 2, one source file read before and after its fix (commit `022405a`): the C loaded the word a call pushes as a statement of
+  its own (`*(volatile int *)0xC309BDC;`) and called `FUN_0c187cac` without it. `protocheck.py` lists this now (`scan_discarded`,
+  `tests/test_protocheck_discarded`): on the file before the fix it lists 10 calls in FUN_0c0122e4, FUN_0c012cb8 and FUN_0c013848, on the
+  file after it none. A device read in the same place would be listed too.
+- Callers short of a stack word or a float, or of a register the original does not write, were on no list of `consistency.py`. Every
+  caller `protocheck.py` finds short is now printed (`short, listed:`), never dropped and not counted as out of step, since some are
+  harmless (`tests/test_consistency_listed`). Made-up files only; how many a game lists was not measured.
+- A mocked call answered fr0 with one of 0.5, 1.0, 2.5, -3.0, 100.0 or 0.1 (read in the drawer's code). It now also answers each float
+  the function's text writes and the float on either side of it, taken on the bits (`gen_drv.float_answers`,
+  `tests/test_drawcases_floatedges`; the drawer tests pass). A threshold computed at run time is not in the text. Not run on a game.
+- In a function with a loop the drawer dropped every constant above 0x100 but those just below zero, one tested with `==` too (read in
+  the drawer's code). Constants used with `==`, `!=` and `case` are kept with one past each side; `<` and `>` ones are still dropped
+  (`gen_drv.loop_values`, `tests/test_drawcases_loopconsts`; the drawer tests pass). A loop ending on `!=` can now run longer. Not run
+  on a game.
+- The generated switch over a jump table is on the scaled position (`case 0:`, `case 2:`; read in the generator's code), so its labels
+  are not the values the function switches on, and only the number subtracted before the table reached the drawer. The values are now
+  read from the original, from the bounds check's count and what is added before it, with one past each side
+  (`gen_drv.selector_values`, `tests/test_drawcases_selector`; synthetic code). Not run on a game.
+- A mocked call's fill through a pointer into the caller's frame had the case's length, whatever the object. The simulator now stops it
+  where the callee's own run (on a copy of memory) stops writing, when that run returns and wrote there; otherwise the fill is whole
+  (`tests/test_fillextent`; synthetic code).
+- Every fourth candidate case of a function reading tables now gives each slot a list that ends in 0, -1 or a value tested for equality
+  (`gen_drv.list_pokes`, `tests/test_drawcases_lists`). Neither was run on a game.
+- The searches only `missed_funcs.py` had (pointers into gaps and bodies, prologues and tiny leaves in gaps, addresses the C names) are
+  in `boundaries.gap_candidates`; `missed_funcs.py` prints them from there (same output on a made-up program) and
+  `boundaries.py --discover --gaps` adds them (`tests/test_boundaries_gaps`). On that program `--discover` alone missed four of six
+  placed routines. Not run on a game.
+- The build's unlisted-routine check did not count an address kept in a local and handed on afterwards (`t5 = 0xC057824; f(t5);`). A
+  local that is later a call's argument, stored to memory or returned before being set again counts now, read in the order of the text
+  (`mbuild.passed_values`, `tests/test_handed_local`). A callback loaded only in a jump-table arm was already found by
+  `boundaries.py --discover --values` (`tests/test_boundaries_arm`). Made-up code only; no game was built.
+- Unlisted routines: `boundaries.py --discover --apply` repeats until a round adds nothing; `consistency.py` prints `D` entries that
+  listed code branches or jumps to, that the C calls by address, or that it hands on and that decode as a routine
+  (`tests/test_rounds_dentry`). Running the discovery after each generation is an instruction to the agent (`SKILL.md`, the project's
+  `AGENTS.md`), not part of any tool. Made-up code only; not run on a game.
+- C that calls a value it reads from inside its own function (a jump table taken for a table of functions) passed the check, the call
+  being answered the same on both sides. `equiv.py` now fails it and `consistency.py` lists it (generated C also under `stale size`,
+  which `--fix` drops) (`consistency.calls_own_table`, `tests/test_owntable`). Read from the C's text; the checker's path was not run
+  with the compiler. Not run on a game.

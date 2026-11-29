@@ -22,7 +22,6 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'scripts', 'tools'))
-os.chdir(tempfile.mkdtemp())                       # callview asks the repo for the callee's reads: none here
 import toolpath  # noqa: E402,F401
 import equiv  # noqa: E402
 
@@ -46,7 +45,10 @@ def words(fmt_addr, name='nlPrintf'):
 
 class TestPrintffmt(unittest.TestCase):
     def setUp(self):
+        empty = tempfile.TemporaryDirectory()               # callview asks the repo for the callee's reads: none here
+        self.addCleanup(empty.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(empty.name)
         saved_path = list(sys.path)
         self.addCleanup(sys.path.__setitem__, slice(None), saved_path)
         environ = mock.patch.dict(os.environ)

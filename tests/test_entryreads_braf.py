@@ -68,8 +68,12 @@ class TestEntryreadsBraf(unittest.TestCase):
         ins = ins[:4] + [('mova', '@(0x%x,pc),r0' % pc(8), pc(4))] + ins[5:]
         ins += [('nop', '', pc(7)), ('mov.l', 'r5,@r6', pc(8)), ('mov.l', 'r7,@r5', pc(9)),      # pc 8, 9: the table, decoded as code
                 ('rts', '', pc(10)), ('fldi1', 'fr0', pc(11)), ('fmov', 'fr4,fr0', pc(12)), ('rts', '', pc(13)), ('nop', '', pc(14))]
-        words = [0x0009] * 8 + [0x0000, 0x0004] + [0x0009] * 15          # base_ = pc(8)... offsets: pc(10) and pc(12)
-        gen_core.BIN = b''.join(bytes((w & 0xFF, w >> 8)) for w in words[:8]) + bytes((pc(10) - base_ & 0xFF, 0, pc(12) - base_ & 0xFF, 0))
+        # the bytes of those instructions (the table's form is read from the binary, shdis.switch_at): mov #2,r1 / cmp/hs r1,r4 /
+        # bt pc(13) / shll r4 / mova pc(8),r0 / mov.w @(r0,r4),r0 / braf r0 / nop / the two offsets (to pc(10) and pc(12)) / rts /
+        # fldi1 fr0 / fmov fr4,fr0 / rts / nop
+        words = [0xE102, 0x3412, 0x8909, 0x4400, 0xC701, 0x004D, 0x0023, 0x0009, pc(10) - base_, pc(12) - base_,
+                 0x000B, 0xF09D, 0xF04C, 0x000B, 0x0009]
+        gen_core.BIN = b''.join(bytes((w & 0xFF, w >> 8)) for w in words)
         gen_core.BASE = base
         got = gen_core.entry_reads_of(ins, lambda n: frozenset())
         self.assertEqual(sorted(got or []), ['fr4', 'r4'], 'cases: a braf table')

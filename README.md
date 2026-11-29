@@ -13,7 +13,7 @@ dc-decomp-kickoff is a **full decomp toolset**, from the disc to a game that pla
   * Custom per-game plugin support for models, text, textures and audio
   * Side by side C/SH-4 assembly comparison per function
   * Text visualization for translators (translators please reach out with feature requests)
-* **Equivalent C** proven in an SH-4 simulator, or **matching C** that rebuilds the original bytes
+* **Equivalent C** checked on test cases in an SH-4 simulator, or **matching C** that rebuilds the original bytes
 * **SH-4 simulator** trained on a real Dreamcast over serial cable (future versions)
 * **Builds the game** and a disc image from the C
 * **Runtime repair** with Flycast GDB, and a serial debugger (cable required, future versions)
@@ -42,12 +42,12 @@ follow your own strategy. Every step ends by printing the project's progress.
 | 2  | **Signature-driven baseline**           |                                      | Splits the executable into one assembly file per function, rebuilds it **byte for byte**, names functions by signature.                                                                       |
 | 3  | **Asset mapping**                       |                                      | Writes the text, model, texture and audio maps.                                                                                                                                               |
 | 4  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
-| 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then proves script-generated C, with directed test cases for what it misses. Matching projects do matching C here.           |
-| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is proven. The plan is in [`AGENTS.md`](AGENTS.md).                                                                  |
-| 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code; a smaller function replaces the old one only if still proven.                                                                   |
+| 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
+| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in [`AGENTS.md`](AGENTS.md).                         |
+| 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
 | 9  | **Runtime repairs**                     | Flycast GDB, serial cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. |
-| 10 | **Native port**                         | Docker, your disc (`.gdi`)           | Native port tooling on top of the proven C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers. |
+| 10 | **Native port**                         | Docker, your disc (`.gdi`)           | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers.|
 
 **Note:** dc-decomp-kickoff never downloads games, SDKs or any material that contains IP, and the heavy files are yours to hand over. Claude Code is preferred: Claude chat is less automatic and will ask you to run some commands yourself.
 
