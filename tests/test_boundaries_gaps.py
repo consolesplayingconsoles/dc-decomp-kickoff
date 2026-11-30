@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""boundaries.py --discover --gaps: the searches of the gaps between entries, which missed_funcs.py also prints. No game data, no
-compiler: synthetic machine code. Stdlib only.
-
---discover names what listed code jumps, calls or hands on. A routine only a data table points to, one nothing refers to, and a tiny
-leaf were found by missed_funcs.py alone, a second set of rules. The rules are in boundaries.py now, behind --gaps (plain --discover
-names what it did: tests/test_boundaries_discover), and missed_funcs.py prints the same ones.
+"""boundaries.py --discover is the one search for routines no entry lists: what listed code jumps, calls or hands on, and what only
+the bytes show (a data table's pointer, a prologue or a tiny leaf after the end of a function). It takes no option for any of them; a
+routine only a data table points to was left out of a whole game's loop of --discover rounds when it needed one. missed_funcs.py prints
+the part from the bytes. No game data, no compiler: synthetic machine code. Stdlib only.
 """
 import os
 import shutil
@@ -71,12 +69,18 @@ class TestGaps(unittest.TestCase):
     def at(self, *offsets):
         return {0x010000 + o for o in offsets}
 
-    def test_gaps_adds_what_the_code_does_not_name(self):
-        got = self.found('tools/common/boundaries.py', '--discover', '--values', '--gaps')
-        self.assertEqual(got, self.at(A, LEAF, HANDED, CALLED, UNUSED, PLAIN))
+    def test_discover_names_everything_with_no_option(self):
+        self.assertEqual(self.found('tools/common/boundaries.py', '--discover'), self.at(A, LEAF, HANDED, CALLED, UNUSED, PLAIN))
 
-    def test_plain_discover_is_as_before(self):
-        self.assertEqual(self.found('tools/common/boundaries.py', '--discover'), self.at(CALLED))
+    def test_an_executable_of_odd_length_ending_in_a_gap(self):
+        path = os.path.join(self.tmp, '1ST_READ.BIN')
+        with open(path, 'wb') as f:
+            f.write(image() + b'\x00\x09\x00')
+        try:
+            self.assertEqual(self.found('tools/common/boundaries.py', '--discover'), self.at(A, LEAF, HANDED, CALLED, UNUSED, PLAIN))
+        finally:
+            with open(path, 'wb') as f:
+                f.write(image())
 
     def test_missed_funcs_prints_the_same_rules(self):
         got = self.found('tools/1-2-baseline/missed_funcs.py', '1ST_READ.BIN', '%08X' % B, 'functions.txt')

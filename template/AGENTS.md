@@ -41,7 +41,7 @@ byte for byte too). Say which step you are in, and end it with `python3 tools/pr
 | 10 | Native port | Runs the game on a host from the proven C (experimental). The steps are in `port/README.md`; `port/runtime/game.h` is the only per-game file. The console build and the decomp are complete without the SDK as C; for a port, every SDK function needs C except the hardware drivers (`sdk.txt`'s `hardware` lines); how to debug it is in "Debugging the native port" below. It needs nothing from steps 7 to 9; what it finds goes back to steps 2, 5 and 6 |
 
 **Step 2, a note on missed routines:** a routine that is only passed around as a pointer (a callback, a task) is called by nothing.
-Run `python3 tools/common/boundaries.py --discover --values` and list what it finds before step 5: left unlisted it is missing from the
+Run `python3 tools/common/boundaries.py --discover` and list what it finds before step 5: left unlisted it is missing from the
 progress figures, and `make c` (step 8) refuses it once the C around it replaces its piece.
 
 If you are the session that ran the kickoff and the user chose to continue, this file is your instructions. If you are a new session,
@@ -162,7 +162,7 @@ Run both, and deal with what they list before going on: a routine the C reaches 
 from C much later.
 
 ```
-python3 tools/common/boundaries.py --discover --values
+python3 tools/common/boundaries.py --discover
 python3 tools/5-generated/rawcalls.py
 ```
 

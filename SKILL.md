@@ -313,7 +313,7 @@ The ten steps, in order. Each one is announced and closed as the section above s
    points at an entry). Expect hundreds, about half backed by a pointer. They matter for C units, whose ends must be function boundaries. Report the count
    and leave the list for review: adding an entry never changes the bytes (still `MATCH`), only
    `python3 tools/progress.py` gives the starting state.
-   Then the routines listed code reaches or hands on: `python3 tools/common/boundaries.py --discover --values --apply`
+   Then the routines listed code reaches or hands on: `python3 tools/common/boundaries.py --discover --apply`
    (what it jumps or calls to, and the code addresses in pool words it loads and passes on: callbacks, state handlers; each candidate
    checked, data refused; round after round until one adds nothing, since a routine named only by another unlisted one shows later),
    then `split_asm.py` and `bash build.sh` (`MATCH`). To read the plan first, leave `--apply` out, write the output to a file and give
@@ -440,7 +440,7 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 - **Polish.** `python3 tools/5-generated/gen_equiv --direct` / `--retest` widen the cases, guided by how much of the original they run, and list functions whose C fails on them.
 - **Do not lose work.** `state/kept` and `gen_equiv --recheck` keep and re-check what failed; `tools/common/consistency.py --fix` after overlapping runs; run in byte batches (`GEN_BATCH`); `tools/5-generated/remaining.py --table` shows where every function stands.
 - **The SDK's C in its own folder.** The generator writes into `src/`, which is the game's own code. A function inside a library block of `sdk.txt` is the SDK's: its C belongs in `sdk/<library>/` (`sdk/shinobi/`, `sdk/kamui/`, `sdk/naomi/`, `sdk/sofdec/`, `sdk/runtime/`, `sdk/boot/`). `python3 tools/5-generated/sdk_place.py` prints the plan, `--fix` moves each file (or splits a file that mixes libraries, its cases following each function). Run it after each generator run, before the step's report.
-- **Unlisted routines, after every generation or regeneration.** The agent runs `python3 tools/common/boundaries.py --discover --values`
+- **Unlisted routines, after every generation or regeneration.** The agent runs `python3 tools/common/boundaries.py --discover`
   and `python3 tools/5-generated/rawcalls.py`, and deals with what they list before going on (a routine the C reaches and
   `functions.txt` does not list stops the build from C much later).
 - End the step with `python3 tools/progress.py` and the instruction coverage `equiv.py` reports.
@@ -713,7 +713,7 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 |--------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `scripts/tools/progress.py`                | in the repo: done (equivalent C), matching C, named functions and globals, documented. "done: equivalent C" stays the first row of the first section: Pluto finds the main metric by that label                                                                                                  |
 | `scripts/tools/toolpath.py`                | in the repo: every tools folder on the import path, so a tool imports another by name |
-| `scripts/tools/common/boundaries.py`              | in the repo: function boundaries from reachability: which addresses are functions of their own (`--apply` writes `functions.txt`); `--discover [--values]` names the candidates (what listed code jumps or calls to; with `--values`, also the code addresses in pool words it loads and hands on); a `bra` or a conditional branch to another listed function is a tail jump, not more of the function; `--discover --gaps` adds the searches `missed_funcs.py` prints (data pointers, prologues and leaves in gaps) |
+| `scripts/tools/common/boundaries.py`              | in the repo: function boundaries from reachability: which addresses are functions of their own (`--apply` writes `functions.txt`); `--discover` names every candidate no entry lists (what listed code jumps to, calls or hands on, and what only the bytes show: data pointers, prologues and leaves in gaps); a `bra` or a conditional branch to another listed function is a tail jump, not more of the function |
 | `scripts/tools/common/rename.py`                  | in the repo: rename functions and globals everywhere at once |
 | `scripts/tools/common/consistency.py`, `ledger.py`, `status.py`, `watch.py` | in the repo: C and cases agree; nothing learnt about a function is lost; what is running; progress of a run |
 | `template/setup.sh`                  | in the repo: extract + verify the user's executable, regenerate `asm/` and `text-map/`                                                                                                                                                                                                           |

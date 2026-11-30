@@ -322,8 +322,8 @@ def data_called():
     import shdis
     how = {}
     heartbeat.phase('data entries: discovery')
-    for t, (kind, name, _at) in boundaries.discover().items():
-        if mir(t) in data:
+    for t, (kind, name, at) in boundaries.discover().items():
+        if mir(t) in data and at is not None and kind != 'pool value':      # a branch or a call of listed code
             how[mir(t)] = '%s from %s' % (kind, name)
     exe, base = open('1ST_READ.BIN', 'rb').read(), mir(int(open('BASE').read().strip(), 16))
     half = lambda a: struct.unpack_from('<H', exe, mir(a) - base)[0] if 0 <= mir(a) - base < len(exe) - 1 else None
