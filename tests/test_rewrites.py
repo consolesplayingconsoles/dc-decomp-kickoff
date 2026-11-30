@@ -45,6 +45,7 @@ as `p->field` does (Zombie Revenge FUN_0c031e5e: 360 bytes of C to 296; five suc
                     goto      a goto, break, continue or label between t30's first use and the copy: left
                     live      t30 still read after the copy: left
                     tA used   t70 read while t30 is live: left
+                    conditional  the copy inside a block that does not hold t30's definition: left (it does not always run)
                   chains_to_switch on C text:
                     switch    a != chain of three levels on one variable becomes a switch, arms as cases, the innermost then-block the default
                     switch == the == form, its else-block the next level; no default when nothing is left
@@ -204,6 +205,9 @@ class TestRewrites(unittest.TestCase):
         src = fn('    t30 = f();\n    g(t70);\n    t70 = (t30);\n    return t70;\n', '    int t70;\n    int t30;\n')
         if rewrites.merge_copies(src) != src:
             bad.append('merge tA used: %s' % rewrites.merge_copies(src))
+        src = fn('    for (;;) {\n        t8 = f();\n        if (t8 > t6) {\n            t3 = (t8);\n        }\n        if (g()) {\n            break;\n        }\n    }\n    return t3;\n', '    int t8;\n    int t3;\n')
+        if rewrites.merge_copies(src) != src:
+            bad.append('merge conditional: %s' % rewrites.merge_copies(src))
         # chains_to_switch: a state chain on one variable as a switch
         src = fn('    t0 = a4;\n    if (t0 != 0) {\n        if (t0 != 1) {\n            if (t0 != 2) {\n                return t0;\n            }\n            g(2);\n        } else {\n            g(1);\n            return 1;\n        }\n    } else {\n        g(0);\n    }\n    return 0;\n', '    int t0;\n')
         got = rewrites.chains_to_switch(src)

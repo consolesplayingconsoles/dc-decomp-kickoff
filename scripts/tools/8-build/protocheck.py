@@ -42,6 +42,7 @@ definition (`...`) is left alone.
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
 import toolpath  # noqa: E402,F401
+import heartbeat  # noqa: E402
 import collections
 import glob
 import re
@@ -81,7 +82,9 @@ def scan(srcdir='src'):
         for m in PROTO.finditer(t):
             protos[m.group(1)][f] = m.group(2)
     out = []
-    for n, (df, dp) in defs.items():
+    heartbeat.phase('protocheck: stack words')
+    for k, (n, (df, dp)) in enumerate(defs.items()):
+        heartbeat.step(k + 1, len(defs), n)
         dw = words(dp)
         if not dw:
             continue
@@ -128,7 +131,9 @@ def scan_regs(srcdir='src'):
             if m.group(2).strip():                      # `f();` declares no parameter list
                 protos[m.group(1)][f] = m.group(2)
     out = []
-    for n, by in protos.items():
+    heartbeat.phase('protocheck: argument registers')
+    for k, (n, by) in enumerate(protos.items()):
+        heartbeat.step(k + 1, len(protos), n)
         if n in defs:
             rf, rp = defs[n]
         else:
@@ -177,15 +182,17 @@ def _lost_undeclared(srcdir):
     """[(caller, file, callee, integer registers not passed)]: the callers in the files of scan_undeclared and scan_variadic that pass
     fewer arguments than the definition takes, with the integer registers of the parameters past the ones they pass."""
     out = []
-    for callee, f, _calls, _passed, _takes in scan_undeclared(srcdir) + scan_variadic(srcdir):
+    short = scan_undeclared(srcdir) + scan_variadic(srcdir)
+    definitions = {}
+    for g in sorted(glob.glob(srcdir + '/*.c')) if short else []:
+        for m in DEFN.finditer(_code_only(open(g, errors='replace').read())):
+            definitions[m.group(1)] = m.group(2)
+    heartbeat.phase('protocheck: registers not passed')
+    for k, (callee, f, _calls, _passed, _takes) in enumerate(short):
+        heartbeat.step(k + 1, len(short), '%s in %s' % (callee, f))
         text = _code_only(open(f, errors='replace').read())
         text = re.sub(r'^\s*(?:extern\s+)?%s%s\s*\([^;{()]*\)\s*;' % (TYPE, re.escape(callee)), ' ', text, flags=re.M)      # not a call
-        definition = None
-        for g in sorted(glob.glob(srcdir + '/*.c')):
-            for m in DEFN.finditer(_code_only(open(g, errors='replace').read())):
-                if m.group(1) == callee:
-                    definition = m.group(2)
-        params = [x.strip() for x in definition.split(',')]
+        params = [x.strip() for x in definitions[callee].split(',')]
         register, k = {}, 0                       # parameter position -> integer register index
         for i, x in enumerate(params):
             if not re.match(r'(?:const\s+)?(?:Stk\d+\b|(?:float|double)\b(?!\s*\*))', x):
@@ -216,18 +223,31 @@ def _short_direct(srcdir, looked_at):
         texts[f] = t
         for m in DEFN.finditer(t):
             defs[m.group(1)] = (f, m.group(2))
+    # every file's declarations and calls are read once, then looked up by name: a search of each file for each function took the
+    # most of a check on a few thousand functions
+    declaration = re.compile(r'^([ \t]*)(?:extern\s+)?%s(\w+)\s*\(([^;{()]*)\)\s*[;{]' % TYPE, re.M)
+    declared, called, mentions = {}, {}, collections.defaultdict(list)
+    for f, t in sorted(texts.items()):
+        declared[f], called[f] = collections.defaultdict(list), collections.defaultdict(list)
+        for m in declaration.finditer(t):
+            declared[f][m.group(2)].append((m.group(1), m.group(3), m.span()))
+        for m in re.finditer(r'(?<![\w.>])(\w+)\s*\(', t):
+            called[f][m.group(1)].append((m.start(), m.end()))
+        for name in called[f]:
+            mentions[name].append(f)
     out = []
-    for n, (df, dp) in sorted(defs.items()):
+    heartbeat.phase('protocheck: direct calls')
+    for k, (n, (df, dp)) in enumerate(sorted(defs.items())):
+        heartbeat.step(k + 1, len(defs), n)
         params = [x for x in (p.strip() for p in dp.split(',')) if x and x != 'void']
         if not params or '...' in params:
             continue
-        declared = re.compile(r'^([ \t]*)(?:extern\s+)?%s%s\s*\(([^;{()]*)\)\s*[;{]' % (TYPE, re.escape(n)), re.M)
-        for f, t in sorted(texts.items()):
-            if f == df or not looked_at([(m.group(1), m.group(2)) for m in declared.finditer(t)]):
+        for f in mentions.get(n, []):
+            found = declared[f].get(n, [])
+            if f == df or not looked_at([(indent, plist) for indent, plist, _ in found]):
                 continue
-            own = [m.span() for m in declared.finditer(t)]                      # a declaration is not a call
-            passed = [_arguments(t, m.end()) for m in re.finditer(r'(?<![\w.>])%s\s*\(' % re.escape(n), t)
-                      if not any(a <= m.start() < b for a, b in own)]
+            passed = [_arguments(texts[f], end) for start, end in called[f][n]
+                      if not any(a <= start < b for _i, _p, (a, b) in found)]        # a declaration is not a call
             short = [k for k in passed if k is not None and k < len(params)]
             if short:
                 out.append((n, f, len(short), min(short), len(params)))
@@ -258,7 +278,9 @@ def scan_cast(srcdir='src'):
         for m in DEFN.finditer(texts[f]):
             defs[m.group(1)] = m.group(2)
     out = []
-    for n, dp in sorted(defs.items()):
+    heartbeat.phase('protocheck: calls through casts')
+    for k, (n, dp) in enumerate(sorted(defs.items())):
+        heartbeat.step(k + 1, len(defs), n)
         params = [x for x in (p.strip() for p in dp.split(',')) if x and x != 'void']
         if not params or '...' in params:
             continue
@@ -301,7 +323,9 @@ def short_callers(srcdir='src'):
     wanted = [(n, f, None) for n, f, *_ in scan(srcdir) + scan_regs(srcdir)]
     wanted += [(n, f, takes) for n, f, _c, _p, takes in scan_undeclared(srcdir) + scan_variadic(srcdir) + scan_cast(srcdir)]
     out = {(caller, f, callee) for caller, f, callee, _w in scan_discarded(srcdir)}
-    for callee, f, takes in wanted:
+    heartbeat.phase('protocheck: short callers')
+    for k, (callee, f, takes) in enumerate(wanted):
+        heartbeat.step(k + 1, len(wanted), '%s in %s' % (callee, f))
         t = _code_only(open(f, errors='replace').read())
         found = list(DEFN.finditer(t))
         for i, m in enumerate(found):
@@ -463,7 +487,10 @@ def scan_lost(srcdir='src', sites_of=None, reads_of=None):
             spans[f] = [(m.group(1), m.group(2), m.end(), ms[i + 1].start() if i + 1 < len(ms) else len(texts[f])) for i, m in enumerate(ms)]
             for n, plist, b, e in spans[f]:
                 bodies[n] = (plist, texts[f][b:e])
-    for callee, f, calls, (pi, pf), (ri, rfl), rf in sorted(scan_regs(srcdir)):
+    regs = sorted(scan_regs(srcdir))
+    heartbeat.phase('protocheck: registers the original sets')
+    for k, (callee, f, calls, (pi, pf), (ri, rfl), rf) in enumerate(regs):
+        heartbeat.step(k + 1, len(regs), '%s in %s' % (callee, f))
         if pi >= ri:
             continue
         load(f)

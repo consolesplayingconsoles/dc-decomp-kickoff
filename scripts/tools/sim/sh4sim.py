@@ -695,6 +695,10 @@ class CPU:
         if self.inside and call != 'call':        # inside a deep callee: its branches are its own
             self.pc = target
             return
+        if call != 'call' and not (self.lo <= target < self.hi):
+            same = (self.lo & 0xE0000000) | (target & 0x1FFFFFFF)      # the function's own code by another mirror of the RAM (a label
+            if self.lo <= same < self.hi:                               # ORed with A0000000: the rest of a cache routine runs
+                target = same                                           # uncached) is a branch inside it
         if call != 'call' and not (self.lo <= target < self.hi) and target not in self.tails:
             e = shared_epilogue(lambda x: self.m.read(x, 2, fetch=True), target)
             if e:

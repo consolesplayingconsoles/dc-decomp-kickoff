@@ -325,7 +325,8 @@ def merge_copies(text):
     threads a result up through its nesting levels, one temporary and one copy per level (Zombie Revenge FUN_0c02374e: t30 ->
     t70 -> t95 -> t117), and SHC keeps a `mov` for each (4,164 such lines in the game's C). Safe when t30 is never mentioned after
     the copy, t70 is not mentioned from t30's first use to the copy, and no goto, break, continue or label lies in that stretch (a
-    jump over the copy would leave t70 with t30's value)."""
+    jump over the copy would leave t70 with t30's value). The copy must also sit in no block entered after t30's first use: a
+    conditional copy keeps a value that later passes of a loop overwrite in t30."""
     lines = text.split('\n')
     changed = True
     while changed:
@@ -343,6 +344,8 @@ def merge_copies(text):
             if any(rb.search(x) for x in lines[i + 1:]):
                 continue
             if any(ra.search(x) for x in lines[first:i]):
+                continue
+            if any(x.strip() and len(x) - len(x.lstrip()) < len(ind) for x in lines[first:i]):
                 continue
             if any(re.match(r'^\s*(goto |break;|continue;|\w+:;)', x) for x in lines[first:i]):
                 continue

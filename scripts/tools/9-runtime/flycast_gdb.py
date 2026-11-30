@@ -11,16 +11,27 @@ where. One command at a time:
     flycast_gdb.py running <seconds>                      wait until the game's own code runs (its vector base): before that the loader
                                                           overwrites memory, and breakpoints and patches with it
     flycast_gdb.py sample <seconds> <every> <out.json>    stop, read the registers, continue, again and again
-    flycast_gdb.py trail <seconds> <every> <lo> <hi> <out.json> [stack words] [--game <lo> <hi>] [--vbr [<hex>]]
+    flycast_gdb.py trail <seconds> <every> <lo> <hi> <out.json> [stack words] [--game <lo> <hi>] [--vbr [<hex>]] [--after <s>] [--stack]
                                                           sample fast and keep the last 60 stops with the words at r15; end when the pc
                                                           enters [lo, hi) (physical; 0 0 for never) or, with --vbr, at the first stop
-                                                          without the game's vector base (it reset or quit): the states before that
-    flycast_gdb.py bp <seconds> <out.json> [--halt <prefix>] [--after <s>] [--in <lo> <hi>] <address|@file> ...
+                                                          without the game's vector base (it reset or quit): the states before that. --stack: each state keeps the emulator's call stack. --after:
+                                                          run at full speed that long first, then sample
+    flycast_gdb.py bp <seconds> <out.json> [--halt <prefix>] [--after <s>] [--in <lo> <hi>] [--vbr] <address|@file> ...
                                                           log each address at its first hit, in order, then take its breakpoint out. With
-                                                          every function's address: the order the code first ran in. --halt: at the first
+                                                          every function's address: the order the code first ran in. The log is saved as it goes; --vbr ends it at
+                                                          the first stop without the game's vector base (a restart). --halt: at the first
                                                           hit write <prefix>.json (registers) and <prefix>.ram, and stay stopped
+    flycast_gdb.py calls <count> <out.json> [--after <address>] <address> [<rN or address>:<bytes> ...]
+                                                          log every call of one address: registers, and the memory at those places;
+                                                          --after: only from the first time that other address is reached
+    flycast_gdb.py snaps <seconds> <prefix> <address|@file> ...
+                                                          registers and all of RAM at the first call of each address, in one run
     flycast_gdb.py hook <seconds> <address>[=name] ...    count every call of each address, by caller (pr) and r4 when small
     flycast_gdb.py snap <seconds> <lo> <hi> <prefix>      run until the pc is in [lo, hi), stop, write registers and RAM
+    flycast_gdb.py limit <seconds> <prefix> <address> <value> [--after <s>]
+                                                          our fork only: stop as soon as the word at address is over value (hex),
+                                                          write <prefix>.json (registers, call stack) and <prefix>.ram, stay stopped.
+                                                          --after: run that long before watching (memory not yet set up)
     flycast_gdb.py mem <address> <length>                 read memory
     flycast_gdb.py write <address> <bytes> [<address> <bytes> ...]
                                                           write bytes (memory order) in one stop; `feaf0900` (a branch to itself) over a
@@ -117,6 +128,14 @@ class Target:
             h = self.cmd('m%X,%X' % (address + k, n), 30)
             data += bytes.fromhex(h) if h and not h.startswith('E') else b'\0' * n
         return bytes(data)
+
+    def call_stack(self):
+        """The calls the emulator has seen enter and not return (its `monitor stack`): return addresses, outermost first."""
+        h = self.cmd('qRcmd,' + b'stack'.hex())
+        if not h or h == 'OK' or h.startswith('E'):
+            return []
+        words = bytes.fromhex(h).decode('ascii', 'replace').split()
+        return [int(w, 16) for w in words[::2]]
 
     def read16(self, address):
         h = self.cmd('m%X,2' % address)
@@ -227,6 +246,8 @@ def cmd_sample(t, args):
 def cmd_trail(t, args):
     args = list(args)
     game = option(args, '--game', 2)
+    start = option(args, '--after', 1)
+    with_calls = option(args, '--stack', 0) is not None
     vbr = None
     if '--vbr' in args:
         i = args.index('--vbr')
@@ -237,6 +258,10 @@ def cmd_trail(t, args):
     words = int(args[5]) if len(args) > 5 else 24
     game = [int(x, 16) for x in game] if game else None
     armed, ring, hit = game is None, collections.deque(maxlen=60), None
+    if start:                                           # run at full speed that many seconds first, with no breakpoint
+        t.go()
+        time.sleep(float(start[0]))
+        t.stop()
     t0 = time.time()
     t.go()
     while time.time() - t0 < duration:
@@ -245,6 +270,8 @@ def cmd_trail(t, args):
         g = t.regs()
         if g:
             row = state(g, t0)
+            if with_calls:
+                row['calls'] = t.call_stack()
             stack = t.read(g['r'][15], 4 * words)
             row['stack'] = [int.from_bytes(stack[i:i + 4], 'little') for i in range(0, len(stack), 4)]
             pc = g['pc'] & 0x1FFFFFFF
@@ -268,6 +295,7 @@ def cmd_bp(t, args):
     halt = option(args, '--halt', 1)
     after = option(args, '--after', 1)
     inside = option(args, '--in', 2)
+    restart = option(args, '--vbr', 0) is not None
     duration, out, wanted = float(args[0]), args[1], addresses(args[2:])
     if after:
         t.go()
@@ -287,10 +315,20 @@ def cmd_bp(t, args):
         t.bp_add(a)
     waiting, rows = set(wanted), []
     print('%d breakpoints set' % len(waiting))
-    t0 = time.time()
+    t0 = saved = looked = time.time()
     t.go()
     while waiting and time.time() - t0 < duration:
+        if time.time() - saved >= 1:                    # a run stopped from outside keeps what it logged
+            save_json(out, rows)
+            saved = time.time()
         packet = t.recv(1)
+        if restart and not packet and time.time() - looked >= 2:       # nothing is hit after a restart: stop and look
+            t.stop()
+            looked, g = time.time(), t.regs()
+            if g and g['vbr'] != GAME_VBR:
+                print('the game restarted: pc %08X vbr %08X' % (g['pc'], g['vbr']))
+                break
+            t.go()
         if not packet:
             continue
         if packet[:1] not in 'ST':
@@ -300,7 +338,15 @@ def cmd_bp(t, args):
         g = t.regs()
         if g:
             row = state(g, t0)
+            if g['pc'] not in waiting and g['vbr'] == GAME_VBR:      # the stop can be reported a little before the breakpoint: left in
+                for a in (g['pc'] + 2, g['pc'] + 4):    # place it is hit again for ever
+                    if a in waiting:
+                        g['pc'] = row['pc'] = a
+                        break
             rows.append(row)
+            if restart and g['vbr'] != GAME_VBR:
+                print('the game restarted: pc %08X vbr %08X' % (g['pc'], g['vbr']))
+                break
             if g['pc'] in waiting:
                 if halt:
                     save_stopped(t, halt[0], dict(row, g=g['all']))
@@ -312,10 +358,118 @@ def cmd_bp(t, args):
                 waiting.discard(g['pc'])
         t.go()
     t.stop()
-    t.bp_clear()
+    t.bp_clear()                                       # after a restart too: a patched word left in place stops the next boot
     save_json(out, rows)
     print('hits %d, never hit %d: %s' % (len(rows), len(waiting), ' '.join('%08X' % a for a in sorted(waiting)[:20])))
     t.go()
+
+
+def cmd_snaps(t, args):
+    """At the first call of each address: its registers and all of RAM, one pair of files an address. One run for many functions."""
+    duration, prefix, waiting = float(args[0]), args[1], set(addresses(args[2:]))
+    for a in waiting:
+        t.bp_add(a)
+    t0 = time.time()
+    t.go()
+    while waiting and time.time() - t0 < duration:
+        packet = t.recv(1)
+        if not packet or packet[:1] not in 'ST':
+            continue
+        g = t.regs()
+        if g and g['pc'] in waiting:
+            save_stopped(t, '%s_%08X' % (prefix, g['pc']), dict(state(g, t0), g=g['all']))
+            t.bp_del(g['pc'])
+            waiting.discard(g['pc'])
+            print('saved %08X' % g['pc'], flush=True)
+        t.go()
+    t.stop()
+    t.bp_clear()
+    print('never called: %s' % ' '.join('%08X' % a for a in sorted(waiting)))
+    t.go()
+
+
+def cmd_calls(t, args):
+    """Every call of one address: its registers and the memory asked for. To go on past the breakpoint it is moved one instruction on
+    and back again, so no call is missed (the address's first instruction must not be a branch)."""
+    args = list(args)
+    after = option(args, '--after', 1)
+    count, out, at = int(args[0]), args[1], run_address(int(args[2], 16))
+    wanted = [a.split(':') for a in args[3:]]
+    if after:                                           # in this connection: nothing is logged before that address is reached
+        first = run_address(int(after[0], 16))
+        t.bp_add(first)
+        t.go()
+        end, packet = time.time() + 900, None
+        while not (packet and packet[:1] in 'ST') and time.time() < end:
+            packet = t.recv(1)
+        t.bp_del(first)
+    rows, quiet_since = [], time.time()
+    t.bp_add(at)
+    t.go()
+    while len(rows) < count and time.time() - quiet_since < 60:        # no call for a minute: the game stopped calling it
+        packet = t.recv(1)
+        if not packet or packet[:1] not in 'ST':
+            continue
+        g = t.regs()
+        if not g:
+            t.go()
+            continue
+        quiet_since = time.time()
+        if g['pc'] == at:
+            row = {'r': g['r'], 'pr': g['pr'], 'vbr': g['vbr'], 'mem': []}
+            for where, length in wanted:
+                a = g['r'][int(where[1:])] if where.startswith('r') else run_address(int(where, 16))
+                row['mem'].append(t.read(a, int(length)).hex())
+            rows.append(row)
+            if len(rows) % 100 == 0:
+                save_json(out, rows)
+            t.bp_del(at)
+            t.bp_add(at + 2)
+        else:
+            t.bp_del(at + 2)
+            t.bp_add(at)
+        t.go()
+    t.stop()
+    t.bp_clear()
+    save_json(out, rows)
+    print('calls logged %d' % len(rows))
+    t.go()
+
+
+def monitor(t, text):
+    return t.cmd('qRcmd,' + text.encode().hex())
+
+
+def cmd_limit(t, args):
+    args = list(args)
+    after = option(args, '--after', 1)
+    duration, prefix, address, limit = float(args[0]), args[1], run_address(int(args[2], 16)), int(args[3], 16)
+    if after:
+        t.go()
+        time.sleep(float(after[0]))
+        t.stop()
+    if monitor(t, 'limit %x %x' % (address, limit)) != 'OK':
+        print('[ERROR] this emulator has no `monitor limit`: it needs our fork')
+        return False
+    t0 = time.time()
+    t.go()
+    packet = None
+    while not packet and time.time() - t0 < duration:
+        packet = t.recv(1)
+    if not packet:
+        t.stop()
+    value = int.from_bytes(t.read(address, 4), 'little')
+    g = t.regs()
+    if not (packet and g and value > limit):
+        monitor(t, 'limit')
+        print('not over the limit: %08X is %X' % (address, value))
+        t.go()
+        return False
+    row = dict(state(g, t0), g=g['all'], value=value, stack=t.call_stack())
+    monitor(t, 'limit')
+    save_stopped(t, prefix, row)
+    print('%08X is %X: stopped at pc %08X pr %08X after %.1f s' % (address, value, g['pc'], g['pr'], row['t']))
+    return True
 
 
 def cmd_hook(t, args):
@@ -413,7 +567,7 @@ def cmd_watch(t, args):
     t.go()
 
 
-COMMANDS = {'running': cmd_running, 'sample': cmd_sample, 'trail': cmd_trail, 'bp': cmd_bp, 'hook': cmd_hook, 'snap': cmd_snap,
+COMMANDS = {'limit': cmd_limit, 'running': cmd_running,'sample': cmd_sample, 'trail': cmd_trail, 'bp': cmd_bp, 'calls': cmd_calls, 'snaps': cmd_snaps, 'hook': cmd_hook, 'snap': cmd_snap,
             'mem': cmd_mem, 'write': cmd_write, 'dump': cmd_dump, 'watch': cmd_watch}
 
 

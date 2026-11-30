@@ -44,6 +44,22 @@ def bra(at, to):
     return 0xA000 | ((to - at - 4) // 2 & 0xFFF)
 
 
+def two_bounds_switch():
+    """mov #12,r0 / cmp/hi r0,r5 / bt default / mov r5,r2 / mov #3,r0 / cmp/hs r0,r5 / bf default / sub r0,r2 / shll2 r2 /
+    mova table,r0 / mov.l @(r0,r2),r0 / jmp @r0 / nop: a table for the values 3 to 12 whose arms are all one return."""
+    w = {0x00: 0xE00C, 0x02: 0x3506, 0x04: bt(0x04, 0x4C), 0x06: 0x6253, 0x08: 0xE003, 0x0A: 0x3502, 0x0C: 0x8B1E,
+         0x0E: 0x3208, 0x10: 0x4208, 0x12: 0xC702, 0x14: 0x002E, 0x16: 0x402B, 0x18: NOP, 0x44: RTS, 0x46: NOP, 0x4C: RTS, 0x4E: NOP}
+    return image(0x50, w, {0x1C + 4 * k: BASE + 0x44 for k in range(10)})
+
+
+class TestTwoBounds(unittest.TestCase):
+    def test_the_count_is_the_values_between_the_bounds(self):
+        sys.path.insert(0, os.path.join(TOOLS, 'sim'))
+        import shdis
+        sw = shdis.switch_at(two_bounds_switch(), BASE, BASE + 0x16, BASE, BASE + 0x50)
+        self.assertEqual((sw['count'], len(sw['targets'])), (10, 10))
+
+
 def offsets_switch():
     """mov #3,r2 / cmp/hs r2,r1 / bt default / add r1,r1 / mova table,r0 / mov.w @(r0,r1),r0 / braf r0 / nop / a table of three
     offsets and a fourth word that would be a valid offset to 0x28 / three arms / the default / a data word at 0x28."""

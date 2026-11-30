@@ -18,7 +18,19 @@ import struct
 import sys
 
 
+_NAMES = {}
+
+
 def load_names():
+    """{address: name}, read again only when one of the files changes (a caller listing many functions asks for each)."""
+    key = (os.getcwd(),) + tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in ('functions.txt', 'symbols.txt', 'globals.txt'))
+    if key not in _NAMES:
+        _NAMES.clear()
+        _NAMES[key] = _read_names()
+    return _NAMES[key]
+
+
+def _read_names():
     names = {}
     for path, col in (('functions.txt', 3), ('symbols.txt', 1), ('globals.txt', 1)):
         if not os.path.exists(path):
@@ -185,6 +197,26 @@ def _inside(v, start, end):
     return a if start <= a < end and not a & 1 else None
 
 
+def _limit(exe, base, start, before, index):
+    """The number of values below the upper bounds check of register `index` found before `before` (`cmp/hi rL,index` against a
+    constant: rL + 1; `cmp/hs`: rL), or None."""
+    text = lambda a: decode(struct.unpack_from('<H', exe, a - base)[0], a)[0]
+    for a in range(before - 2, max(start, before - 40) - 2, -2):
+        if a < start:
+            break
+        m = re.match(r'cmp/(hs|hi) (r\d+),%s$' % index, text(a))
+        if not m:
+            continue
+        for b in range(a - 2, max(start, a - 30) - 2, -2):
+            if b < start:
+                break
+            set_ = re.match(r'mov #(-?\d+),%s$' % m.group(2), text(b))
+            if set_:
+                return int(set_.group(1)) + (m.group(1) == 'hi')
+        return None
+    return None
+
+
 def switch_at(exe, base, pc, start, end):
     """The jump table the `braf rN` or `jmp @rN` at pc goes through, in a function at [start, end), or None when it is no table jump.
 
@@ -256,6 +288,14 @@ def switch_at(exe, base, pc, start, end):
                 count += mc.group(1) == 'hi'
                 if count <= 0:
                     count = None
+            # a value both bounded and rebased (`cmp/hs rL,rI` / `bf default` / `sub rL,rX`): rL is where the cases begin, not how
+            # many there are; the count is up to the check before it, from there
+            if count is not None and text(a + 2).startswith('bf') and any(
+                    re.match(r'sub %s,r\d+$' % mc.group(2), text(x)) for x in range(a + 4, mova, 2)):
+                low, count = count, None
+                top = _limit(exe, base, start, a, text(a).rsplit(',', 1)[1])
+                if top is not None and top > low:
+                    count = top - low
             break
         a -= 2
     targets, k, stop = [], 0, end
@@ -375,14 +415,15 @@ def reachable(exe, base, start, end, lo=None):
     return code_and_data(exe, base, start, end, lo)[0]
 
 
-def main():
-    if not (len(sys.argv) == 3 or (len(sys.argv) == 3 and sys.argv[1] == '--func')):
+def main(args=None):
+    args = sys.argv[1:] if args is None else list(args)
+    if len(args) != 2:
         sys.exit(__doc__)
     exe = open('1ST_READ.BIN', 'rb').read()
     base = int(open('BASE').read().strip(), 16)
     names = load_names()
-    if sys.argv[1] == '--func':                       # a function of functions.txt, by name or address
-        want = sys.argv[2].lower()
+    if args[0] == '--func':                           # a function of functions.txt, by name or address
+        want = args[1].lower()
         for line in open('functions.txt'):
             p = line.split()
             if len(p) >= 4 and p[0] == 'F' and (p[3].lower() == want or p[1].lower().lstrip('0x') == want.lstrip('0x')):
@@ -390,9 +431,9 @@ def main():
                 print('; %s %08x, %s bytes (functions.txt)' % (p[3], start, p[2]))
                 break
         else:
-            sys.exit('[ERROR] %s is not in functions.txt' % sys.argv[2])
+            sys.exit('[ERROR] %s is not in functions.txt' % args[1])
     else:
-        start, end = int(sys.argv[1], 16), int(sys.argv[2], 16)
+        start, end = int(args[0], 16), int(args[1], 16)
 
     def name(v):
         return names.get(v) or names.get((v & 0x1fffffff) | (base & 0xe0000000))

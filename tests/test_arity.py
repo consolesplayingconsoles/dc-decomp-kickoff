@@ -120,10 +120,8 @@ class TestArity(unittest.TestCase):
         text = {'gdFsOpenRange': TABLE, 'wrapperA': NAMED, 'readsLess': READS, 'delayReads': DELAY, 'targetZero': ZERO,
                 'targetB': READS.replace('readsLess', 'targetB')}
 
-        class R:
-            def __init__(self, out): self.stdout = out
 
-        patcher = mock.patch.object(gen_core.subprocess, 'run', lambda cmd, **kw: R(text[cmd[-1]]))
+        patcher = mock.patch.object(gen_core, '_listing', lambda *a: text[a[-1]].splitlines())
         patcher.start()
         self.addCleanup(patcher.stop)
         gen_core._DEFS = {'gdFsOpenRange': (0, 0), 'wrapperA': (0, 0), 'readsLess': (3, 0)}      # the generated definitions
