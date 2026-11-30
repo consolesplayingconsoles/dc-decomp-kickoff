@@ -47,7 +47,7 @@ def tearDownModule():
 
 def words(name, lines):
     text = 'header\n\n' + ''.join('8c0000%02x 0000  %s\n' % (2 * i, l) for i, l in enumerate(lines))
-    with mock.patch.object(gen_core.subprocess, 'run', return_value=mock.Mock(stdout=text)):
+    with mock.patch.object(gen_core, '_listing', return_value=text.splitlines()):
         gen_core._STACKW.pop(name, None)
         return gen_core.callee_stack_words(name)
 

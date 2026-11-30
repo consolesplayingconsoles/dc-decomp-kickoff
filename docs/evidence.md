@@ -1754,6 +1754,34 @@ Movable build from C, a debug Flycast, no input.
 - After both, the function written again is Equivalent on 249 of 266 instructions with four hand cases holding a real-shaped file. The
   regeneration before the second fix was Equivalent on 13 of 263 instructions with random cases, and DIFFERS on the hand cases.
 
+### Step 8: C for the added routines that called into nothing, and two entries that were no routines (2026-11-29 to 2026-11-30)
+- State at the start: C being written for the routines added by the discovery of unlisted ones.
+- What stopped it, in the order met:
+  - the C of two cache routines called an uncached address and had nothing after it -> a jump to the function's own label with the
+    uncached bits set was read as a call out -> the generator reads it as a goto and the checker runs on through it
+    (`gen_core.own_jump`, `sh4sim.go`, `tests/test_mirrorjmp`);
+  - one of the two was drawn as returning a value it does not have -> a pool between the last `bra` and `rts` was read as
+    instructions -> `retcheck.instructions` (`tests/test_retcheck_pool`);
+  - two `D` entries became functions that are none -> a table of numbers read as `rts` with no instruction in its slot, and an
+    interrupt entry stub -> both are refused (`boundaries.not_code`, `tests/test_boundaries_notcode`);
+  - a function's C called into its own jump table -> a switch bounded on both sides was read as 23 entries when it has 10 ->
+    `shdis._limit` (`tests/test_switchwalk` TestTwoBounds).
+- Where it ended, and what is still open: both cache routines Equivalent, 76 of 76 instructions, 36 cases; the check does not see
+  that their C runs from cached memory. The switch function is Equivalent on 30 cases that run only 64 of its 490 instructions.
+
+### Step 9: a hang on the title screen, from a copy the generator removed (2026-11-30)
+- State at the start: all functions done; the build from C hangs on its title screen.
+- What stopped it, in the order met:
+  - no way to see what led to the hang -> the debug Flycast could not stop on a value -> `monitor limit <address> <value>` in our
+    fork and a `limit` command in the script (`tests/test_flycast_gdb`);
+  - a loop that never ends, fed by NaN coordinates -> five stops, each one step further back, reached a function whose C was wrong
+    -> its last generator pass, `merge_copies`, removed a copy inside an `if` in a loop -> a copy inside a block entered after the
+    source's first use is left (`tests/test_rewrites`);
+  - the wrong C had passed as Equivalent -> its 12 cases ran 157 of 389 instructions -> one case added by hand, on which the old C
+    DIFFERS; no change in the skill.
+- Where it ended, and what is still open: the function written again is Equivalent, 13 cases, 373 of 389 instructions; the build
+  with it has not been run. Which other functions lost a copy to the same pass is not known.
+
 ## Not tied to one game
 
 ### Dev kit dumps (sega-dreamcast-info.com, 11 "Set 5" Katana kits on archive.org, 2026-10-08)

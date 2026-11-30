@@ -43,6 +43,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shdis
 import layout  # noqa: E402
+import heartbeat  # noqa: E402
 
 def mirror(a):
     """The address in the 0C mirror of the same RAM (layout.mirror): the build tools work in 0C, a game linked at 8C lists 8c."""
@@ -370,6 +371,21 @@ def not_an_entry(a, size):
     return None
 
 
+def not_code(a, seen, data):
+    """Why the words reached from a are no function, or None: a return or jump whose delay slot holds no instruction (a table of
+    numbers whose `000B` reads as rts), or, for an address listed as data (`D`), a stub that jumps away with registers it pushed
+    still pushed."""
+    pushed = 0
+    for x in sorted(seen):
+        text = shdis.decode(word(x), x)[0]
+        if not text or text.startswith('.'):
+            return 'no instruction at %08x: data' % x
+        pushed += bool(re.search(r',@-r15$', text)) - bool(re.search(r'@r15\+,', text))
+    if data and pushed > 0 and any(re.match(r'jmp @r\d+$', shdis.decode(word(x), x)[0]) for x in seen):
+        return 'listed as data, and jumps away with a register left pushed: a stub kept as words'
+    return None
+
+
 def name_given(n):
     """A name the candidates file gave (not the FUN_<address> placeholder, which follows the mirror functions.txt uses)."""
     return not n.startswith('FUN_')
@@ -381,12 +397,18 @@ def main(argv):
     if argv[1] == '--discover' and '--apply' in argv:      # rounds: a new entry's code names further routines
         os.makedirs('build', exist_ok=True)
         path = os.path.join('build', 'candidates.txt')
+        count = lambda text: sum(1 for l in text.split('\n') if l.startswith('F '))
         for n in range(1, 51):
             before = open('functions.txt').read()
+            print('round %d: %d functions listed, discovering' % (n, count(before)), flush=True)
             with open(path, 'w') as f:
                 subprocess.run([sys.executable, os.path.abspath(__file__)] + [a for a in argv[1:] if a != '--apply'], stdout=f, check=True)
+            with open(path) as f:
+                print('round %d: judging %d candidates' % (n, sum(1 for l in f if l.split('#')[0].strip())), flush=True)
             subprocess.run([sys.executable, os.path.abspath(__file__), path, '--apply'], check=True)
-            if open('functions.txt').read() == before:
+            after = open('functions.txt').read()
+            print('round %d: %d function(s) added' % (n, count(after) - count(before)), flush=True)
+            if after == before:
                 print('%d rounds, the last added nothing' % n)
                 return
         sys.exit('[ERROR] still adding entries after 50 rounds: read build/candidates.txt')
@@ -401,6 +423,7 @@ def main(argv):
                 if mirror(x) not in found:
                     print('%08x  # %s (near %s)' % (mirror(x), '; '.join(sorted(why))[:100], near))
         return
+    import bisect
     apply = '--apply' in argv
     cands = []
     for l in open(argv[1]):
@@ -412,26 +435,28 @@ def main(argv):
     starts = [e[0] for e in ents]
     known = {e[0] for e in ents}
     plan, cuts, rows = [], {}, []
-    for a, name in sorted(set(cands)):
+    heartbeat.start()
+    heartbeat.phase('judging candidates')
+    asked, listed = known | set(c for c, _ in cands), set(starts)
+    data = {mirror(int(l.split()[1], 16)) for l in open('functions.txt') if l.startswith('D ')}
+    for k, (a, name) in enumerate(sorted(set(cands))):
+        heartbeat.step(k + 1, len(cands), '%08x' % a)
         if a in known:
             rows.append((a, 'already an entry', '', ''))
             continue
-        holder = None
-        for e in ents:
-            nxt = next((s for s in starts if s > e[0]), BASE + len(BIN))
-            if e[0] < a < nxt:
-                holder = e
-                break
+        i = bisect.bisect_left(starts, a) - 1        # the last entry before a (a is no entry): found by search
+        holder = ents[bisect.bisect_left(starts, starts[i])] if i >= 0 and a < BASE + len(BIN) else None
         why = []
         if holder:
             if holder[0] not in _held:            # one walk a holding function: a whole-game list asks about the same one many times
-                _held[holder[0]] = reach(holder[0], stop_at=None, bra_tails=(known | set(c for c, _ in cands)) - {holder[0]})
+                _held[holder[0]] = reach(holder[0], stop_at=None, bra_tails=asked - {holder[0]})
             hend, hseen, hflags = _held[holder[0]]
             if a in hseen:
                 rows.append((a, 'label inside %s' % holder[2], '', 'reached by its own branches'))
                 continue
-        nxt_entry = next((s for s in starts if s > a), BASE + len(BIN))
-        end, seen, flags = reach(a, stop_at=nxt_entry, tails=set(starts) - {a}, funcs=known | set(c for c, _ in cands))
+        j = bisect.bisect_right(starts, a)
+        nxt_entry = starts[j] if j < len(starts) else BASE + len(BIN)
+        end, seen, flags = reach(a, stop_at=nxt_entry, tails=listed - {a}, funcs=asked)
         size = end - a
         if 'off' in flags:
             rows.append((a, 'not a function', holder[2] if holder else '-', 'runs into the next entry'))
@@ -445,15 +470,16 @@ def main(argv):
         if size < 4:
             rows.append((a, 'too small', '', ''))
             continue
-        why = None if name else not_an_entry(a, size)     # a candidate given a name keeps it: hand-written asm has its own conventions
+        # a candidate given a name keeps it: hand-written asm has its own conventions
+        why = None if name else not_code(a, seen, a in data) or not_an_entry(a, size)
         if why:
-            rows.append((a, 'not a function', holder[2] if holder else '-', why + ': the function starts earlier'))
+            rows.append((a, 'not a function', holder[2] if holder else '-', why if 'data' in why else why + ': the function starts earlier'))
             continue
         note = 'jump table: size is the straight-line part' if 'table' in flags else ''
         plan.append((a, size, name or 'FUN_%08x' % a))
         rows.append((a, 'function', holder[2] if holder else '(gap)', 'size %d %s' % (size, note)))
         if holder and a < holder[0] + holder[1]:      # only a start inside its listed size cuts it: one in the gap after it leaves the
-            hend, hseen, hflags = reach(holder[0], bra_tails=(known | set(c for c, _ in cands)) - {holder[0]})    # size alone (Virtua Tennis cpuSglAimTable, 18,398 bytes of jump-table code,
+            hend, hseen, hflags = reach(holder[0], bra_tails=asked - {holder[0]})    # size alone (Virtua Tennis cpuSglAimTable, 18,398 bytes of jump-table code,
             cuts[holder[0]] = hend - holder[0]        # would have been cut to the 8,762 its own branches reach)
     kept, inner = [], set()            # a new start inside another new function's reach is a label of it, not a function (Virtua Tennis:
     for a, s, n in sorted(plan):       # state handlers behind one jump table that branch into each other)

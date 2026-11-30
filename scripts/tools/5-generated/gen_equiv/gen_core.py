@@ -418,6 +418,26 @@ def table_jump(ins,i,addr2idx):
         nodes.append(addr2idx[t])
     if not nodes: return None
     return dict(sw,nodes=nodes,node=i-2)
+def own_address(v,addr2idx):
+    """v as the function's own instruction address when it names one by any mirror of the RAM (a label ORed with A0000000, the
+    uncached address the rest of a cache routine runs at); else v."""
+    for pc in addr2idx:
+        if pc&0x1FFFFFFF==v&0x1FFFFFFF: return pc
+    return v
+def own_jump(ins,i,addr2idx):
+    """The node a `jmp @rN` at i goes to inside the function, as far as the straight code before it says (shdis.track: a pool
+    constant, a mova, a copy, two of them ORed); None when it does not."""
+    m=re.match(r'@r(\d+)$',(ins[i][1] or '').strip())
+    if ins[i][0]!='jmp' or not m: return None
+    regval={}
+    for x in ins[max(0,i-6):i]:
+        pc=x[2]; off=(pc&0x1FFFFFFF)-(BASE&0x1FFFFFFF)
+        if not 0<=off<=len(BIN)-2: return None
+        text,pool,size,target=shdis.decode(struct.unpack_from('<H',BIN,off)[0],pc)
+        if pool is not None: pool=BASE+((pool&0x1FFFFFFF)-(BASE&0x1FFFFFFF))
+        shdis.track(regval,text or '',pool,target,BIN,BASE)
+    v=regval.get(int(m.group(1)))
+    return None if v is None else addr2idx.get(own_address(v,addr2idx))
 def braf_targets(ins,i,addr2idx):
     """The instruction indexes a jump table's braf at node i reaches (table_jump), when the bounds check before it gives the count and
     every entry is an instruction of the function; else None."""
@@ -472,6 +492,19 @@ def entry_reads_sure(fname):
     return res
 
 _ENTRY={}
+_LISTINGS={}
+def _listing(*args):
+    """The lines `tools/sim/shdis.py args` prints, made in this process and kept: a Python started for every function a check reads
+    was most of its time. Kept per repo and per state of functions.txt (a size corrected during a run is read again)."""
+    import contextlib,io,shdis
+    key=(os.getcwd(),os.path.getmtime('functions.txt'),args)
+    if key not in _LISTINGS:
+        buf=io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf): shdis.main(list(args))
+        except SystemExit: pass
+        _LISTINGS[key]=buf.getvalue()
+    return _LISTINGS[key].splitlines()
 def entry_reads(fname,_open=()):
     """The argument registers the original code of fname reads before writing them (entry_reads_of), a call in it reading only what
     its callee reads, the same way. A set, not a count: callee_arity counts up to the highest register read, so cpuShotRange, which
@@ -482,14 +515,14 @@ def entry_reads(fname,_open=()):
     if fname in _open: return None
     res=None
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         ins=[]
         for l in out:
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
             if m: ins.append((m.group(3),m.group(4),int(m.group(1),16)))
         if ins and ins[-1][0] in ('bra','bsr','jsr','jmp','rts','braf','bsrf','bt/s','bf/s'):     # the delay slot past the size
             nxt=ins[-1][2]+2
-            for l in subprocess.run(['python3','tools/sim/shdis.py','%x'%nxt,'%x'%(nxt+2)],capture_output=True,text=True).stdout.splitlines():
+            for l in _listing('%x'%nxt,'%x'%(nxt+2)):
                 m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
                 if m and int(m.group(1),16)==nxt: ins.append((m.group(3),m.group(4),nxt)); break
         res=entry_reads_of(ins,lambda n: entry_reads(n,_open+(fname,)))
@@ -534,7 +567,7 @@ def callee_stack_words(fname):
     if fname in _STACKW: return _STACKW[fname]
     n=0
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         delta=0; seen=set(); const={}      # registers holding a known index: `mov #k,r0` then `@(r0,r15)`
         for l in out:
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
@@ -571,7 +604,7 @@ def callee_takes_stack_address(fname):
     if fname in _STACKADDR: return _STACKADDR[fname]
     r=False
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         delta=0; ptr={}
         for l in out:
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
@@ -602,7 +635,7 @@ def callee_pops(fname):
     if fname in _POPS: return _POPS[fname]
     n=0
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         ins=[]
         for l in out:
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
@@ -648,7 +681,7 @@ def keeps_args(fname):
     if fname in _KEEPS: return _KEEPS[fname]
     res=False
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         n=0; res=True
         for l in out:
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
@@ -676,7 +709,7 @@ def callee_arity(fname):
         res=tuple(_SCAN[fname]) if _SCAN[fname] is not None else None
         return _combine_def(fname,res)
     try:
-        out=subprocess.run(['python3','tools/sim/shdis.py','--func',fname],capture_output=True,text=True).stdout.splitlines()[2:]
+        out=_listing('--func',fname)[2:]
         seen_r=set(); wrote=set(); maxi=-1; maxf=-1; after_ret=0; banked=False; clobber=0
         early=False                          # a call met before any argument was read: this straight scan cannot tell a call on a side branch
         scratch=False; basei=-1              # a routine that reads r1-r3 as they came in saves the caller's registers (setjmp, a context save):
@@ -1099,14 +1132,14 @@ def listed_size_guard(name,ins):
     if canon(nxt) in FUNCS: return
     raise Skip('runs off the end of its listed size at %x: the next address is no function (size of %s may be short, tools/1-2-baseline/checksizes.py)'%(nxt,name))
 def _run(name,passthru=False,frame=False,flat=False):
-    out=subprocess.run(['python3','tools/sim/shdis.py','--func',name],capture_output=True,text=True).stdout.splitlines()[2:]
+    out=_listing('--func',name)[2:]
     ins=[]
     for l in out:
         m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
         if m: ins.append((m.group(3),m.group(4),int(m.group(1),16)))
     if ins and ins[-1][0] in ('bra','bsr','jsr','jmp','rts','braf','bsrf','bt/s','bf/s'):      # a function whose size stops at its last branch: the delay slot is the next instruction in the binary
         nxt=ins[-1][2]+2
-        for l in subprocess.run(['python3','tools/sim/shdis.py','%x'%nxt,'%x'%(nxt+2)],capture_output=True,text=True).stdout.splitlines():
+        for l in _listing('%x'%nxt,'%x'%(nxt+2)):
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
             if m and int(m.group(1),16)==nxt: ins.append((m.group(3),m.group(4),nxt)); break
     if ins:      # a branch into another function's epilogue or tail (sh4sim.shared_epilogue, tail_region): its instructions are this function's own ending
@@ -1124,12 +1157,12 @@ def _run(name,passthru=False,frame=False,flat=False):
                 have_={x[2] for x in ins}; wlo,whi=min(rg_),max(rg_)+4
                 keep_=lambda pc,rg_=rg_,have_=have_: pc in rg_ and pc not in have_
             seen_.add(t_)
-            for l in subprocess.run(['python3','tools/sim/shdis.py','%x'%wlo,'%x'%whi],capture_output=True,text=True).stdout.splitlines():
+            for l in _listing('%x'%wlo,'%x'%whi):
                 m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
                 if m and keep_(int(m.group(1),16)): ins.append((m.group(3),m.group(4),int(m.group(1),16)))
     if ins and name in BODY:      # a body laid out before the entry (functions.txt `B`: a loop entered at its test): this function's own code
         b0_,b1_=BODY[name]; have_={pc_ for _,_,pc_ in ins}
-        for l in subprocess.run(['python3','tools/sim/shdis.py','%x'%b0_,'%x'%b1_],capture_output=True,text=True).stdout.splitlines():
+        for l in _listing('%x'%b0_,'%x'%b1_):
             m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
             if m and b0_<=int(m.group(1),16)<b1_ and int(m.group(1),16) not in have_: ins.append((m.group(3),m.group(4),int(m.group(1),16)))
     listed_size_guard(name,ins)
@@ -3227,7 +3260,7 @@ def _run(name,passthru=False,frame=False,flat=False):
                         texpr=ex(v); step(i+1)
                         do_call('@indirect',tail=True,ind=texpr)
                         return ('end',)
-                    tgt=v
+                    tgt=own_address(v,addr2idx)
                     if tgt in addr2idx: step(i+1); i=addr2idx[tgt]; continue      # the compiler's long-range goto: a constant address inside the function, like a bra
                 tgt=canon(tgt)
                 if tgt not in FUNCS:
@@ -3306,6 +3339,10 @@ def _run(name,passthru=False,frame=False,flat=False):
                     t_=int(m_.group(1),16)
                     if t_ in addr2idx: GOTO[i_]=[addr2idx[t_]]
                     break
+    for i_,x_ in enumerate(ins):                       # a jump to its own code by another mirror: the same edge
+        if x_[0]=='jmp' and i_ not in GOTO:
+            t_=own_jump(ins,i_,addr2idx)
+            if t_ is not None: GOTO[i_]=[t_]
     # `and #K,r0 ; braf r0` over a table of two-word stubs (bra / delay slot) at the braf + 4: the masked value is a multiple of 4 under
     # the mask K, so the jump goes to one of those stubs (Zombie Revenge FUN_0c9e2048)
     BRAFM={}
@@ -3456,7 +3493,7 @@ def _run(name,passthru=False,frame=False,flat=False):
                         if not isint(v):
                             if mn=='braf' or (isinstance(v,tuple) and v[0]=='addr'): raise Skip('flat: '+mn)
                             texpr=ex(v); step(i+1); do_call('@indirect',tail=True,ind=texpr); return []
-                        tgt=v if mn=='jmp' else (pc+4+v)&0xFFFFFFFF
+                        tgt=own_address(v,addr2idx) if mn=='jmp' else (pc+4+v)&0xFFFFFFFF
                     step(i+1)
                     if tgt in addr2idx:
                         spill([addr2idx[tgt]]); emit('goto %s;'%label(addr2idx[tgt])); return [(addr2idx[tgt],c.D)]

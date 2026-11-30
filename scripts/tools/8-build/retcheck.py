@@ -47,9 +47,14 @@ def functions():
 
 
 def instructions(a, size):
+    """The function's words as instruction text; a constant its code loads (a pool word, a jump table) is `.word`, not the
+    instruction it would decode to."""
+    start = B.mirror(a)
+    _, pools = shdis.data_spans(B.BIN, B.BASE, start, start + size)
+    data = {x + k for x, n in pools.items() for k in range(0, n, 2)}
     out, x = [], a
     while x < a + size:
-        out.append(shdis.decode(B.word(x), x)[0] or '')
+        out.append('.word' if B.mirror(x) in data else shdis.decode(B.word(x), x)[0] or '')
         x += 2
     return out
 

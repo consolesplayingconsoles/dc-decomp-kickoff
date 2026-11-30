@@ -51,6 +51,7 @@ import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the imp
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
 import toolpath  # noqa: E402,F401
 import layout  # noqa: E402
+import heartbeat  # noqa: E402
 import shcruntime  # noqa: E402
 import fcntl
 import glob
@@ -261,6 +262,11 @@ def calls_own_table(text, name, start, size):
     return False
 
 
+def sources():
+    """{file stem: path} of the C files, listed once: layout.c_path lists the folders at every call."""
+    return {layout.stem(f): f for f in layout.c_files()}
+
+
 def own_tables(defs):
     """[(function, file stem)]: the C that calls what it reads from inside its own function (calls_own_table)."""
     funcs = {}
@@ -268,8 +274,13 @@ def own_tables(defs):
         p = l.split()
         if len(p) > 3 and p[0] == 'F':
             funcs[p[3]] = (int(p[1], 16), int(p[2]))
-    return [(n, st) for n, stems in sorted(defs.items()) for st in stems
-            if n in funcs and calls_own_table(open(layout.c_path(st), errors='replace').read(), n, *funcs[n])]
+    paths = sources()
+    out = []
+    for k, (n, stems) in enumerate(sorted(defs.items())):
+        heartbeat.step(k + 1, len(defs), n)
+        out += [(n, st) for st in stems
+                if n in funcs and calls_own_table(open(paths[st], errors='replace').read(), n, *funcs[n])]
+    return out
 
 
 def short_calls(defs):
@@ -310,12 +321,16 @@ def data_called():
     import mbuild
     import shdis
     how = {}
+    heartbeat.phase('data entries: discovery')
     for t, (kind, name, _at) in boundaries.discover().items():
         if mir(t) in data:
             how[mir(t)] = '%s from %s' % (kind, name)
     exe, base = open('1ST_READ.BIN', 'rb').read(), mir(int(open('BASE').read().strip(), 16))
     half = lambda a: struct.unpack_from('<H', exe, mir(a) - base)[0] if 0 <= mir(a) - base < len(exe) - 1 else None
-    for f in layout.c_files():
+    heartbeat.phase('data entries: the C')
+    files = list(layout.c_files())
+    for k, f in enumerate(files):
+        heartbeat.step(k + 1, len(files), f)
         text = open(f, errors='replace').read()
         for m in re.finditer(r'\(\s*\*\s*\)\s*\([^()]*\)\s*\)\s*\(\s*0[xX]([0-9A-Fa-f]{7,8})', text):
             how.setdefault(mir(int(m.group(1), 16)), 'called in %s' % os.path.basename(f))
@@ -326,6 +341,7 @@ def data_called():
 
 
 def survey():
+    heartbeat.phase('reading src/ and tests/')
     funcs = {l.split()[3] for l in open('functions.txt') if l.startswith('F ') and len(l.split()) > 3}
     defs = {n: s for n, s in definitions().items() if n in funcs}
     cases = {}
@@ -336,23 +352,30 @@ def survey():
     eq = lists()
     found = {'defined twice': [], 'stray cases': [], 'no recorded pass': [], 'no cases': [], 'stale size': [], 'helper call': [], 'args outside': [], 'short call': [], 'low address': []}
     span = spans()
+    heartbeat.phase('own jump tables')
     own = {(n, st) for n, st in own_tables(defs)}
-    for n, stems in sorted(defs.items()):
+    paths = sources()
+    heartbeat.phase('sizes, stack arguments, helper calls')
+    for k, (n, stems) in enumerate(sorted(defs.items())):
+        heartbeat.step(k + 1, len(defs), n)
         if len(stems) == 1 and (n, stems[0]) in own and stems[0].startswith('gen_'):
             found['stale size'].append((n, stems[0]))
-        elif len(stems) == 1 and stems[0].startswith('gen_') and calls_itself(open(layout.c_path(stems[0]), errors='replace').read(), n, span):
+        elif len(stems) == 1 and stems[0].startswith('gen_') and calls_itself(open(paths[stems[0]], errors='replace').read(), n, span):
             found['stale size'].append((n, stems[0]))
-        elif len(stems) == 1 and args_outside(open(layout.c_path(stems[0]), errors='replace').read(), n):
+        elif len(stems) == 1 and args_outside(open(paths[stems[0]], errors='replace').read(), n):
             found['args outside'].append((n, stems[0]))
-        elif len(stems) == 1 and stems[0].startswith('gen_') and calls_helper(open(layout.c_path(stems[0]), errors='replace').read(), n):
+        elif len(stems) == 1 and stems[0].startswith('gen_') and calls_helper(open(paths[stems[0]], errors='replace').read(), n):
             found['helper call'].append((n, stems[0]))
-    for n, stems in sorted(defs.items()):
+    heartbeat.phase('low addresses')
+    for k, (n, stems) in enumerate(sorted(defs.items())):
+        heartbeat.step(k + 1, len(defs), n)
         for st in stems:
-            low = low_address(open(layout.c_path(st), errors='replace').read(), n)
+            low = low_address(open(paths[st], errors='replace').read(), n)
             if low:
                 found['low address'].append((n, st, low))
     taken = {x[0] for k in ('stale size', 'args outside', 'helper call') for x in found[k]}
     seen = set()
+    heartbeat.phase('short calls')
     for n, stem, callee in short_calls(defs):
         if n not in taken and n not in seen:
             seen.add(n)
@@ -469,6 +492,7 @@ def fix():
 
 
 def main():
+    heartbeat.start()
     if '--fix' in sys.argv:
         fix()
     _, _, found = survey()
@@ -476,8 +500,10 @@ def main():
     for k, v in found.items():
         total += len(v)
         print('%-18s %4d  %s' % (k, len(v), ', '.join(str(x[0]) for x in v[:6])))
+    heartbeat.phase('short, listed')
     for n, stem, callee in listed_short(found):          # not counted below: nothing here is repaired, and some are harmless
         print('short, listed: %s calls %s in src/%s.c with fewer arguments than it takes' % (n, callee, stem))
+    heartbeat.phase('own tables')
     for name, stem in own_tables(definitions()):          # generated C of these is under `stale size`; C written by hand is its author's
         print('own table: %s calls what it reads from inside itself, in src/%s.c' % (name, stem))
     for name, a, why in data_called():          # not counted: the entry's kind is for a person to correct
