@@ -10,7 +10,7 @@ end was never reported, and an entry with a table was left out of the search for
     reach       the arms of a table of offsets and of a table of addresses are reached, and the walk no longer says 'table' for
                 them; a jump through a register nothing explains still does; a jump to the function's own label ORed with the
                 uncached-mirror bits goes on inside the function
-    discover    an address a pool word holds, loaded only inside an arm and handed on, is a candidate (--values)
+    discover    an address a pool word holds, loaded only inside an arm and handed on, is a candidate
     sizes       a branch in an arm that lands past the listed end is reported with the size that covers it; an entry with a table
                 is searched for a function hidden after its code, and its table's words are not taken for one
 """
@@ -126,7 +126,7 @@ class TestDiscover(Repo):
                             0x1C: PUSH_PR, 0x1E: POP_PR, 0x20: RTS, 0x22: NOP})
         self.repo(image(0x24, w, {0x18: BASE + 0x1C}), [(0, 0x1C, 'f')])
         import boundaries
-        found = boundaries.discover(values=True)
+        found = boundaries.discover()
         self.assertIn(C0 + 0x1C, found, 'the routine an arm hands on is a candidate: %s' % found)
         self.assertEqual(found[C0 + 0x1C][:2], ('pool value', 'f'))
 

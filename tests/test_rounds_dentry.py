@@ -49,7 +49,7 @@ class TestRounds(Repo):
         first, second = 0x40, 0x80
         tmp = self.repo({0: [PR, bsr(2, first), NOP, POP, RTS, NOP],
                          first: [PR, bsr(first + 2, second), NOP, POP, RTS, NOP],
-                         second: [PR, POP, RTS, NOP]}, 'F %08x 12 main\n' % B)
+                         second: [0xE001, RTS, NOP]}, 'F %08x 12 main\n' % B)
         out = self.run_tool(tmp, 'tools/common/boundaries.py', '--discover', '--apply')
         with open(os.path.join(tmp, 'functions.txt')) as f:
             listed = {int(l.split()[1], 16) & 0xFFFFFF for l in f if l.startswith('F ')}

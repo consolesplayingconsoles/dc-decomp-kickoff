@@ -3,19 +3,15 @@
 
     python3 tools/common/boundaries.py candidates.txt            report the plan
     python3 tools/common/boundaries.py candidates.txt --apply    write functions.txt (a copy is kept in build/functions.before-boundaries)
-    python3 tools/common/boundaries.py --discover [--values] [--gaps] --apply
+    python3 tools/common/boundaries.py --discover --apply
                                                                 the two steps above, again and again until a round adds nothing
-    python3 tools/common/boundaries.py --discover [--values] [--gaps]    print the candidates the listed code points at: one line per address
+    python3 tools/common/boundaries.py --discover    print the candidates the listed code points at: one line per address
                                                                 (a candidates file; `> candidates.txt` and run the two lines above)
 
---discover names the addresses to ask about: every listed entry is walked, and an address in a gap (inside no listed range) that its code
-`bra`s or `bsr`s to, or reaches with a `jsr` or `jmp` through a register loaded from a pool word, is a candidate (Power Stone 2 0C0B819E, a
-42-byte routine after the 34-byte FUN_0c0b817c that two `bra` of FUN_0c0b857c jump to: unlisted, so the generator wrote the four
-functions it jumps to inline). A forward `bra` into a gap that the function's own branches reach is more of that function, not a candidate.
-The checks below then accept or refuse each one.
-
---gaps adds what no listed code names (gap_candidates, the rules missed_funcs.py prints): a word pointing into a gap or into a listed
-body, a prologue or a tiny leaf right after something that ends a function, an address the C names. Noisier: read the plan.
+--discover names the addresses to ask about, all of them with no option (discover): what listed code jumps, calls or hands on (Power
+Stone 2 0C0B819E, a 42-byte routine two `bra` of its neighbour jump to: unlisted, so the generator wrote the four functions it jumps to
+inline), and what only the bytes show (a data table's pointer, a prologue or a leaf after the end of a function, an address the C
+names). The part from the bytes is the noisier one: the checks below refuse data, and the plan is read.
 
 candidates.txt: one address per line (hex), optionally followed by a name; # starts a comment. For each address the tool checks
 that it begins a function, by what the code can do rather than by how it looks:
@@ -50,7 +46,7 @@ def mirror(a):
     return (a & 0x1FFFFFFF) | 0x0C000000
 
 
-# read from the repo this runs in; missed_funcs.py imports gap_candidates and gives it the bytes itself, from anywhere
+# read from the repo this runs in; missed_funcs.py imports _from_bytes and gives it the bytes itself, from anywhere
 BASE = mirror(int(open('BASE').read().strip(), 16)) if os.path.exists('BASE') else 0
 BIN = open('1ST_READ.BIN', 'rb').read() if os.path.exists('1ST_READ.BIN') else b''
 
@@ -169,15 +165,15 @@ _LOAD = re.compile(r'^mov\.l @\(0x[0-9a-f]+,pc\),(r\d+)$')
 _REGJUMP = re.compile(r'^(?:jsr|jmp) @(r\d+)$')
 
 
-def discover(values=False):
-    """{address: (kind, function name, where)}: the addresses in a gap (inside no listed range, F entries) that the code of a listed entry
-    jumps or calls to: a `bra` or `bsr`, or a `jsr` / `jmp` through a register that a `mov.l` from a pool word loaded within the last
-    16 bytes. A target the entry's own branches reach (a forward `bra` into the gap it then runs through) is more of that entry; a
-    `bra` back before its start is a tail jump, which is what this finds. Only what the code does counts: a pool word that is read
-    through, or a pointer in a table, names nothing. values (--values): the address in a pool word a listed entry loads and does not
-    read through (no @rN, @(k,rN) or @(r0,rN) on that register before it is written again) is a candidate too, inside a gap or inside
-    another entry's range: a routine the game hands on (a callback passed to a call, or stored), which nothing jumps to (830 such on
-    Jet Set Radio, found only when the build from C refused to hand on their addresses). The checks below refuse what is data."""
+def discover():
+    """{address: (kind, function name, where)}: every address that may start a routine no entry lists, the one search for them.
+    From what listed code does: the addresses in a gap (inside no listed range, F entries) that it jumps or calls to (a `bra` or `bsr`,
+    or a `jsr` / `jmp` through a register that a `mov.l` from a pool word loaded within the last 16 bytes; a target the entry's own
+    branches reach is more of that entry, a `bra` back before its start is a tail jump), and the address in a pool word it loads and
+    does not read through (no @rN, @(k,rN) or @(r0,rN) on that register before it is written again), inside a gap or inside another
+    entry's range: a routine the game hands on (a callback passed to a call, or stored), which nothing jumps to (830 such on Jet Set
+    Radio). From the bytes alone (_from_bytes), for what no listed code names: a data table's pointer, a prologue or a leaf after the
+    end of a function, a number the C names; there kind is the reasons and where is None. The checks below refuse what is data."""
     import bisect
     ents = entries()
     known = {e[0] for e in ents}
@@ -211,32 +207,34 @@ def discover(values=False):
             if t is None or t in seen or t % 2 or not BASE <= t < top or covered(t) or t in found:
                 continue
             found[t] = (kind, e[2], a)
-        if values:
-            order = sorted(seen)
-            for i, a in enumerate(order):
-                text, pool, psize, target = shdis.decode(word(a), a)
-                ld = _LOAD.match(text or '')
-                if not ld or pool is None or not 0 <= mirror(pool) - BASE <= len(BIN) - 4:
-                    continue
-                r = ld.group(1)
-                t = mirror(struct.unpack_from('<I', BIN, mirror(pool) - BASE)[0])
-                if t in known or t in seen or t % 2 or not BASE <= t < top or t in found:
-                    continue
-                through = False
-                for b in order[i + 1:i + 9]:
-                    tx = shdis.decode(word(b), b)[0] or ''
-                    ops = tx.split(None, 1)[1] if ' ' in tx else ''
-                    if re.search(r'@\(?(?:[^,()]*,)?%s\)?(?![0-9])' % r, ops) and not re.match(r'(?:jsr|jmp) @', tx):
-                        through = True
-                        break
-                    if re.search(r',%s$' % r, ops):          # written again: the value is gone
-                        break
-                if not through:
-                    found[t] = ('pool value', e[2], a)
+        order = sorted(seen)
+        for i, a in enumerate(order):
+            text, pool, psize, target = shdis.decode(word(a), a)
+            ld = _LOAD.match(text or '')
+            if not ld or pool is None or not 0 <= mirror(pool) - BASE <= len(BIN) - 4:
+                continue
+            r = ld.group(1)
+            t = mirror(struct.unpack_from('<I', BIN, mirror(pool) - BASE)[0])
+            if t in known or t in seen or t % 2 or not BASE <= t < top or t in found:
+                continue
+            through = False
+            for b in order[i + 1:i + 9]:
+                tx = shdis.decode(word(b), b)[0] or ''
+                ops = tx.split(None, 1)[1] if ' ' in tx else ''
+                if re.search(r'@\(?(?:[^,()]*,)?%s\)?(?![0-9])' % r, ops) and not re.match(r'(?:jsr|jmp) @', tx):
+                    through = True
+                    break
+                if re.search(r',%s$' % r, ops):          # written again: the value is gone
+                    break
+            if not through:
+                found[t] = ('pool value', e[2], a)
+    for x, (near, why) in sorted(_from_bytes(BIN, BASE, [tuple(e) for e in ents]).items()):
+        if mirror(x) not in found:
+            found[mirror(x)] = ('; '.join(sorted(why))[:100], near, None)
     return found
 
 
-def gap_candidates(exe, base, funcs):
+def _from_bytes(exe, base, funcs):
     """{address: (the entry it follows or is inside, {reasons})}: where code no entry owns may start a routine, from the bytes and the
     entries funcs [(address, size, name)] sorted: words pointing into a gap, a prologue or a tiny leaf right after something that ends
     a function, a word pointing inside a listed body, an address the C names. Candidates only: the plan checks each one
@@ -268,8 +266,8 @@ def gap_candidates(exe, base, funcs):
         return f is not None and f <= x < f + sizes_all.get(f, 0)
 
 
-    def hw(x):
-        return struct.unpack_from('<H', exe, x - base)[0]
+    def hw(x):                                     # outside the executable (an odd length, a gap at either end): no instruction
+        return struct.unpack_from('<H', exe, x - base)[0] if 0 <= x - base <= len(exe) - 2 else 0xFFFF
 
     PUSH = {0x4f22} | {0x2f06 | (r << 4) for r in range(8, 15)} | {0xff0b | (r << 4) for r in range(12, 16)}
     # sts.l pr,@-r15 / mov.l rN,@-r15 / fmov.s frN,@-r15 (fr12-fr15: Virtua Tennis 8c0c4c84 saves fr15 first)
@@ -350,6 +348,22 @@ def gap_candidates(exe, base, funcs):
     return out
 
 
+def table_cases():
+    """{address: the jump}: every case a jump table of the code leads to (shdis.switch_at at each `jmp @rN` and `braf rN`), whether or
+    not its function is listed yet. A switch's table is a row of addresses in the code, so the search of the bytes names each case; a case
+    listed before its function is found cuts that function down to the part before it."""
+    top, out = BASE + len(BIN), {}
+    for o in range(0, len(BIN) - 1, 2):
+        w = BIN[o] | BIN[o + 1] << 8
+        if w & 0xF0FF not in (0x402B, 0x0023):
+            continue
+        pc = BASE + o
+        sw = shdis.switch_at(BIN, BASE, pc, max(BASE, pc - 0x400), min(top, pc + 0x4000))
+        for t in sw['targets'] if sw else ():
+            out.setdefault(mirror(t), pc)
+    return out
+
+
 def not_an_entry(a, size):
     """Why code at a, reached by its own branches up to size bytes, is a piece of a function that starts earlier, or None (the three
     wrong Virtua Tennis entries of 2026-10-31): an undecodable word before its first branch (8c0886cc, the low half of a pointer word
@@ -413,15 +427,8 @@ def main(argv):
                 return
         sys.exit('[ERROR] still adding entries after 50 rounds: read build/candidates.txt')
     if argv[1] == '--discover':
-        found = discover('--values' in argv)
-        for t, (kind, name, a) in sorted(found.items()):
-            print('%08x  # %s from %s at %08x' % (t, kind, name, a))
-        if '--gaps' in argv:                      # what no listed code names: the searches of the gaps
-            base = int(open('BASE').read().strip(), 16)
-            funcs = sorted((int(p[1], 16), int(p[2]), p[3]) for p in (l.split() for l in open('functions.txt')) if len(p) > 3 and p[0] == 'F')
-            for x, (near, why) in sorted(gap_candidates(BIN, base, funcs).items()):
-                if mirror(x) not in found:
-                    print('%08x  # %s (near %s)' % (mirror(x), '; '.join(sorted(why))[:100], near))
+        for t, (kind, name, a) in sorted(discover().items()):
+            print('%08x  # %s' % (t, '%s from %s at %08x' % (kind, name, a) if a is not None else '%s (near %s)' % (kind, name)))
         return
     import bisect
     apply = '--apply' in argv
@@ -437,6 +444,11 @@ def main(argv):
     plan, cuts, rows = [], {}, []
     heartbeat.start()
     heartbeat.phase('judging candidates')
+    cases = table_cases()
+    for a, name in sorted(set(cands)):
+        if a in cases and a not in known and not name:
+            rows.append((a, 'not a function', '-', 'a case of the jump at %08x' % cases[a]))
+    cands = [(a, name) for a, name in cands if a not in cases or a in known or name]
     asked, listed = known | set(c for c, _ in cands), set(starts)
     data = {mirror(int(l.split()[1], 16)) for l in open('functions.txt') if l.startswith('D ')}
     for k, (a, name) in enumerate(sorted(set(cands))):

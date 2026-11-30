@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""boundaries.py --discover --values: routines the code hands on as values (scripts/tools/common/boundaries.py). No game data, no
+"""boundaries.py --discover: routines the code hands on as values (scripts/tools/common/boundaries.py). No game data, no
 compiler. Stdlib only.
 
---discover names what listed code jumps or calls to. A routine the game only hands on (a callback: its address loaded from a pool word
-and passed to a call, or stored) is jumped to by nobody in the listed code, so nothing named it: on Jet Set Radio 830 such routines
-(151 KB) stayed unlisted until the build from C refused to hand on their addresses. With --values, the address in a pool word that a
-listed function loads and does not read through is a candidate too; boundaries.py's checks then decide each one (data is refused).
+A routine the game only hands on (a callback: its address loaded from a pool word and passed to a call, or stored) is jumped to by nobody
+in the listed code: on Jet Set Radio 830 such routines (151 KB) stayed unlisted until the build from C refused to hand on their
+addresses. The address in a pool word that a listed function loads and hands on is a candidate; boundaries.py's checks then decide each.
 
-    check.py      a temp repo: c loads a pool word holding an unlisted routine's address into r4 and calls the listed f1; q loads a
-                  pool word holding another routine's address and reads through it (mov.l @r1,r0):
-                    plain    --discover alone: neither is a candidate (as before)
-                    values   --discover --values: c's routine is a candidate; q's (read through) is not; the listed f1 is not
+    check.py      a temp repo: c loads a pool word holding an unlisted routine's address into r4 and calls the listed f1:
+                    values   --discover: the routine is a candidate; the listed f1 is not
                     checked  the candidate, given to boundaries.py: "function"
 """
 import unittest
@@ -56,19 +53,16 @@ class TestBoundariesValues(unittest.TestCase):
         open(os.path.join(tmp, 'BASE'), 'w').write('%08X\n' % BASE)
         open(os.path.join(tmp, 'functions.txt'), 'w').write(''.join('F %08x %d %s\n' % (a, s, n) for n, a, s in listed))
 
-        def found(*flags):
-            r = subprocess.run([sys.executable, 'tools/common/boundaries.py', '--discover'] + list(flags), cwd=tmp,
+        def found():
+            r = subprocess.run([sys.executable, 'tools/common/boundaries.py', '--discover'], cwd=tmp,
                                capture_output=True, text=True, timeout=120)
             return {int(l.split()[0], 16) & 0x1FFFFFFF for l in r.stdout.splitlines() if l.split('#')[0].split()}, r.stdout + r.stderr
         bad = []
-        plain, out = found()
-        if at['g_cb'] & 0x1FFFFFFF in plain or at['g_data'] & 0x1FFFFFFF in plain:
-            bad.append('plain: --discover alone names a value: %s' % out)
-        vals, out = found('--values')
+        vals, out = found()
         if at['g_cb'] & 0x1FFFFFFF not in vals:
             bad.append('values: the routine c hands on is not a candidate: %s' % out)
-        if at['g_data'] & 0x1FFFFFFF in vals or at['f1'] & 0x1FFFFFFF in vals:
-            bad.append('values: a read-through address or a listed entry is a candidate: %s' % out)
+        if at['f1'] & 0x1FFFFFFF in vals:
+            bad.append('values: a listed entry is a candidate: %s' % out)
         if not bad:
             open(os.path.join(tmp, 'cands.txt'), 'w').write('%08x\n' % at['g_cb'])
             r2 = subprocess.run([sys.executable, 'tools/common/boundaries.py', 'cands.txt'], cwd=tmp, capture_output=True, text=True, timeout=120)

@@ -88,7 +88,7 @@ if TARGETS:
     print('%d targets with no entry' % len(reach), file=sys.stderr)
     sys.exit(0)
 import boundaries  # noqa: E402  the search rules live there
-found = boundaries.gap_candidates(exe, base, funcs)
+found = boundaries._from_bytes(exe, base, funcs)
 for x in sorted(found, key=lambda x: (not any(r.startswith('pointed') for r in found[x][1]), x)):
     print('%08x  after %-24s %s' % (x, found[x][0], '; '.join(sorted(found[x][1]))[:100]))
 print('%d candidates' % len(found), file=sys.stderr)

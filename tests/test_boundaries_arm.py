@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""boundaries.py --discover --values finds a callback whose address only a jump-table arm loads. No game data, no compiler: synthetic
+"""boundaries.py --discover finds a callback whose address only a jump-table arm loads. No game data, no compiler: synthetic
 machine code. Stdlib only.
 """
 import os
@@ -46,7 +46,7 @@ class TestArm(unittest.TestCase):
             f.write('%08X\n' % B)
         with open(os.path.join(tmp, 'functions.txt'), 'w') as f:
             f.write('F %08x 48 main\n' % B)
-        r = subprocess.run([sys.executable, 'tools/common/boundaries.py', '--discover', '--values'], cwd=tmp, capture_output=True,
+        r = subprocess.run([sys.executable, 'tools/common/boundaries.py', '--discover'], cwd=tmp, capture_output=True,
                            text=True, timeout=120)
         self.assertEqual([l.split()[0] for l in r.stdout.splitlines()], ['%08x' % (0x0C010000 + CALLBACK)], r.stdout + r.stderr)
 

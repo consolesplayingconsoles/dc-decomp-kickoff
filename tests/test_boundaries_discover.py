@@ -12,10 +12,10 @@ calls to.
                     bra      a listed function's `bra` back to an unlisted routine (the tail jump): a candidate
                     bsr      a `bsr` to one: a candidate
                     pool     a `jsr @r1` with r1 loaded from a pool word that holds its address: a candidate
-                    data     a pool word with an address that is only read through (mov.l @r1,r0), never called or jumped to: not a candidate
-                    none     an unlisted routine nothing refers to: not a candidate
+                    data     a routine whose address a pool word holds and the code only reads through: a candidate, from the bytes
+                    none     an unlisted routine nothing refers to, with a prologue after the end of a function: a candidate
                     listed   a `bra` to a listed entry, and one into the middle of a listed function: not candidates
-                  and the three candidates, given to boundaries.py as a candidates file: each one "function"
+                  and the five candidates, given to boundaries.py as a candidates file: each one "function"
 """
 import unittest
 from unittest import mock
@@ -97,11 +97,11 @@ class TestBoundariesDiscover(unittest.TestCase):
                 p = line.split('#')[0].split()
                 if p:
                     found.add(int(p[0], 16) & 0x1FFFFFFF)
-            want = {at[n] & 0x1FFFFFFF for n in ('g_bra', 'g_bsr', 'g_pool')}
+            want = {at[n] & 0x1FFFFFFF for n in ('g_bra', 'g_bsr', 'g_pool', 'g_data', 'g_none')}
             for n in ('g_bra', 'g_bsr', 'g_pool'):
                 assert at[n] & 0x1FFFFFFF in found, '%s, reached by a %s, is not a candidate:\n%s' % (n, n[2:], out)
             for n in ('g_none', 'g_data'):
-                assert at[n] & 0x1FFFFFFF not in found, '%s is a candidate, though nothing jumps or calls to it:\n%s' % (n, out)
+                assert at[n] & 0x1FFFFFFF in found, '%s, which only the bytes show, is not a candidate:\n%s' % (n, out)
             for n in ('f1', 'f2', 'k'):
                 assert at[n] & 0x1FFFFFFF not in found, 'the listed %s is a candidate:\n%s' % (n, out)
             assert (at['f2'] + 2) & 0x1FFFFFFF not in found, 'the middle of the listed f2 is a candidate:\n%s' % out
@@ -109,9 +109,9 @@ class TestBoundariesDiscover(unittest.TestCase):
             open(os.path.join(tmp, 'cands.txt'), 'w').write(r.stdout)
             r2 = subprocess.run([sys.executable, 'tools/common/boundaries.py', 'cands.txt'], cwd=tmp, capture_output=True, text=True, timeout=120)
             rows = [l for l in r2.stdout.splitlines() if l[:8].strip() and len(l.split()[0]) == 8]
-            assert len(rows) == 3 and all(' function ' in l and 'not a function' not in l for l in rows), \
-                'boundaries.py does not accept the three discovered candidates as functions:\n%s' % r2.stdout
-            print('[boundaries_discover] ok: a bra, a bsr and a jsr through a pool word into a gap are candidates; a data pointer, an unreferenced routine and listed entries are not')
+            assert len(rows) == 5 and all(' function ' in l and 'not a function' not in l for l in rows), \
+                'boundaries.py does not accept the discovered candidates as functions:\n%s' % r2.stdout
+            print('[boundaries_discover] ok: a bra, a bsr and a jsr through a pool word into a gap are candidates; so are a routine behind a data pointer and an unreferenced one; listed entries are not')
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

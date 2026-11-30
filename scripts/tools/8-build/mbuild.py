@@ -651,7 +651,7 @@ def gap_pool_items(B, F, end):
     def covered(x):
         i = bisect.bisect_right(first, x) - 1
         return i >= 0 and x < spans[i][1]
-    roots = set(boundaries.discover(True)) | set(boundaries.gap_candidates(B.BIN, B.BASE, sorted(tuple(f) for f in F)))
+    roots = set(boundaries.discover())
     roots = {(r & 0x1FFFFFFF) | 0x0C000000 for r in roots}
     items, done = [], set()
     for r in sorted(roots):
