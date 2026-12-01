@@ -5,8 +5,9 @@
 **Explore this decomp project with [Shuriken Explorer](https://consolesplayingconsoles.github.io/dc-shuriken-explorer/) and see the game's models, skeletons, animations, textures, images, sounds, text and side-by-side C and assembly code directly in your browser.**
 
 <!-- MODE: equivalent (keep this block when status.txt says MODE: equivalent or has no MODE line; delete it and its markers otherwise) -->
-A decompilation of the Dreamcast **@TITLE@**, in progress. It rebuilds the game's executable byte for byte.
-A function is **done** when its C behaves like the original's code: [`tools/sim/equiv.py`](tools/sim/equiv.py) runs both on test cases and compares
+A decompilation of the Dreamcast **@TITLE@**, in progress.
+
+It rebuilds the game's executable byte for byte. A function is **done** when its C behaves like the original's code: [`tools/sim/equiv.py`](tools/sim/equiv.py) runs both on test cases and compares
 every register and memory write the original makes. The C is not the original's bytes. The game is built from it with the
 movable build (`make c`), which compiles the C, lays it out where the original code was, and keeps the original's data and
 library code at their addresses. How strong each function's proof is depends on how much of its code the cases run;
@@ -20,8 +21,9 @@ the Shuriken Explorer code and asset views, the build pipeline and the author's 
 <!-- /MODE: equivalent -->
 
 <!-- MODE: matching (keep this block when status.txt says MODE: matching; delete it and its markers otherwise) -->
-A matching decompilation of the Dreamcast **@TITLE@**, in progress. It rebuilds the game's executable byte for byte.
-A function is **done** only when its C compiles back to the original's exact bytes. Each C unit is compiled with the
+A matching decompilation of the Dreamcast **@TITLE@**, in progress.
+
+It rebuilds the game's executable byte for byte. A function is **done** only when its C compiles back to the original's exact bytes. Each C unit is compiled with the
 original compiler, linked in place, and the whole executable must still end in `MATCH` (`make`, which runs [`build.sh`](build.sh)).
 Nothing is checked by behaviour alone: a function whose C behaves the same but differs by one instruction is not done,
 and the build keeps the original assembly for it.
@@ -56,7 +58,7 @@ This decomp follows the steps of the dc-decomp-kickoff skill: six from the disc 
 | 6 | **Experience-driven agentic decomp**    | 100%                                           |                                    | Takes what is left one pocket at a time, function by function: C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in the repo's [`AGENTS.md`](AGENTS.md).                                                                                                                             |
 | 7 | **Code size reduction**                 | -                                              |                                    | Shrinks the code compiled from the checked C to the size of the original game code. A smaller version of a function replaces the old one only if it is still equivalent to the original.                                                                                                                                   |
 | 8 | **Build from C**                        | -                                              | The disc as a `.gdi`               | Builds the executable from the C and a disc image with it (`make disc GDI="your disc.gdi"`). Libraries, data and SDK stay as they are; pointers to game functions follow them.                                                                                                                                             |
-| 9 | **Runtime repairs**                     | BOOTS TO MENU, PLAYABLE, STABLE ([`status.txt`](status.txt)) | Flycast GDB                        | Runs the game using Flycast GDB, locates and tracks bugs and iterates builds until the game is stable.                                                                                                                                                                                                                     |
+| 9 | **Runtime repairs**                     | BOOTS TO MENU, PLAYABLE, STABLE ([`status.txt`](status.txt)) | Flycast GDB, coder's cable (optional) | Runs the game using Flycast GDB or, on the console, the serial debugger, locates and tracks bugs and iterates builds until the game is stable. After a tools update, a read-only survey lists the generated functions worth generating again.                                                                                                                                                                                                                     |
 | 10 | **Native port**                         | Native column ([`status.txt`](status.txt))                   | Docker, the disc as a `.gdi`       | Builds the game from the checked C as an x86-64 Linux program and runs it outside the console (experimental). Every SDK function needs C except the hardware drivers.                                                                                                                                                      |
 
 ## Build

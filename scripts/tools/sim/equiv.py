@@ -9,7 +9,8 @@ address with every outside name it uses defined at the game's address (functions
 globals.txt, symbols.txt), and runs each of its functions in tools/sim/sh4sim.py twice per case:
 the original bytes at the original address, then the compiled C. The two runs must agree on
 every call out (target and arguments, in order), the memory they leave behind (the final value at
-every address either one wrote), the return register and the final SR without its M, Q, S, T flags (a case may set the starting SR: "sr"). The cases
+every address either one wrote), the cache operations (ocbi, ocbp, ocbwb and their lines, in order), the return register (the prototype's; where int and
+float are mixed up, the one the original returns in; a void whose value another file uses does not pass) and the final SR without its M, Q, S, T flags (a case may set the starting SR: "sr"). The cases
 are tests/<file>/<function>.json: a list of sh4sim cases without exe/entry/end (filled in
 here), or {"dev": [...], "holdout": [...]} (holdout: cases written after the C passed the dev ones,
 so they were not fitted to); a case may name a RAM dump ("dump": path relative to the repo) and
@@ -198,6 +199,79 @@ def returns(cfile):
     return out
 
 
+def original_results(cfile, rets, funcs):
+    """Where the C declares its result on the other register than the original returns in, the original's: rets is changed in place
+    and {name: (register, declared type)} of those returned. The same definitions tools/8-build/retcheck.py refuses (int and float
+    mixed up), read the same way; compared on the declared register, both sides held the same leftover there. A void definition
+    is void_but_used's."""
+    import retcheck
+    raw = open(cfile, errors='replace').read()
+    swapped = {}
+    for m in retcheck.DEFN.finditer(raw):
+        declared, stars, name = m.group(1), m.group(2), m.group(3)
+        if name not in rets or name not in funcs or (declared == 'void' and not stars):
+            continue
+        reg = retcheck.returns_in(*funcs[name])
+        mine = retcheck.cls(declared, stars)
+        if reg and reg != mine:
+            rets[name] = [reg] + [r for r in rets[name] if r not in (mine, reg)]      # the registers an @out names stay
+            swapped[name] = (reg, declared + stars)
+    return swapped
+
+
+def void_but_used(cfile, rets, funcs):
+    """{name: why} for the void definitions whose original returns a result that another file declares and uses: the caller reads a
+    leftover, whatever the cases show, so such a definition does not pass. The condition tools/8-build/retcheck.py warns on (there a
+    warning, so that a build is not stopped)."""
+    import retcheck
+    voids = {m.group(3) for m in retcheck.DEFN.finditer(open(cfile, errors='replace').read()) if m.group(1) == 'void' and not m.group(2)}
+    voids = {n for n in voids if n in funcs and n in rets}
+    if not voids:
+        return {}
+    texts = {f: open(f, errors='replace').read() for f in layout.c_files() if os.path.abspath(f) != os.path.abspath(cfile)}
+    out = {}
+    for name in sorted(voids):
+        reg = retcheck.returns_in(*funcs[name])
+        if not reg or reg in rets[name]:                      # nothing returned, or an @out names it: it is compared
+            continue
+        for f, text in sorted(texts.items()):
+            if any(m.group(3) == name and (m.group(1) != 'void' or m.group(2)) for m in retcheck.PROTO.finditer(text)) \
+                    and retcheck.used_value(name, text):
+                out[name] = 'declared void; the original returns in %s and %s uses the value' % (reg, f.replace(os.sep, '/'))
+                break
+    return out
+
+
+def near_floats(cfile, fn, exe, base, start, size):
+    """Warnings for the float literals of fn that are one bit off a constant of the original and match none: `3.6f` written for
+    `1.2f * 3.0f`, which rounds one bit higher. Cases rarely show it, so it is said and does not fail. The constants are the words
+    of the function that no control flow runs and the pool words it loads from elsewhere; the sign is left out on both sides."""
+    import consistency
+    import shdis
+    text = open(cfile, errors='replace').read()
+    at = consistency.block(text, fn)
+    if not at:
+        return []
+    code, data = shdis.code_and_data(exe, base, start, start + size)
+    places = {a for a in range((start + 3) & ~3, start + size - 3, 4) if a not in code and a + 2 not in code}
+    places |= {a for a in data if not a & 3 and a + 2 in data}
+    words = {struct.unpack_from('<I', exe, a - base)[0] & 0x7FFFFFFF for a in places if 0 <= a - base <= len(exe) - 4}
+    out = []
+    body = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', text[at[0]:at[1]], flags=re.S)
+    for m in re.finditer(r'(?<![\w.])((?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)[fF]?(?![\w.])', body):
+        try:
+            bits = struct.unpack('<I', struct.pack('<f', float(m.group(1))))[0]
+        except (OverflowError, struct.error):
+            continue
+        if not bits or bits in words:
+            continue
+        near = [w for w in (bits - 1, bits + 1) if w in words]
+        said = near and 'warning: %s is one bit off %08X in the original, which no literal matches' % (m.group(0), near[0])
+        if said and said not in out:
+            out.append(said)
+    return out
+
+
 def struct_words(text):
     """{typedef name: its size in 4-byte words} for the `typedef struct { ... } Name;` in a file's text. A structure passed by value
     goes on the stack (SHC), so its words are stack arguments, not a register. Field sizes are the SH ones (char 1, short 2,
@@ -284,6 +358,25 @@ def instruction_total(exe, base, start, size, body_start=None):
     ran (a `nop` was left out until a case ran it, so the total grew with the cases and the share was overstated)."""
     import shdis
     return sorted(shdis.reachable(exe, base, start, start + size, lo=body_start))
+
+
+def unrun_text(total, seen, most=8):
+    """'not run: 8c01000a-8c01000e (3), ...': the instructions of total (the function's, sorted) that no case ran, as ranges of
+    consecutive instructions with their count, at most `most` of them; '' when every one ran. The count of instructions run does not
+    say where to aim a case, and wrong C has passed in the part that never ran."""
+    ranges = []
+    for a in total:
+        if a in seen:
+            continue
+        if ranges and a == ranges[-1][1] + 2:
+            ranges[-1][1] = a
+            ranges[-1][2] += 1
+        else:
+            ranges.append([a, a, 1])
+    if not ranges:
+        return ''
+    shown = ', '.join(('%08x-%08x (%d)' % (lo, hi, n)) if n > 1 else '%08x (1)' % lo for lo, hi, n in ranges[:most])
+    return 'not run: ' + shown + (' and %d more' % (len(ranges) - most) if len(ranges) > most else '')
 
 
 OWN_TABLE = 'the C calls a value it reads from inside its own function (a jump table read as a table of functions)'
@@ -530,14 +623,16 @@ def same_trap(case, orig, mine):
 
 def cut_endless(orig, mine):
     """The two runs of an endless case, both cut at the step limit, reduced to what both got through: the same number of calls and of
-    device accesses, the first ones in order (writes are left out). Compiled code takes more instructions per pass of a loop, so in the
+    device accesses and cache operations, the first ones in order (writes are left out). Compiled code takes more instructions per pass of a loop, so in the
     same steps it makes fewer calls and device accesses (Virtua Tennis vmsfs_c_dispatch: "access 1053/1333: original [...] / C none").
     The result registers are not compared: the function never returned, so r0 and fr0 are what the last instruction before the cut left
     there, and the two sides are cut in different places of the loop (out_set, as for a result the original never assigned)."""
     k = min(len(orig['calls']), len(mine['calls']))
     kd = min(len(orig.get('devices', [])), len(mine.get('devices', [])))
-    return (dict(orig, calls=orig['calls'][:k], devices=orig.get('devices', [])[:kd], writes={}, error=None, out_set={'r0': False, 'fr0': False}),
-            dict(mine, calls=mine['calls'][:k], devices=mine.get('devices', [])[:kd], writes={}, error=None))
+    kc = min(len(orig.get('cache', [])), len(mine.get('cache', [])))
+    return (dict(orig, calls=orig['calls'][:k], devices=orig.get('devices', [])[:kd], cache=orig.get('cache', [])[:kc], writes={}, error=None,
+                 out_set={'r0': False, 'fr0': False}),
+            dict(mine, calls=mine['calls'][:k], devices=mine.get('devices', [])[:kd], cache=mine.get('cache', [])[:kc], writes={}, error=None))
 
 
 READS_NAME = {}     # {address: name} of the game's functions, set by main for orig_reads
@@ -620,10 +715,16 @@ def pushed_words(call):
     return n
 
 
-def callview(to, r, f, arity, stack=None, chg=None, ind=None, fchg=None, indmap=None, stackw=None, stackchg=None, pushed=0):
+def callview(to, r, f, arity, stack=None, chg=None, ind=None, fchg=None, indmap=None, stackw=None, stackchg=None, pushed=0, thru=None):
     """What a call must agree on: its target and the registers its callee takes (arity: {address: (ints,
     floats)}; none known: all of them), a stack address as "STACK"."""
     to = '%08X' % (0x0C000000 | (int(to, 16) & 0x1FFFFFFF)) if 0x0C000000 <= (int(to, 16) & 0x1FFFFFFF) < 0x0D000000 else to   # the cached, uncached and plain addresses of the same RAM word
+    if thru is not None:                     # a thunk whose target is not known (thunk_args): the registers the original wrote for
+        r = [v if ch and k in thru[0] else '*' for k, (v, ch) in enumerate(zip(r, chg or [False] * 4))]      # the call and did not
+        f = [v if ch and k in thru[1] else '*' for k, (v, ch) in enumerate(zip(f, fchg or [False] * 8))]     # read back, whatever
+        nstack = max(STACKN.get(int(to, 16), 0), pushed)                                                     # its definition declares
+        extra = [stackish(v) if stackchg is None or (k < len(stackchg) and stackchg[k]) else '*' for k, v in enumerate((stackw or [])[:nstack])]
+        return (to, [stackish(v) for v in r] + extra, f)
     a = arity.get(int(to, 16))
     if a is None and indmap and int(to, 16) in indmap:      # a call through a literal address or a cast name: its own cast says what it passes
         r, f = r[:indmap[int(to, 16)][0]], f[:indmap[int(to, 16)][1]]
@@ -659,6 +760,26 @@ def callview(to, r, f, arity, stack=None, chg=None, ind=None, fchg=None, indmap=
              for k, v in enumerate((stackw or [])[:nstack])]                 # stack: a word the caller did not
                                                                                                  # store since its last call is a leftover
     return (to, [stackish(v) for v in r] + extra, f)
+
+
+THUNK_CALLER = [None]      # the name of the function being checked, set by main: thunk_args reads its original code
+
+
+def thunk_args(call):
+    """For a call of the original to a pass-through thunk whose target its code does not name (gen_core.unresolved_thunk): the
+    positions among r4-r7 and among fr4-fr11 (two sets) that the caller wrote for the call and did not read back
+    (gen_core.passed_unread). None for any other call. Compared on its C definition, `(void)`, such a call was compared on nothing."""
+    name = READS_NAME.get(int(callview(call['to'], [], [], {})[0], 16))
+    if not name or not THUNK_CALLER[0] or not call.get('at') or shcruntime.is_runtime(name):
+        return None
+    try:
+        import gen_core
+        if not gen_core.unresolved_thunk(name):
+            return None
+        regs = gen_core.passed_unread(THUNK_CALLER[0], int(call['at'], 16), name)
+    except Exception:
+        return None
+    return ({int(x[1:]) - 4 for x in regs if x.startswith('r')}, {int(x[2:]) - 4 for x in regs if x.startswith('fr')})
 
 
 def indirect_targets(cfile, fn, table=None):
@@ -754,7 +875,7 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None):
     the compiled C (one of its own functions or data) to the game's address of the same name."""
     arity = arity or {}
     fix = lambda h: '%08X' % back.get(int(h, 16), int(h, 16))
-    for k in ('error', 'out', 'calls', 'writes', 'devices', 'sr', 'seq_used', 'xf'):
+    for k in ('error', 'out', 'calls', 'writes', 'devices', 'cache', 'sr', 'seq_used', 'xf'):
         x, y = a.get(k), b.get(k)
         if k == 'sr' and x and y:          # the state SR keeps (interrupt mask...), not the M, Q, S, T flags
             x, y = '%08X' % (int(x, 16) & 0xFFFFFCFC), '%08X' % (int(y, 16) & 0xFFFFFCFC)
@@ -763,20 +884,24 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None):
             x, y = [stackish(x[r]) for r in outs], [stackish(y[r]) for r in outs]      # a returned address in the stack is the frame layout's, as an argument's is
         if k == 'calls':
             xs = x
-            x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), set_since(c, 'chg', 'wr'), ind, set_since(c, 'fchg', 'fwr'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c)) for c in xs]
+            thru = [thunk_args(c) for c in xs]
+            x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), set_since(c, 'chg', 'wr'), ind, set_since(c, 'fchg', 'fwr'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c), thru[i]) for i, c in enumerate(xs)]
             o = lambda i: xs[i] if i < len(xs) else None
             y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', [fix(v) for v in c['r4-r7']]), dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity, fix(c['stack']) if c.get('stack') else None,
                           set_since(xs[i], 'chg', 'wr') if i < len(xs) else None, ind, set_since(xs[i], 'fchg', 'fwr') if i < len(xs) else None, indmap,
                           [fix(v) for v in c.get('stackw', [])], xs[i].get('stackchg') if i < len(xs) else None,
-                          pushed_words(xs[i]) if i < len(xs) else 0) for i, c in enumerate(y)]
+                          pushed_words(xs[i]) if i < len(xs) else 0, thru[i] if i < len(xs) else None) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
             x = final(x)                 # is the compiler's business (devices keep their order)
             y = final([[fix(w[0])] + w[1:] for w in y])
+        if k == 'cache':                  # the operation and its 32-byte line; a line of the stack is the frame layout's
+            line = lambda h: stackish('%08X' % (int(h, 16) & ~31))
+            x, y = [[o, line(h)] for o, h in x or []], [[o, line(fix(h))] for o, h in y or []]
         if x != y:
-            if k in ('calls', 'writes', 'devices') and isinstance(x, list) and isinstance(y, list):
+            if k in ('calls', 'writes', 'devices', 'cache') and isinstance(x, list) and isinstance(y, list):
                 # the first entry that differs, whole: each list cut at SHOW characters lost the entry that differed (cpuChasePlan)
                 i = next((j for j in range(min(len(x), len(y))) if x[j] != y[j]), min(len(x), len(y)))
-                word = {'calls': 'call', 'writes': 'write', 'devices': 'access'}[k]
+                word = {'calls': 'call', 'writes': 'write', 'devices': 'access', 'cache': 'operation'}[k]
                 return False, '%s: %s %d/%d: original %s / C %s' % (k, word, i + 1, len(x), json.dumps(x[i]) if i < len(x) else 'none',
                                                                   json.dumps(y[i]) if i < len(y) else 'none')
             return False, '%s: original %s / C %s' % (k, json.dumps(x)[:SHOW], json.dumps(y)[:SHOW])
@@ -824,7 +949,8 @@ def same_bufs(xs, ys, xv, yv):
     """A local buffer handed to a call: the words each side's body stored from the argument on, without a gap, since its last
     call (sh4sim bufs), compared up to the shorter run. Past it lies another local that the other side keeps elsewhere (the
     frame layout is the compiler's); the saved registers are not counted. Then the words the callee reads through the argument
-    (sh4sim reach), wherever they lie. Only an argument the call is compared on as the stack."""
+    (sh4sim reach), wherever they lie, and the
+    records those point on to. Only an argument the call is compared on as the stack."""
     for i, (cx, cy) in enumerate(zip(xs, ys)):
         bx, by = cx.get('bufs') or {}, cy.get('bufs') or {}
         mx, my = cx.get('bufmask') or {}, cy.get('bufmask') or {}
@@ -842,7 +968,7 @@ def same_bufs(xs, ys, xv, yv):
         # side's body stored at some time must agree; one neither stored is what the frame held before, a leftover on both
         rx, ry = cx.get('reach') or {}, cy.get('reach') or {}
         for r in sorted(set(rx) & set(ry)):
-            k = int(r[1:]) - 4
+            k = int(r.split('>')[0][1:]) - 4                     # 'r4>0': a record reached from r4's
             if k >= len(xv[i][1]) or xv[i][1][k] != 'STACK' or k >= len(yv[i][1]) or yv[i][1][k] != 'STACK':
                 continue
             wx = {o: (v, s) for o, v, s in rx[r]}
@@ -969,7 +1095,9 @@ def main(argv):
     exe_bytes = open('1ST_READ.BIN', 'rb').read()
     FMT_EXE[:] = [exe_bytes, base]
     rets = returns(cfile)
-    back = {a: table[n[1:]] for n, a in syms.items() if n[1:] in table}    # the file's own names
+    swapped = original_results(cfile, rets, funcs)
+    unreturned = void_but_used(cfile, rets, funcs)
+    back ={a: table[n[1:]] for n, a in syms.items() if n[1:] in table}    # the file's own names
     # a call into the compiled C that is not one of its game-named functions is the C's own helper
     # (a static the original inlined, not in the map): part of the C version, so it runs
     runtime_addrs = runtime_addresses(table)
@@ -986,15 +1114,18 @@ def main(argv):
     stackfill = stack_fills(table)                                   # a fill through the word at SP only for a callee that can write there
     argc = lambda t: (fills[canon_(t)] if canon_(t) in fills else      # output writes of a mocked call go only through the arguments its
                       arity[canon_(t)][0] if canon_(t) in arity else None)       # definition reads (a set), else its own argument count
-    results, evidence = {}, {}
+    results, evidence, warnings, unrun = {}, {}, {}, {}
     cache = load_cache()
     compared_all = (sorted(arity.items()), sorted(STACKN.items()), sorted(back.items()))
 
     def report(fn):
         """a function's line, printed as soon as its result is final (a long check shows its progress)"""
         ok, why = results[fn]
-        if not quiet or ok is not True:
-            print('%-28s %-11s %s' % (fn, {True: 'EQUIVALENT', False: 'DIFFERS', None: '-'}[ok], why), flush=True)
+        said = warnings.get(fn, []) if ok is True else []
+        if not quiet or ok is not True or said:
+            print('%-28s %-11s %s' % (fn, {True: 'EQUIVALENT', False: 'DIFFERS', None: '-'}[ok], '; '.join([why] + said)), flush=True)
+        if ok is True and not quiet and unrun.get(fn):
+            print('%-28s %s' % ('', unrun[fn]), flush=True)
     for fn in want:
         case_path = os.path.join('tests', stem, fn + '.json')
         if fn not in funcs or '_' + fn not in syms:
@@ -1006,15 +1137,21 @@ def main(argv):
             report(fn)
             continue
         start, size = funcs[fn]
+        THUNK_CALLER[0] = fn
+        warnings[fn] = near_floats(cfile, fn, exe_bytes, base, start, size)
         if own_table_call(cfile, fn, start, size):
             results[fn] = (False, OWN_TABLE)
+            report(fn)
+            continue
+        if fn in unreturned:
+            results[fn] = (False, unreturned[fn])
             report(fn)
             continue
         c_at = syms['_' + fn]
         c_end = min([a for a in syms.values() if a > c_at] + [SCRATCH + len(code)])
         ok, why, n = True, '', 0
         seen = set()
-        observed = False                              # did any case have something to compare (a write, a call, a device access, a changing SR)?
+        observed = False                              # did any case have something to compare (a write, a call, a device access, a cache operation, a changing SR)?
         srs = set()
         sets = json.load(open(case_path))
         if isinstance(sets, list):                   # a plain list: all development cases
@@ -1029,8 +1166,9 @@ def main(argv):
         hit = None if fresh else next((cache[k_] for k_ in keys if k_ in cache), None)
         if hit:          # proven before on exactly this code, these cases and this checker
             results[fn] = (True, hit['why'])
+            unrun[fn] = hit.get('unrun', '')
             evidence[fn] = (start, size, cfile, counts,
-                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % hit['covtext']])
+                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % hit['covtext'], unrun[fn]])
             report(fn)
             continue
         queue = [c for k in ('dev', 'holdout') for c in sets.get(k, [])]
@@ -1048,7 +1186,7 @@ def main(argv):
                 continue                      # an aliased input the original cannot run on: no verdict from such a case
             seen.update(orig.get('covered', []))
             srs.add(orig.get('sr'))
-            observed = observed or bool(orig.get('calls') or orig.get('writes') or orig.get('devices') or orig.get('seq_used') or orig.get('xf_changed')) or len(srs) > 1
+            observed = observed or bool(orig.get('calls') or orig.get('writes') or orig.get('devices') or orig.get('cache') or orig.get('seq_used') or orig.get('xf_changed')) or len(srs) > 1
             budget = max(case.get('steps', 2000000), 10 * orig.get('steps', 0) + 100000) if not orig['error'] else case.get('steps', 2000000)
             mine = sh4sim.run(dict(case, steps=budget), '.', code=(SCRATCH, code), entry=c_at, end=c_end, deep=with_real(helpers, case, table), argc=argc, stackfill=stackfill)      # compiled C may take more instructions than the original: its budget follows what the original used
             n += 1
@@ -1065,7 +1203,9 @@ def main(argv):
             if orig['error'] and not endless and not faults and not trapped:      # a case marked endless: a function that never returns by design (an error trap), both sides run to the step limit
                 good, diff = False, 'the original stopped: ' + orig['error']
             if not good:
-                ok, why = False, 'case %d%s: %s' % (n, (' (%s)' % case['alias']) if case.get('alias') else '', diff)
+                if fn in swapped and diff.startswith('out:'):
+                    diff += ' (compared in %s, where the original returns; the C declares %s)' % swapped[fn]
+                ok, why = False,'case %d%s: %s' % (n, (' (%s)' % case['alias']) if case.get('alias') else '', diff)
                 break
             if not fuzz and not orig['error']:
                 queue.extend(alias_variants(case, orig))
@@ -1077,12 +1217,13 @@ def main(argv):
         # Nothing gates: a function that passes is Equivalent, whatever its cases covered. The coverage is evidence (docs/equivalent.md) and the
         # total over all of them is the quality figure the status and the badge show.
         if ok and total and len(total) > 6 and not observed and not rets.get(fn, ['r0']):     # a void C and an original that does nothing observable: nothing was compared
-            covtext = '0 of %d instructions (nothing compared: no case showed a write, a call, a device access or a change of SR, and the C returns nothing)' % len(total)
+            covtext = '0 of %d instructions (nothing compared: no case showed a write, a call, a device access, a cache operation or a change of SR, and the C returns nothing)' % len(total)
             results[fn] = (True, '%d cases (%s), %s' % (n, ', '.join('%d %s' % (v, k) for k, v in counts.items()), covtext))
         if ok:
+            unrun[fn] = unrun_text(total, seen)
             evidence[fn] = (start, size, cfile, counts,
-                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext])
-            cache[key] = {'fn': fn, 'why': results[fn][1], 'covtext': covtext}
+                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn]])
+            cache[key] = {'fn': fn, 'why': results[fn][1], 'covtext': covtext, 'unrun': unrun[fn]}
         report(fn)
     if any(ok for ok, _ in results.values()) and not (stem.startswith('zz_') or fuzz):
         fresh_cache = load_cache()          # another run may have added keys meanwhile

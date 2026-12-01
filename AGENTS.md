@@ -2,6 +2,12 @@
 
 These rules bind everyone who changes this repo, person or agent.
 
+## Before proposing a change
+
+**Read `docs/evidence.md` first.** Read it before proposing an update, not after. A proposal rests on what it and
+the code show, never on an assumption about why a rule is there or what a game needs. Where neither says, say so
+and ask.
+
 ## The rule
 
 **A change starts with a test.** A bug fix, a new tool, a new rule, a changed format: the unit test that

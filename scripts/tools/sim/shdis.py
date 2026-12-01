@@ -361,11 +361,13 @@ def code_and_data(exe, base, start, end, lo=None):
 
 def _walk(exe, base, start, end, lo=None):
     reach, spans, flags, work = set(), {}, set(), [start & ~1]
-    start = start if lo is None else lo
-    while work:
+    walked = set()                                     # walked from, not only reached: a delay slot is reached with its branch, and a
+    start = start if lo is None else lo                # branch that lands on one goes on from there (a `bt/s` to the slot of a `jmp @r0`,
+    while work:                                        # the code after it being the rest of the function)
         pc = work.pop()
         regval = {}
-        while start <= pc < end and pc not in reach:
+        while start <= pc < end and pc not in walked:
+            walked.add(pc)
             reach.add(pc)
             t, ppool, psize, tgt = decode(struct.unpack_from('<H', exe, pc - base)[0], pc)
             op = t.split()[0]

@@ -14,9 +14,10 @@ dc-decomp-kickoff is a **full decomp toolset**, from the disc to a game that pla
   * Side by side C/SH-4 assembly comparison per function
   * Text visualization for translators (translators please reach out with feature requests)
 * **Equivalent C** checked on test cases in an SH-4 simulator, or **matching C** that rebuilds the original bytes
-* **SH-4 simulator** trained on a real Dreamcast over serial cable (future versions)
+* **SH-4 simulator** trained on a real Dreamcast over the coder's cable
 * **Builds the game** and a disc image from the C
-* **Runtime repair** with Flycast GDB, and a serial debugger (cable required, future versions)
+* **Runtime repair** with Flycast GDB (with extra debug functions if using the [flycast-debug fork](https://github.com/consolesplayingconsoles/flycast-debug))
+* **Runtime repair** over a serial debugger (coder's cable required, experimental)
 * **Agent plan, rules and tools** in [`AGENTS.md`](AGENTS.md)
 * **Layered mod support**
 * **Native port tooling** (experimental)
@@ -46,7 +47,7 @@ follow your own strategy. Every step ends by printing the project's progress.
 | 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in [`AGENTS.md`](AGENTS.md).                         |
 | 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
-| 9  | **Runtime repairs**                     | Flycast GDB, serial cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. |
+| 9  | **Runtime repairs**                     | Flycast GDB, coder's cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. After a tools update, a read-only survey lists the generated functions worth generating again. |
 | 10 | **Native port**                         | Docker, your disc (`.gdi`)           | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers.|
 
 **Note:** dc-decomp-kickoff never downloads games, SDKs or any material that contains IP, and the heavy files are yours to hand over. Claude Code is preferred: Claude chat is less automatic and will ask you to run some commands yourself.
@@ -102,7 +103,7 @@ Install the whole folder when possible. Where only [SKILL.md](SKILL.md) can be a
 **What you provide:** the game disc as a `.gdi` with its track files (only `.gdi`) and a Katana SDK. dc-decomp-kickoff reads the disc and reports which SDK
 release it was built with; that release's library sources, or those of another release, are accepted as well. Python 3 is required
 wherever it runs, and Docker on any OS. Without Docker (Linux x86_64 only), [`scripts/tools/1-2-baseline/setup/setup_tools.sh`](scripts/tools/1-2-baseline/setup/setup_tools.sh) installs the tools
-dc-decomp-kickoff needs, one step at a time. To debug the running game you need Flycast, or a serial cable for real hardware.
+dc-decomp-kickoff needs, one step at a time. To debug the running game you need Flycast, or a coder's cable for real hardware.
 
 **Optional, and worth having:** each of these saves work, and the earlier it is used the more it saves (the SDK's own source is the clearest case). dc-decomp-kickoff asks for them
 one by one (a path, a link, or "no"), and only uses what you give it: it never fetches games, SDKs or any other material that contains intellectual property.
@@ -124,6 +125,16 @@ named in dc-decomp-kickoff are identified solely as examples of the type of mate
 affiliation with, and make no representation regarding, those repositories, their contents, or
 their licensing. Nothing is retrieved without your confirmation, and you are solely responsible for
 determining whether you are entitled to obtain and use any such material.
+
+## Acknowledgements
+
+| | |
+|---|---|
+| **celsowm** | Whose Virtua Fighter 3tb decompilation inspired the pivot of the tooling towards equivalence (for now). |
+| **corrigo** | Proved that dc-decomp-kickoff can serve translation work, by starting a French translation of Illbleed and enabling its subtitles. |
+| **lhsazevedo** | Completed the first equivalent decompilation of a Dreamcast game, which inspired this project. |
+| **reshaped** | Completed the first (and the second) matching decompilation of a Dreamcast game, proving it can be done. |
+| **Subarasheese** | The first developer to collaborate on the project, kicking off the Power Stone and Power Stone 2 decompilations. Several of Subarasheese's ideas are now part of the template: the lookup of missed functions and the native port. |
 
 ## About the author
 

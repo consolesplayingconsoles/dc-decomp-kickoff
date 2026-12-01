@@ -28,9 +28,10 @@ sets that source (directed.apply): a dt counter to 2, a pointer that read or wro
                   poll: loop: r3 = *G; cmp/hs 21,r3; bf out; bra loop (G drawn as 25): the exit is a forward branch and the loop closes
                   with an unconditional one (Virtua Tennis vmsfs_c_dispatch: a state field of 21 or more sleeps and tries again):
                     repaired  repair takes the conditional branch that always went one way and whose other way leaves the loop
-                  fillover: an 8-byte local buffer passed to a call whose drawn fill is 16 bytes: the fill runs onto the saved return
-                  address (Virtua Tennis _div64, no store of its own to find):
-                    repaired  repair cuts that call's fill to the bytes before the slot
+                  fillover: an 8-byte local buffer passed to a call whose drawn fill is 16 bytes (Virtua Tennis _div64): the fill ran
+                  onto the saved return address and repair cut it to the bytes before the slot. The simulator now stops a fill
+                  before the registers the function saved (tests/test_fillsaved.py):
+                    finishes  the run with the oversized fill ends, with nothing to repair
                   findex: r0 = (int)fr0 from a call, shll2 r0, *(sp + r0) (entryPickRandomChara: nlRandom's answer times the table
                   length, drawn as 100000.0, read far above the stack):
                     repaired  repair follows the index through sts / ftrc to the call's float answer and sets it to 0
@@ -293,13 +294,8 @@ class TestRepair(unittest.TestCase):
                                        trace=trace), d)
             over = {'r0': '00000000', 'poke_arg': {'r4': '00000000' '00000000' '0001930c' '00000000'}}
             drawn = {'calls': [dict(over)] + [{'r0': '00000000'} for _ in range(3)]}      # only the first pass overruns, before r4 holds the pointer
-            if 'unknown instruction' not in str(run11(drawn)['error']):
-                bad.append('fillover plain: the fill did not reach the return address: the test does not show it (%s)' % run11(drawn)['error'])
-            fixed = directed.repair(drawn, run11, (0x0C000000 | (BASE & 0x1FFFFFFF), 0x0C000000 | ((BASE + 0x1A) & 0x1FFFFFFF)), hw=False,
-                                    rounds=2)          # every overrunning fill of the run in one pass: the second round only checks
-            r12 = run11(fixed or drawn)
-            if not fixed or r12['error']:
-                bad.append('fillover repaired: %s / %s' % (fixed, r12['error']))
+            if run11(drawn)['error']:
+                bad.append('fillover finishes: the run with the oversized fill does not end (%s)' % run11(drawn)['error'])
             fi = [0x4F22,                # sts.l pr,@-r15
                   0xB008, 0x0009,        # bsr f / nop
                   0xF03D,                # ftrc fr0,fpul

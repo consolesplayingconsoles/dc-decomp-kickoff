@@ -408,6 +408,13 @@ def inline_single(body,decls):
                     # a float product that feeds another product stays a statement of its own: written in one expression SHC reassociates
                     # the chain, which rounds differently past 2^24 (circuitStatsCalc, Virtua Tennis)
                     if ok and ('float %s;'%v) in decls and ' * ' in e and ' * ' in l: ok=False
+                    # nor does one that is added or subtracted: `f6 + (f4 * f5)` in one expression is compiled as one fused
+                    # multiply-add, rounded once, where the original rounds the product and then the sum (tests/test_faddsep keeps
+                    # the product apart in the reader for that; folded back here, the C was a bit off again)
+                    if ok and ('float %s;'%v) in decls and ' * ' in e and re.search(r' [-+] ',l): ok=False
+                    # nor a sum or a difference that is added to or subtracted from: `(a + b) - c` in one expression is regrouped by the
+                    # compiler (seen compiled: the add and the subtract as two statements agree with the original, as one they are a bit off)
+                    if ok and ('float %s;'%v) in decls and G.top_additive(e) and re.search(r' [-+] ',l): ok=False
                     break
                 if re.search(r'[{}]|^\s*L_\w+:|\bgoto\b|\breturn\b|\bbreak\b|\bcontinue\b',l): break
                 a=re.match(r'^\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*[-+*/&|^]?=',l)
@@ -604,7 +611,8 @@ def original_runs(name,case,_mended=False):
             case.clear(); case.update(c2)
             return original_runs(name,case,True)
     r=run(case)
-    if not _mended and (r['error'] or (r.get('devices') and not HW[0])) and mend(name,case,lambda c: run(c,True)):
+    import directed as _directed
+    if not _mended and (r['error'] or (r.get('devices') and (not HW[0] or _directed.rom_write(r['devices'])))) and mend(name,case,lambda c: run(c,True)):
         return original_runs(name,case,True)
     LAST_READS[:]=r.get('reads',[])
     k,spill=_saved_words(name)
@@ -627,6 +635,11 @@ def original_runs(name,case,_mended=False):
     if r.get('devices') and HW[0] and unnamed_region(r['devices'],HWNAMED[0]):          # a stray pointer outside the hardware it names
         ERRS['reaches memory the function never names']=ERRS.get('reaches memory the function never names',0)+1
         return None,set()
+    if r.get('devices') and HW[0]:              # a store through a null pointer (directed.rom_write): not a game input
+        import directed
+        if directed.rom_write(r['devices']):
+            ERRS['writes into the boot ROM range']=ERRS.get('writes into the boot ROM range',0)+1
+            return None,set()
     if r.get('devices') and HW[0] and ram_mirror(r['devices'],sh4sim.STACK_TOP):       # a stray pointer into a mirror of RAM: not a game input
         ERRS['reaches a mirror of RAM']=ERRS.get('reaches a mirror of RAM',0)+1
         return None,set()

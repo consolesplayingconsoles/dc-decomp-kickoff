@@ -14,6 +14,8 @@ import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the imp
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
 import toolpath  # noqa: E402,F401
 import layout  # noqa: E402
+import contextlib
+import fcntl
 import glob
 import itertools
 import json
@@ -26,6 +28,19 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gen_equiv'))
 import gen_drv
 import gen_pipe
+
+
+@contextlib.contextmanager
+def gen_lock():
+    """The generator's lock (state/.gen.lock, as gen_equiv takes it for the steps that write shared files): held while a gen_* name
+    is picked, the file written and checked. Without it a gen_equiv run writing a batch could take the same name."""
+    os.makedirs('state', exist_ok=True)
+    with open('state/.gen.lock', 'w') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def free_name():
@@ -49,19 +64,20 @@ def main(argv):
         except Exception as e:
             print('%s: cannot be written as %s: %s %s' % (fn, variant, type(e).__name__, str(e)[:80]))
             continue
-        stem = free_name()
-        open(layout.c_path(stem), 'w').write('/* A function proven on cases written by hand (tools/6-agentic/handcase.py). */\n\n' +
-                                           gen_drv.head_protos([(fn, src, None, c.protos)]) + '\n\n' + src)
-        os.makedirs('tests/%s' % stem)
-        json.dump(cases, open('tests/%s/%s.json' % (stem, fn), 'w'), indent=1)
-        r = subprocess.run(['python3', 'tools/sim/equiv.py', layout.c_path(stem), fn], capture_output=True, text=True)
-        line = (r.stdout + r.stderr).strip().splitlines()[-1] if (r.stdout + r.stderr).strip() else ''
-        print('%s as %s: %s' % (fn, variant, line[:200]))
-        if ' EQUIVALENT' in line:
-            print('kept in src/%s.c' % stem)
-            return
-        os.remove(layout.c_path(stem))
-        shutil.rmtree('tests/%s' % stem)
+        with gen_lock():
+            stem = free_name()
+            open(layout.c_path(stem), 'w').write('/* A function proven on cases written by hand (tools/6-agentic/handcase.py). */\n\n' +
+                                               gen_drv.head_protos([(fn, src, None, c.protos)]) + '\n\n' + src)
+            os.makedirs('tests/%s' % stem)
+            json.dump(cases, open('tests/%s/%s.json' % (stem, fn), 'w'), indent=1)
+            r = subprocess.run(['python3', 'tools/sim/equiv.py', layout.c_path(stem), fn], capture_output=True, text=True)
+            line = (r.stdout + r.stderr).strip().splitlines()[-1] if (r.stdout + r.stderr).strip() else ''
+            print('%s as %s: %s' % (fn, variant, line[:200]))
+            if ' EQUIVALENT' in line:
+                print('kept in src/%s.c' % stem)
+                return
+            os.remove(layout.c_path(stem))
+            shutil.rmtree('tests/%s' % stem)
     print('%s: no variant passed; nothing kept' % fn)
 
 

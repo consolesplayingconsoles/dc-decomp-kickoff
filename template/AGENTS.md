@@ -3,6 +3,12 @@
 This repo rebuilds the game's `1ST_READ.BIN` byte for byte. Keep it that way: every change ends
 with `bash build.sh` printing `MATCH`.
 
+## Before proposing a change
+
+**Read the [evidence log](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/evidence.md) first.** Read it before
+proposing an update, not after. A proposal rests on what it and the code show, never on an assumption about why a rule is there or what a game
+needs. Where neither says, say so and ask.
+
 ## First: the mode
 
 Read the mode before anything else: `grep '^MODE:' status.txt` (no `MODE:` line means `equivalent`).
@@ -37,7 +43,7 @@ byte for byte too). Say which step you are in, and end it with `python3 tools/pr
 | 6 | Experience-driven agentic decomp | you: pocket by pocket (library without source, the game's own code, runtime routines and tables), writing cases for the branches `equiv.py` says no case ran; RAM dumps (`"dump"`) for what depends on run-time state |
 | 7 | Code size reduction | `tools/7-reduction/`: `shrink.py <name> ...` writes a function again and keeps the new C only when it compiles smaller and still passes its cases; `hoist.py [--loose] [--apply] <name> ...` holds a value the C reloads at every use in a local, as the original did. The target is the room the original code had: `make c` stops at `layout` while the C does not fit A rewrite of a proven function (a shrink pass, a regeneration or C written by hand) is accepted only when `equiv.py` proves it on cases that cover at least 70-80% of the function's instructions (the `N of M instructions` of its line; aim far higher) and the uncovered ones are not a whole branch; below that the old C stays. `shrink.py` does not enforce this: raise coverage with `tools/6-agentic/fuzzcases.py`, `casesearch.py` or hand-written case JSON. |
 | 8 | Build from C | The SDK and the other libraries stay the original bytes by default; building them from C as well is possible, and is work for the user. `make c` (`tools/8-build/retcheck.py` first: every function's result register against its declaration; then the executable from the C, build/cbuild/game.bin), `make disc GDI="<disc>.gdi"` (a disc image with it). The steps are `tools/8-build/cbuild.py` prep, compile, prelim, unity, layout, link; the regions come from `layout.txt` (`tools/common/layout.py`). The check: the image has the original size, and outside the game code only the pointer words to game functions differ |
-| 9 | Runtime repairs | Traces each stop to its function and the step that caused it, fixes it there and builds again until the game is stable; Flycast GDB is the last resort when reading does not settle it. `status.txt` records how far it gets: `[x]` reached, `[ ]` tested and not reached, `[?]` not tested yet |
+| 9 | Runtime repairs | Traces each stop to its function and the step that caused it, fixes it there and builds again until the game is stable; Flycast GDB is the last resort when reading does not settle it, and a bug that only the console shows is read with the serial debugger (`tools/9-runtime/serial_debug.py`). After a tools update, `tools/9-runtime/survey.py` lists the generated functions today's generator would write otherwise (read-only). `status.txt` records how far it gets: `[x]` reached, `[ ]` tested and not reached, `[?]` not tested yet |
 | 10 | Native port | Runs the game on a host from the proven C (experimental). The steps are in `port/README.md`; `port/runtime/game.h` is the only per-game file. The console build and the decomp are complete without the SDK as C; for a port, every SDK function needs C except the hardware drivers (`sdk.txt`'s `hardware` lines); how to debug it is in "Debugging the native port" below. It needs nothing from steps 7 to 9; what it finds goes back to steps 2, 5 and 6 |
 
 **Step 2, a note on missed routines:** a routine that is only passed around as a pointer (a callback, a task) is called by nothing.
@@ -154,17 +160,34 @@ Games differ, so there is no fixed order. Try a tool on a small sample, note wha
 | `tools/5-generated/overreads.py src/<file>.c [function ...]` | A build from C runs in the emulator but not on the console, or before trusting a file of proven C | Functions whose C differs from the original when unused RAM holds junk instead of 0 (reads memory the original does not); how many cases touched unset memory at all |
 | `tools/common/consistency.py` (`--fix`) | After several runs overlapped, or before a commit. It is expensive: it needs the operator's approval each time | C defined twice, cases without C, C without a recorded pass, a call without an argument the original sets (`short call`) |
 | `tools/1-2-baseline/sdk_identical.py` | Functions that look like the SDK's own library code | Functions byte-identical to the compiled SDK libraries |
+| `tools/6-agentic/handcase.py <function> <cases.json>` | The random draw of cases never finishes for a function (a loop over a list that finds a cycle, a wait for a flag) | The function becomes Equivalent on your hand-made cases; the instructions they ran |
+| `tools/6-agentic/fuzzcases.py <function>` | A function's cases leave instructions unrun | Instructions run before and after: a new case is kept only when it runs one no kept case ran |
+| `tools/6-agentic/frametest.py <function> <snapshot prefix>` | The cases cannot show a missing stack word or a wrong argument; needs a RAM snapshot of the original (`gdbsnap.py`) | Functions whose C differs from the original on the real game state |
+| `tools/6-agentic/codeaddr.py` (`--apply`) | The C hands one function to another as a number (a callback, a stored function pointer), which stays put when the code moves | Numbers rewritten to function names |
+| `tools/6-agentic/poolconst.py` (`--apply`) | The C reads constants from the original's literal pools by address, which a build from C breaks | Reads turned into constants |
+| `tools/6-agentic/poollist.py <name or address>` | Writing a function by hand, to see what its literal pool holds | Pool values, and the RAM addresses `symbols.txt` is missing |
+| `tools/6-agentic/unpoke_code.py` (`--apply`, `--drop-faulting`) | Cases poke the original's own literal pool or code, or the original faults on a case | Case files fixed; faulting cases taken out |
+| `tools/6-agentic/parts.py map\|read <function>` (`PROMPT_parts.md`) | One function far larger than the rest, or a timeout of its own | Parts of at most 600 instructions, and each part's C |
+| `tools/5-generated/audit_equivalent.py` (`--fix`) | After runs were stopped, or before a commit | Names in `tests/equivalent.txt` with no C behind them (exit 1 when there are any) |
+| `tools/5-generated/sdk_place.py` (`--fix`) | SDK functions have their C in `src/` | Files moved to `sdk/<library>/` |
+| `tools/5-generated/srcmap.py` | You want the original source files' boundaries | `state/srcmap.tsv`: runs of functions tied by shared literal pools and branches |
+| `tools/5-generated/status.py` | Long jobs are running and you want to know where they are | Each job, how long it has run, the last line of its log |
+| `tools/5-generated/watch.py <run> ...` | Generator runs are going, under a monitor | One progress line per run, and a DONE line at the end |
 | Hand-written C with cases | The tools above have run dry | Functions per hour, in the order below |
 
 ## After every generation or regeneration (steps 5 to 8) *(equivalent)*
 
-Run both, and deal with what they list before going on: a routine the C reaches and `functions.txt` does not list stops the build
-from C much later.
+Run all three, and deal with what they list before going on: a routine the C reaches and `functions.txt` does not list stops the
+build from C much later, and an entry that is no function is built as code.
 
 ```
 python3 tools/common/boundaries.py --discover
 python3 tools/5-generated/rawcalls.py
+python3 tools/5-generated/remaining.py
 ```
+
+`remaining.py` ends with "Likely not functions" when it finds any: entries that are in no row of the report. Read each one
+(`tools/sim/shdis.py --func <name>`); a table or other data loses its `F` line or becomes a `D` line.
 
 ## The C loop: Equivalent first (step 6) *(equivalent)*
 
@@ -186,7 +209,7 @@ Take the functions that unlock the most others first: many callers, a family of 
 3. **Check**: `python3 tools/sim/equiv.py src/<file>.c` (`-q`: only what is not Equivalent). Each function runs in the SH-4 interpreter
    twice per case, the original bytes and your compiled C, and must agree on calls (target and the
    arguments the callee takes, from the prototype you declare for it; the compiler's `_...` runtime helpers
-   run for real; a stack address is "the stack"), memory writes and the return register (from your prototype).
+   run for real; a stack address is "the stack"), memory writes, cache operations and the return register (from your prototype; if you mix up int and float, the original's; a `void` whose value a caller uses does not pass).
    A call may fill an output slot: `"poke_arg": {"r7": "<hex>"}`. `DIFFERS` names the
    first case and what differed. A function with all cases agreeing is Equivalent: it goes into
    `tests/equivalent.txt`, and its evidence (address, size, file, case counts, what they cover)
@@ -217,11 +240,17 @@ a trampoline that jumps through a table (its target is read from memory): its ar
 check each caller against the registers the original sets before the call.
 
 ## Runtime repairs (step 9) *(equivalent)*
-The disc from C stops, hangs or restarts. `tools/9-runtime/flycast_gdb.py` (its docstring has every command) talks to a Flycast
-built with the GDB server, started from a terminal with its output in a file, on a copy of the emulator that is not the user's.
-Never write another capture script: add what is missing to this one, with a test.
+The disc from C stops, hangs or restarts. Find the function, and the step that caused it, before changing anything. Never write another
+capture script: add what is missing to [`flycast_gdb.py`](tools/9-runtime/flycast_gdb.py) (its docstring has every command), with a test.
 
-In this order:
+### After a tools update, or when a stop is traced to generated C
+Run `python3 tools/9-runtime/survey.py` (or with the function's name): generated C does not get a generator fix by itself. It changes
+nothing and writes `build/survey/report.txt`: `differs: calls` first, then `differs: code`. A difference is not proof that the old C is
+wrong, and a size pass or an edit shows the same way: choose what to write again, and prove it.
+
+### In Flycast: a stop that shows in the emulator
+Use a Flycast built with the GDB server, started from a terminal with its output in a file, on a copy of the emulator that is not the
+user's. Then, in this order:
 1. **Read the emulator's log.** `SB/HOLLY: System reset requested` is a reset the code asked for: the game's exit routine, or the
    CPU reaching the boot ROM (its start code resets when it is not a power-on). A fault with interrupts blocked prints its own line.
 2. **See where it stops**: start with `-config config:rend.EmulateFramebuffer=yes` and `dump A5200000 96000 <out>` every few seconds
@@ -242,6 +271,34 @@ Facts that cost a day each:
 - The boot ROM cannot be patched or take a breakpoint, and sampling does not catch the CPU in it.
 - Sampling slows the game several times over: a state a few seconds in takes minutes to reach.
 - Stack words are leftovers as much as they are callers: confirm a suspect with `hook` before reading its C.
+
+### On the console, with the coder's cable
+A stop that only the console shows: use the serial debugger ([tools/9-runtime/README.md](tools/9-runtime/README.md) says what it is).
+
+Once per game:
+- Give [PROMPT_serial_debug.md](tools/9-runtime/PROMPT_serial_debug.md) to an agent. It fills the `GAME` block of [dbg_patch.py](tools/9-runtime/dbg_patch.py) (where in RAM the payload sits,
+  which two functions it is polled from) and checks the build calls the patcher. Until then `SERIAL_DEBUG=1` stops the build and says what is
+  empty.
+
+Each time:
+1. `SERIAL_DEBUG=1` in `.env` ([.env.sample](.env.sample) documents it; `0` or no line builds without the payload), then build as usual
+   (`make c` or `make disc`). The executable's name does not change.
+2. Plug the cable, start `python3 tools/9-runtime/serial_debug.py hello`, then switch the console on: it waits for the payload's
+   first message. The port is the one USB-serial adapter found, or `--port`.
+3. Look, with the commands in the README.
+
+Before reading memory:
+- A build moves the game's data: an address in the original's code is not where the build keeps it. Take addresses from the built
+  executable's literal pools and from `build/mbuild/game.map` (`ENT` compiled C, `DAT` the original's code, moved).
+- A read of an `8C......` address goes through the CPU's cache and shows what the game itself reads; the same address as `AC......` reads the
+  RAM under the cache, which differs while the cache holds a change not yet written back. Compare the two when memory looks stale.
+
+### On the console, without the cable
+Have the game show the data on its own screen and ask the operator for a photo of it. Draw it from the
+vertical blank's callback, which keeps running when the main thread is stuck, straight into the frame buffers (no text or texture system
+of the game), and keep a ring of one-byte ids written at each step of the failing path: the last ones name where it stopped. One
+photo of such a readout found a hang that days of emulator comparison had not
+([the Virtua Tennis entry of the evidence log](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/evidence.md)).
 
 ## Debugging the native port (step 10) *(equivalent)*
 The port is an ordinary host program with symbols. Ask the running program; do not rebuild to ask.

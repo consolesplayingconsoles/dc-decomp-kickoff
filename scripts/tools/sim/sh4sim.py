@@ -13,6 +13,7 @@ address. What it does is the result:
     the callee instead (its own calls and writes then count as the function's).
   - writes: every store (address, size, value) outside the stack the run started with;
   - devices: reads and writes outside RAM (hardware registers, store queues);
+  - cache: the operand-cache operations (ocbi, ocbp, ocbwb) and their addresses;
   - out: r0, r1, fr0, fr1 at the return.
 Compiled C runs with FPSCR.PR = 0 (single precision); double precision is not implemented and
 stops the run. fipr, ftrv, fsrra and fsca give the hardware's own bits (sh4fpu.py, a bit-exact model of
@@ -134,10 +135,12 @@ class Memory:
     def __init__(self):
         self.stack_written = set()
         self.arg_pushed = set()     # the words PUSHED (@-r15) since the last call, after the prologue: the call's pushed arguments, whatever the callee's prototype
+        self.saved = set()          # the stack words holding a register the prologue saved (pr, r8-r14, fr12-fr15): a callee never writes there
         self.body_written = set()   # the stack words the function's body stored since the last call (pushes left out): what a frame buffer passed to a call holds
         self.pages = {}
         self.writes = []          # (addr, size, value), stack excluded
         self.devices = []         # ('r'/'w', addr, size, value)
+        self.cache = []           # (operation, address) of every ocbi, ocbp and ocbwb: no cache is modelled, that it was done is the effect
         self.reads = []           # the address of every data read, in order (capped)
         self.stack = (STACK_TOP - 0x10000, STACK_TOP)
         self.device_reads = {}    # addr -> list of values to hand back, in order
@@ -234,6 +237,7 @@ class Memory:
             self.writes.append((a, size, value))
         else:
             self.stack_written.add(a & ~3)      # the words of the stack written since the last call: what a call passes there
+            self.saved.discard(a & ~3)          # a plain store there: a local now, no saved register
             self.arg_pushed.discard(a & ~3)     # a plain store over a word is not a push (pushed() adds it back)
             self.body_written.add(a & ~3)
             self.ever_written.add(a & ~3)
@@ -244,6 +248,9 @@ class Memory:
         for k in range(0, size, 4):
             if not save:
                 self.arg_pushed.add(self.phys(addr + k) & ~3)
+                self.saved.discard(self.phys(addr + k) & ~3)
+            else:
+                self.saved.add(self.phys(addr + k) & ~3)
             self.body_written.discard(self.phys(addr + k) & ~3)
             self.ever_written.discard(self.phys(addr + k) & ~3)
             self.ever_bytes.difference_update(range(self.phys(addr + k) & ~3, (self.phys(addr + k) & ~3) + 4))
@@ -435,7 +442,10 @@ class CPU:
                 # for a no-op, a C that leaves the flush out (an empty body for a pref @r4; rts helper) passed as Equivalent
                 self.m.devices.append(('f', (self.r[n] & M32) & ~31, 32, 0))
                 return
-            if op == 0x0009 or lo4 == 3 and m_ in (8, 9, 0xa, 0xb):      # nop, pref, ocbi, ocbp, ocbwb
+            if op == 0x0009 or lo4 == 3 and m_ == 8:                      # nop, pref (of RAM: a hint)
+                return
+            if lo4 == 3 and m_ in (9, 0xa, 0xb):
+                self.m.cache.append(({9: 'ocbi', 0xa: 'ocbp', 0xb: 'ocbwb'}[m_], self.r[n] & M32))
                 return
             if op == 0x000b:                                              # rts
                 return branch_slot(self.pr, 'rts')
@@ -688,6 +698,7 @@ class CPU:
         if call == 'rts' or target == SENTINEL:
             if self.inside and target == self.inside[-1]:
                 self.inside.pop()                 # a deep callee returned
+                self.m.saved = {a for a in self.m.saved if a >= Memory.phys(self.r[15])}      # what it saved lay below: gone with it
                 self.r.written = 0                # and left r4-r7 undefined: what the caller set before it no longer counts
                 self.fr.written = self.xf.written = 0
             self.pc = target
@@ -980,7 +991,7 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
         m2.device_reads = {k: list(v) for k, v in mem.device_reads.items()}
         m2.device_latched = dict(mem.device_latched)
         m2.seq_reads = {k: list(v) for k, v in mem.seq_reads.items()}
-        m2.watch = (Memory.phys(ptrs[0][0]), Memory.phys(hi))
+        m2.watch = (Memory.phys(lo), Memory.phys(hi))        # the whole frame: a record it points on to may lie below every argument
         c2 = CPU(m2)
         c2.r = _Regs(list(c.r))
         c2.fr, c2.xf = _Regs(list(c.fr)), _Regs(list(c.xf))
@@ -1005,6 +1016,25 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
             words = sorted(a for a in m2.watched if Memory.phys(p) <= a < Memory.phys(top))
             if words:
                 out['r%d' % i] = [[a - Memory.phys(p), mem.read(a, 4, True), a in mem.ever_written] for a in words]
+        # the records those point on to: a word the callee reads that is itself an address in the frame, and what the callee reads
+        # there before the next record starts. Named by the way to it ('r4>0': through offset 0 of r4's record), which does not
+        # depend on where each side's compiler put them; at most four pointers deep, a record once
+        frame = lambda v: lo <= v < hi and not v & 3
+        starts = sorted({p for p, _ in ptrs} | {v for v in (mem.read(a, 4, True) for a in m2.watched) if frame(v)})
+        done = {p for p, _ in ptrs}
+        todo = [(r, p, rows, 1) for p, i in ptrs for r, rows in [('r%d' % i, out.get('r%d' % i))] if rows]
+        while todo:
+            name, p, rows, depth = todo.pop(0)
+            for off, v, _ in rows:
+                if not frame(v) or v in done or depth > 4:
+                    continue
+                done.add(v)
+                top = min([s for s in starts if s > v] or [hi])
+                words = sorted(a for a in m2.watched if Memory.phys(v) <= a < Memory.phys(top))
+                if words:
+                    key = '%s>%d' % (name, off)
+                    out[key] = [[a - Memory.phys(v), mem.read(a, 4, True), a in mem.ever_written] for a in words]
+                    todo.append((key, v, out[key], depth + 1))
         return out
 
     def on_call(c, target, kind, at):
@@ -1017,7 +1047,7 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
         wrote = c.r.written                      # the registers the function wrote since the last call
         held_r, held_f = c.held or (0, 0)        # and those it wrote before a callee that ran for real since then
         bufs = frame_bufs(c)
-        calls.append({'to': '%08X' % (target & M32), 'kind': kind,
+        calls.append({'to': '%08X' % (target & M32), 'kind': kind, 'at': '%08X' % (at & M32),
                       'r4-r7': ['%08X' % c.r[i] for i in range(4, 8)],
                       'fr4-fr11': ['%08X' % c.fr[i] for i in range(4, 12)],
                       'chg': [(i in given_args and not after_call) or (c.r[i] != entry_args[i - 4] and c.r[i] != post_args[i - 4]) for i in range(4, 8)],
@@ -1060,7 +1090,15 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
                                                                  # address 0 on one side of a check only, Virtua Tennis playerPut)
             # no further than the callee writes through this argument, where its run showed that: the fill's length is the case's,
             # not the object's, and ran on into the caller's neighbouring locals
-            mem.load(c.r[int(k[1:])] & M32, bytes.fromhex(v)[:took.get(k)])
+            # nor into a register the function saved on entry, when the pointer is into its own frame: where the compiled C keeps a
+            # smaller local under its saved return address, the fill overwrote that address on the C's side only
+            p = c.r[int(k[1:])] & M32
+            room = None
+            if (c.r[15] & M32) <= p < (entry_r15 & M32):
+                above = [a for a in mem.saved if Memory.phys(p) <= a < Memory.phys(entry_r15)]
+                room = min(above) - Memory.phys(p) if above else None
+            data = bytes.fromhex(v)[:took.get(k)]
+            mem.load(p, data if room is None else data[:room])
         sp_word = mem.read(c.r[15] & M32, 4, True) & M32
         sp_set = calls[-1]['stackchg'][0] if calls else True     # the caller stored the word at SP for this call: else a leftover (endingSceneDraw,
                                                                  # Virtua Tennis: a leftover 8C125E09 got a fill one byte into the game's own table)
@@ -1100,6 +1138,7 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
     return {'error': error, 'steps': cpu.steps, 'calls': calls, 'sr': '%08X' % cpu.sr(),
             'writes': [['%08X' % a, s, '%0*X' % (s * 2, v)] for a, s, v in mem.writes],
             'devices': [[k, '%08X' % a, s, '%0*X' % (s * 2, v)] for k, a, s, v in mem.devices],
+            'cache': [[k, '%08X' % a] for k, a in mem.cache],
             'out': dict({'r%d' % i: '%08X' % cpu.r[i] for i in range(16)},
                         **{'fr%d' % i: '%08X' % cpu.fr[i] for i in range(16)}),     # every register: a routine with @out in its C is compared on the ones it names
             'out_set': {'r0': bool(cpu.r.ever & 1)},               # False: the function never assigned r0 (a call's result counts), it returns what it was given

@@ -8,7 +8,8 @@ it back (Virtua Tennis circuitStatsCalc: `(int)((((float)A * u53)) * (float)B)`,
 
     check.py      product   a float product used in another product stays a statement of its own
                   sum       a float sum used in a product is folded as before
-                  use       a float product used in a sum is folded as before
+                  use       a float product used in a sum stays a statement of its own (folded, the compiler fuses the two into one
+                            operation with one rounding: tests/test_gen_fproductsum.py)
                   int       an integer product used in a product is folded as before
 """
 import unittest
@@ -72,7 +73,7 @@ class TestFmulchain(unittest.TestCase):
         for name, body, decls, kept in (
                 ('product', ['u1 = ((float)a4 * f4);', 'return (u1 * (float)a5);'], ['float u1;'], True),
                 ('sum', ['u1 = ((float)a4 + f4);', 'return (u1 * (float)a5);'], ['float u1;'], False),
-                ('use', ['u1 = ((float)a4 * f4);', 'return (u1 + (float)a5);'], ['float u1;'], False),
+                ('use', ['u1 = ((float)a4 * f4);', 'return (u1 + (float)a5);'], ['float u1;'], True),
                 ('int', ['t1 = (a4 * a5);', 'return (t1 * a6);'], ['int t1;'], False)):
             got = gen_drv.inline_single(list(body), list(decls))
             if (len(got) == 2) != kept:

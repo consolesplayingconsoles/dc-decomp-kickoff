@@ -20,6 +20,7 @@ that it begins a function, by what the code can do rather than by how it looks:
     reach it by its own branches: an address that function branches to is a label inside it, not a function;
   - the code from the address reaches a return (rts and its delay slot) without running into another entry or off the end
     of the executable; its size is the end of the last instruction it reaches (a literal pool in the middle does not end it);
+  - a jump table of the code does not lead to it (a case of a switch), unless it saves pr: a table of routines leads to routines;
   - a function that jumps through a table (jmp, braf) or calls through a register to an unknown place is reported: its true
     extent needs the table, so the size is only the straight-line part.
 
@@ -364,6 +365,22 @@ def table_cases():
     return out
 
 
+def saves_pr(a):
+    """The code at a opens a frame that saves pr (`sts.l pr,@-r15` among its first pushes): a routine of its own, wherever its address
+    was found. A case of a switch runs in its function's frame and saves none, so a table of addresses that leads here is a table of
+    routines."""
+    a = mirror(a)
+    for k in range(8):
+        if not BASE <= a + 2 * k <= BASE + len(BIN) - 2:
+            return False
+        op = word(a + 2 * k)
+        if op == 0x4F22:
+            return True
+        if not ((op & 0xFF0F) == 0x2F06 or (op & 0xFF0F) == 0xFF0B or ((op & 0xFF00) == 0x7F00 and op & 0x80)):
+            return False                    # past the pushes
+    return False
+
+
 def not_an_entry(a, size):
     """Why code at a, reached by its own branches up to size bytes, is a piece of a function that starts earlier, or None (the three
     wrong Virtua Tennis entries of 2026-10-31): an undecodable word before its first branch (8c0886cc, the low half of a pointer word
@@ -444,7 +461,7 @@ def main(argv):
     plan, cuts, rows = [], {}, []
     heartbeat.start()
     heartbeat.phase('judging candidates')
-    cases = table_cases()
+    cases = {t: pc for t, pc in table_cases().items() if not saves_pr(t)}      # a routine behind a table of routines is no case
     for a, name in sorted(set(cands)):
         if a in cases and a not in known and not name:
             rows.append((a, 'not a function', '-', 'a case of the jump at %08x' % cases[a]))

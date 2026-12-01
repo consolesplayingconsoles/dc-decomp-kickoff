@@ -35,7 +35,7 @@ def variants(name,passthru):
             out.insert(0, reg)
         elif reg in out and out[0] != reg:
             out.remove(reg); out.insert(0, reg)
-        # the C returns in the register the original does and in no other: equiv.py compares only the register the C declares, so a
+        # the C returns in the register the original does and in no other: compared on the declared register alone, a
         # float function tried as `int` passed on a leftover in r0, and a `void` one handed its callers a leftover (retcheck refused)
         if reg:
             out = [reg]
