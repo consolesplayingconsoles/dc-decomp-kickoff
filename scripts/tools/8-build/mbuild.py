@@ -1262,6 +1262,9 @@ def main():
         os.path.getsize(OUT + '/game.bin'), len(B.BIN), hi, fixed, fit_text(hi, fixed)))
     if hi >= fixed:
         sys.exit(1)
+    import dbg_patch                            # last: the payload goes after everything the checks above read
+    if dbg_patch.wanted():
+        say(dbg_patch.apply(OUT + '/game.bin', OUT + '/game.map'))
 
 
 def keep_escapes(items, keep, mirror=lambda a: a):

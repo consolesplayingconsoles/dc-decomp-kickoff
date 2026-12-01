@@ -5,8 +5,8 @@
     python3 tools/8-build/retcheck.py --callers    also list the files that declare a function with the other result type and use the value
 
 A function that ends with `ftrc ...; sts fpul,r0` or `mov ...,r0` returns a number in r0; one that ends with `fmov fr1,fr0` (or any
-write to fr0) returns a float in fr0. The generator declares the type from what it reads, and equiv.py compares only the register the
-declaration names, so a function declared `float` that really returns an int in r0 passes every case and then hands its callers
+write to fr0) returns a float in fr0. The generator declares the type from what it reads. While equiv.py compared only the register the
+declaration names, a function declared `float` that really returns an int in r0 passed every case and then handed its callers
 whatever r0 holds (Crazy Taxi, 2026-10-24: fcvHermiteAngle, the angle-curve Hermite, declared float; every curve-driven joint angle
 was garbage and the cab driver's arms twisted; CheckColliPoleEdge, 0/1/2 in r0, declared float). This check reads the original: for
 each `rts` of a function, the last instruction before it (delay slot included) that writes r0 or fr0 gives the register, unless a

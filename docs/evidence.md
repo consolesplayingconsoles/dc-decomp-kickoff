@@ -720,6 +720,20 @@ Mistakes worth not repeating:
     the cut-short run looks like the game leaving a loop).
   - The port's `--fast` does not switch the exact FPU path (`port_fast_fpu`); set it directly to compare with the simulator.
 
+### Step 2 again: what the tools of the checker backlog list on this game (2026-12-01)
+- State at the start: all functions done, the tools updated from the skill; nothing was applied, built or proven.
+- What the discovery of unlisted routines gave: 1,415 candidates, 5 accepted by the plan. Read one by one: 1 routine (a library start
+  routine a jump reaches), the start-up stub (code, no C form), 2 tables of pointers that are the sources of block copies, and the body
+  of a loop whose entry branch and test are two entries. So 3 of the 5 are no functions.
+  - why the tables passed: each ends in a word that decodes as a `bra`, to an address that is itself a candidate of the same run,
+    refused as data; a candidate counts as a function for that check whether or not it is accepted. Not changed: judging only by
+    accepted candidates would lose routines that jump to each other.
+  - none of the 5 comes from the rule for routines behind tables: of the 416 addresses the game's jump tables lead to, none saves pr.
+- The other new lists: 3 short entries that are second entry points of the function after them; 16 calls of a listed function by its
+  address; 13 entries named like runtime routines.
+- Where it ended, and what is still open: the plan is read before it is applied. An entry that is no function and gets listed is found
+  afterwards, by `remaining.py` ("Likely not functions"); the loop body is not, `checksizes.py --merge` names it.
+
 ## Virtua Tennis
 
 ### USA, MK-51054 V1.001: the run and what it showed (2026-10-12)
@@ -1461,8 +1475,7 @@ reads them from the model file. Tested on synthetic containers (`tests/test_reco
   - a block reached by several paths is written once, with a budget and a check that undoes the sharing when it is not safe
     (`tests/test_gen_fallthrough`, `tests/test_gen_sharebudget`);
   - the last passes run on what the generator writes (`tests/test_gen_lastpasses`); the signed remainder is folded (`tests/test_rewrites_smod`);
-    an unread result is dropped (`tests/test_rewrites_voidret`); calls through a cast get a prototype (`tests/test_rewrites_castcalls`,
-    `tests/test_rewrites_narrowdef`); the frame is kept as locals only when that is smaller (`GEN_FRAME=gate`, `tests/test_gen_framegate`);
+    an unread result is dropped (`tests/test_rewrites_voidret`); calls through a cast get a prototype (`tests/test_rewrites_castcalls`); the frame is kept as locals only when that is smaller (`GEN_FRAME=gate`, `tests/test_gen_framegate`);
   - a tail jump passes the argument registers the named callee reads (`tests/test_gen_tailpass`); a register set in a delay slot counts as set
     (`tests/test_gen_slotargs`); a leftover argument register is passed as it stands (`tests/test_gen_leftover`); a comment among the frame's
     declarations no longer breaks them (`tests/test_frame`);
@@ -1782,6 +1795,67 @@ Movable build from C, a debug Flycast, no input.
 - Where it ended, and what is still open: the function written again is Equivalent, 13 cases, 373 of 389 instructions; the build
   with it has not been run. Which other functions lost a copy to the same pass is not known.
 
+### Step 5 again with the 3.0 tools: correct C that differed on a null pointer (2026-12-01)
+- State at the start: the tools of the checker backlog synced in, functions being written again.
+- What stopped it -> cause -> change: six functions differed with the generator's own C and cases, and passed at every instruction
+  with hand cases holding real pointers -> a pointer drawn as 0, or a mocked allocator answering 0, made the code store at a low
+  address; what it read back was 0 (the range is read-only) where the compiled C kept what it stored. The drawer keeps a case of a
+  function that names hardware unless it reaches a 16 MB region the function never names, and the video registers and the null page
+  are in the same one -> a case whose original writes into the boot ROM and flash range is dropped (`directed.rom_write`, asked by
+  `gen_drv.original_runs` and `directed.acceptable`; `tests/test_drawromwrite`).
+  - the six still differed on a rerun: with every drawn case dropped, the fallback for functions whose cases never end
+    (`directed.rescue`) supplied its empty case, null pointer again, which no rule looked at -> a store through a null pointer is
+    mended instead, the pointer given a block at its source (an argument, a call's answer), in the drawer, in `directed.repair` for a
+    function that names hardware too, and for the fallback's cases. Read-only on the six with the skill's tools: each fallback case
+    then ends with a real pointer and no write into that range.
+  - nine functions were not drawn, every case at the step limit: a loop count taken from a word drawn as 0 wraps to 2^32. Repair
+    followed a count back through `add #imm` only; two shapes were not mended: the count shifted right from the word (`shad` by -16,
+    then `dt`), and a bound made `mov #-1,r0 / add r0,r2` before `cmp/hi` -> `directed.shifted_count`, and `provenance` follows
+    `add Rm,Rn` / `sub Rm,Rn` for a count or a bound (`tests/test_repair_counts`). Read-only on the nine: repair finds a case that
+    ends, in 51 to 88 instructions.
+  - on the game's rerun 13 of those 15 were written and Equivalent; one timed out and was proven on its sibling's cases.
+  - two functions were a bit off in one float: the original adds, then subtracts, then divides, and the C had the three in one
+    expression. Compiled both ways on the game: `(a + b) - c` in one expression differs, the add as a statement of its own agrees; the
+    division does not matter -> the reader keeps a sum or a difference that is added to or subtracted from as a statement of its own,
+    and the folding pass leaves it (`gen_core.top_additive`, `tests/test_gen_fproductsum`).
+  - a function passed at 84 of 217 instructions and then differed on a case `fuzzcases.py` added: taken for wrong C, it was the case.
+    It poked a constant of the function's own literal pool, which changes the original only -> the tool kept its code ranges as
+    `functions.txt` gives them (8C... here) and asked with the simulator's addresses (0C...), so nothing was ever code on a game
+    linked at 8C (`fuzzcases.code_ranges`, `tests/test_fuzzcases_mirror`).
+  - a pool from `casesearch.py` said 206 of 206 instructions where a draw with it reached 125: 39 of its 40 cases store through a
+    null or small pointer and "finish" reading 0 back; a fourth function had been proven on 40 such cases -> `casesearch.py` keeps no
+    such case (`tests/test_casesearch_null`).
+  - `handcase.py` wrote its `gen_*` file with no lock while a generation was running -> it takes the generator's lock
+    (`tests/test_handcase_lock`).
+  - a draw of a 100-byte function took 68 s, 67 of them in the simulator's probe that runs a mocked callee for real when it is handed
+    a pointer into the frame (557 probes). Not changed.
+- Where it ended, and what is still open: made in the skill and tried read-only on the game's functions. A null pointer the code only
+  reads through is not covered.
+
+### Step 9: loading screen that never ends on the console, found through the serial payload (2026-12-01)
+- State at the start: the build from C boots and plays in the emulator; on the console it stops on the loading screen (the spinner moves, no
+  sound). The build carries the serial payload (`SERIAL_DEBUG=1`), which answers a read of RAM over the cable while the game runs.
+- What stopped it, in the order met: symptom -> cause -> change:
+  - the main loop was healthy and drew every frame; the task list was the same on two runs -> a script-runner task waits for a file read
+    that never starts, and the task that created it and that must remove it reads as zeros -> no task points to it any more, so the
+    task waiting on it waits for ever;
+  - the zeroed task's block, its allocator header and the block's free-list header all read as they were before the task was allocated
+    (the block carved from the tail of a freed, larger one; the larger one's header still said whole), while the task table and the
+    child's parent pointer still held it -> lost writes, not a delete (a delete clears the table entry) -> a cache discard that threw away
+    data not yet written back, which the emulator does not model;
+  - every cache-discard instruction in the original was listed with its callers -> the loader the stuck task runs discards the buffer's
+    cache lines before the read, and its C called the discard routine with no arguments in both branches: the original loads the buffer
+    and its size into r4 and r5, the compiled C left them as the write-back routine before it had left them -> the C passes both (hand
+    fix, marked `manual`); four hand cases reach the two calls (404 of 840 instructions, the other 436 are not run);
+  - the check had passed the old C on 52 cases, and still passes it -> the mocked write-back returns r4 and r5 untouched, so the leftover
+    registers held the very values the discard needed; the real routine changes them. Comparing which argument registers the function
+    assigned before each call (not their values) showed the difference in all four cases that reach it: old C none assigned, fixed C
+    both, the original both. Nothing in the skill changed.
+- What was tried and was wrong, so nobody repeats it: a task-creation routine and a file fix-up loop were each read as wrong C and were
+  not (the second was a misread of one operand; the built code and the original agree); a survey run on the loader writes the same two
+  calls with no arguments, so regenerating does not mend it.
+- Where it ended: the build with the fix is playable on the console (operator's test, 2026-12-01).
+
 ## Not tied to one game
 
 ### Dev kit dumps (sega-dreamcast-info.com, 11 "Set 5" Katana kits on archive.org, 2026-10-08)
@@ -1996,3 +2070,78 @@ that a game was affected.
   being answered the same on both sides. `equiv.py` now fails it and `consistency.py` lists it (generated C also under `stale size`,
   which `--fix` drops) (`consistency.calls_own_table`, `tests/test_owntable`). Read from the C's text; the checker's path was not run
   with the compiler. Not run on a game.
+- The checker compared the register the C declares, so a definition declared `float` whose original returns in r0, or the other way
+  round, passed when both sides left the declared register alone. It now compares the original's register for the definitions
+  `retcheck.py` refuses (`equiv.original_results`, `tests/test_resultreg`). A `void` definition whose original returns a result that
+  another C file uses now fails (`equiv.void_but_used`, the condition `retcheck.py` warns on); a caller that is still assembly is not
+  seen. Made-up code only; not run on a game.
+- `ocbi`, `ocbp` and `ocbwb` ran as no-ops, so a C that left one out passed (the Step 5 entry on Jet Set Radio notes its four cache
+  routines were not observed). The simulator records them and the checker compares each operation and its 32-byte line, in order among
+  themselves, not against device or memory accesses (`tests/test_cacheops`). Made-up code only; the routines of that entry were not
+  checked again.
+- A generator fix reaches no function already written (the Step 10 entry on Crazy Taxi's `nlFloor`: generated before the fix, never
+  written again). `tools/9-runtime/survey.py` lists what the generator writes otherwise, read-only (`tests/test_survey`); it takes the
+  place of `regenone.py`, which also wrote the text into the file. Made-up code and a stand-in compiler only: not run with the compiler
+  or on a game, its time not measured, and it cannot tell a generator change from a size pass or an edit.
+- A frame record reached through a pointer kept in another one was compared only when it happened to lie above the record passed.
+  The simulator now follows those pointers, up to four deep, and the checker compares what the callee reads there by the way to it,
+  not the place in the frame (`tests/test_reach_nested`). Made-up code only; not run on a game.
+- A float literal one bit off the original's constant (`3.6f` for `1.2f * 3.0f`) passes when no case shows it. The checker now warns
+  on a passing function, also with `-q` (`equiv.near_floats`, `tests/test_floatonebit`). It does not fail. Made-up code only; not run
+  on a game, so how often it warns on right C is not known.
+- Entries, each on made-up programs; none run on a game:
+  - a routine that saves pr, found behind a table of addresses, was refused as "a case of the jump" and never added; the plan now
+    takes it (`boundaries.saves_pr`, `tests/test_boundaries_tablefuncs`). A target that saves no pr is still a case;
+  - `checksizes.py` reports an entry that is, or holds, a case of another entry's table, and `--hidden` a routine behind a table
+    inside the entry (`tests/test_checksizes_tables`);
+  - a short entry running on into a listed function that something else reaches was "no rts in the body", and `--merge` took the
+    two as one. It is a second entry point: said, not counted, not merged (`tests/test_checksizes_secondentry`). A data word that
+    happens to hold the address counts as a caller;
+  - `rawcalls.py` prints C that calls a listed function by its address (`tests/test_rawcalls_listed`). That such a call does harm
+    was not shown: the build links the address to the function;
+  - a function named like a runtime routine is left by the generator and counted with the functions that have no C form
+    (`tests/test_runtime_defs`). The compiler's refusal of such a definition (error 2020) was not reproduced here;
+  - a pool constant pointing at a routine in a gap or inside another entry was already listed (`tests/test_boundaries_poolprologue`).
+- A table of pointers listed as a function was counted with the functions that have no C form (its words decode as code reading
+  registers nothing set), so it was on no list. An entry with no C form that also branches to a place where no function is, is now
+  left out of the report's table and listed by `remaining.py` for cleanup (`classify.likely_not_function`, `tests/test_notfunction`).
+  The bytes of two such tables were copied from Crazy Taxi into the test; the tools were not run on a game. A table with no word that
+  decodes as a branch is not caught.
+- A call to a thunk that jumps through a table (the class of the file-system trampolines on Crazy Taxi, Virtua Tennis, Zombie Revenge and
+  Jet Set Radio) was compared on its C definition, `(void)`: on nothing. It is now compared on the argument registers the original
+  wrote for the call and did not read back before it (`gen_core.unresolved_thunk`, `gen_core.passed_unread`, `equiv.thunk_args`,
+  `tests/test_thunkargs`). A value the caller read itself may be a scratch value and is left alone, so a dropped argument the caller
+  also used is missed. A routine with a body of its own that calls through a pointer is compared as before. Made-up code only; not run
+  on a game.
+- The project's `AGENTS.md` now has `remaining.py` run after every generation, with the discovery and `rawcalls.py`: its last list is
+  the entries that are likely no functions.
+- The generator wrote a trampoline that jumps through a table as `(void)`, calling its target with nothing: its callers passed their
+  arguments (fixed earlier) and the trampoline dropped them, the class fixed by hand on Zombie Revenge's dispatchers. It now reads such
+  a routine in its pass-through form, taking r4-r7 and passing them on (`gen_core.run`, `tests/test_gen_tablethunk`). Floats are not
+  passed on, and a trampoline that takes its table from r14 stays a function with no C form. The generated text only: not compiled,
+  not proven, not run on a game.
+- The checker printed how many of a function's instructions its cases ran, not which: wrong C passed in the part never run (the
+  entries on `nlFloor`, on the title-screen hang and on Power Stone 2's case files). It now prints the original's addresses no case
+  ran, as ranges, under the function's line and in `docs/equivalent.md` (`equiv.unrun_text`, `tests/test_unrun`). No verdict changes.
+  Made-up code only; not run on a game.
+- The generator wrote a float product inside the sum or difference it feeds, `f6 + (f4 * f5)`: the reader kept the product apart
+  (`tests/test_faddsep`, after Zombie Revenge's one-bit differences) and the pass that folds a temporary used once put it back. That
+  pass now leaves it (`gen_drv.inline_single`, `tests/test_gen_fproductsum`); the `use` line of `tests/test_fmulchain`, a control
+  written before the fused operation was known, says so now. The generated text only: nothing was compiled, so that the compiler
+  fuses the one expression is taken from the earlier entry, and the size cost of the extra temporary is not known.
+  Looked for on six made-up shapes after it and not found: the generator regrouping a chain of sums, or moving a product out of the
+  branches that compute it. A product computed once before a branch is written again in each arm, with the same operands.
+- A trampoline to a routine that takes the address of its stack words (a variadic print) was written `int thunk(int a4) { return
+  callee(a4); }`: its callers pass the pushed words (the Power Stone 2 fixes), and the trampoline dropped them. C cannot hand on a
+  variable list of stack words, so such a trampoline now has no C form and the generator leaves it (`classify.variadic_trampoline`,
+  `gen_core.run`, `tests/test_variadic_thunk`). No game record of this shape was found; made-up code only. Nothing was found behind
+  "callees reading the caller's saved state".
+- A mocked call's fill through a pointer into the caller's frame could reach the registers the caller saved on entry: with a smaller
+  local in the compiled C, right under its saved return address, the C "crashed" and a correct function differed (the shape of
+  Power Stone 2's 32-byte answer into a 12-byte vector). The fill now stops before the first saved register above the pointer, on
+  both sides (`sh4sim.py`, `tests/test_fillsaved`). Made-up code only; not run on a game.
+- Three readers still took a pool load from any word of a function, a constant after its return included: `sdk_identical.py` (it
+  named two more words as filled in by the linker and left them out of the comparison with the library), `checksizes.py --inner`
+  (the "loaded" word as an address handed on) and `classify.py`'s search back from a call for its register. They read reached
+  instructions only now (`tests/test_poolreach`). The build's tools already did. Left as they are: the two that read bytes where no
+  walk exists (unlisted gaps, seeding before a function list). Made-up code only; not run on a game.

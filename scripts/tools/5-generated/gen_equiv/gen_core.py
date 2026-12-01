@@ -72,10 +72,11 @@ DIRTY=('x',)          # a register the two arms of an if left different and unre
 FUNCS={}; SPANS={}
 _CUSTOM={}
 def _custom_convention(name):
-    """True for a function that takes registers C does not pass (tools/5-generated/classify.py no_c_form), or that is not in functions.txt."""
+    """True for a function that takes registers C does not pass (tools/5-generated/classify.py no_c_form), that is not in functions.txt,
+    or that is named like one of the compiler's runtime routines (shcruntime): SHC refuses a definition under such a name (error 2020)."""
     if name not in _CUSTOM:
         sp=SPANS.get(name)
-        if not sp: _CUSTOM[name]=True
+        if not sp or shcruntime.is_runtime(name): _CUSTOM[name]=True
         else:
             import classify
             _CUSTOM[name]=bool(classify.no_c_form(BIN,BASE,sp[0],sp[1]))
@@ -100,6 +101,22 @@ for _i,_a in enumerate(_STARTS):
     ENDS[FUNCS[_a]]=max(_STARTS[_i+1] if _i+1<len(_STARTS) else _a+SPANS[FUNCS[_a]][1],_a+SPANS[FUNCS[_a]][1])
 
 def fbits(f): return struct.unpack('<I',struct.pack('<f',f))[0]
+def top_additive(s):
+    """True when the expression text s is a sum or a difference at its top level (`(a + b)`, `a - b`), outer brackets aside: one made
+    by an fadd or fsub. An address inside it (`*(float *)(p + 0xC)`) is not at the top level."""
+    s=s.strip()
+    while s.startswith('('):
+        d=0
+        for i,ch in enumerate(s):
+            d+=(ch=='(')-(ch==')')
+            if d==0: break
+        if i!=len(s)-1: break
+        s=s[1:-1].strip()
+    d=0
+    for i,ch in enumerate(s):
+        d+=(ch in '([')-(ch in ')]')
+        if d==0 and ch in '+-' and i>0 and s[i-1]==' ' and s[i+1:i+2]==' ': return True
+    return False
 def ffmt(bits):
     f=struct.unpack('<f',struct.pack('<I',bits))[0]
     if f!=f or abs(f)==float('inf'): return '(*(float*)&fbits_%X)'%bits      # the bits are a constant the file declares (head_protos): the address of a compound literal does not compile
@@ -277,13 +294,14 @@ _ALLREGS=frozenset(['r%d'%i for i in range(15)]+['fr%d'%i for i in range(16)])
 _RW_ALU=('add','addc','addv','sub','subc','subv','and','or','xor','shad','shld','div1','fadd','fsub','fmul','fdiv','xtrct','rotcl','rotcr',
          'shll','shlr','shal','shar','shll2','shll8','shll16','shlr2','shlr8','shlr16','rotl','rotr','dt','fneg','fabs','fsqrt','fmac')
 _READ_ONLY=('cmp','tst','fcmp','mul','mulu','muls','dmuls','dmulu','mac','lds','ldc','jmp','jsr','braf','bsrf','pref','ocbi','ocbp','ocbwb','ftrc','flds','div0s','fipr','ftrv')
-def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
+def reg_liveness(ins,addr2idx,jumps=None,call_reads=None,ud=None):
     """{instruction index: registers live on entry} over the function's own code: a register a later instruction reads before
     anything writes it. A call reads the argument registers and writes r0-r7 / fr0-fr11; a return reads r0, fr0 and r8-r14.
     Anything not understood reads every register (conservative). jumps: {jmp index: [target index]}, the jmps to a constant inside the
     function (the flat form's GOTO): their delay slot leads there (cpuChasePlan, Virtua Tennis: r0 tested again after the jmp was
     taken for dead, its load folded into the first test and never written). call_reads(name): the argument registers a named callee
-    reads (a set, see entry_reads), used in place of its arity; None when not known."""
+    reads (a set, see entry_reads), used in place of its arity; None when not known. ud, a list, takes each instruction's (registers
+    read, registers written)."""
     n=len(ins)
     def expand(t):
         out=set()
@@ -383,6 +401,7 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None):
     for i_,(mn_,_o,_p) in enumerate(ins):
         if (mn_=='jmp' and i_ not in (jumps or {}) or tail_bra(mn_,_o) and gen_cfg.target_of(_o) not in addr2idx) and i_+1<n:
             UD[i_]=(UD[i_][0]|(call_args(i_)-UD[i_+1][1]),UD[i_][1])
+    if ud is not None: ud.extend(UD)
     succ={}
     for i,(mn,ops,pc) in enumerate(ins):
         t=gen_cfg.target_of(ops) if ops else None; ti=addr2idx.get(t) if t is not None else None
@@ -530,12 +549,64 @@ def entry_reads(fname,_open=()):
         res=None
     _ENTRY[fname]=res
     return res
+def unresolved_thunk(fname):
+    """True when fname only passes its arguments on to a target its code does not name (a jump through a table): the scan of its
+    code says 'pass-through' (callee_arity) and it neither calls nor returns: it jumps away. What such a routine takes is what its
+    target takes, which is not known here. A routine with a body of its own that calls through a pointer is none (Zombie Revenge's
+    task runner: its callers were failed for the scratch values they had in r5-r7)."""
+    try:
+        callee_arity(fname)
+        if _SCAN.get(fname)!=UNRESOLVED_PT: return False
+        mns=[m.group(1) for m in (re.match(r'[0-9a-f]{8} [0-9a-f]{4}\s+(\S+)',l) for l in _listing('--func',fname)[2:]) if m]
+        return bool(mns) and not any(x in ('jsr','bsr','bsrf','rts','rte') for x in mns)
+    except Exception: return False
+_UNREAD={}
+def passed_unread(fname,at,callee):
+    """The argument registers (r4-r7, fr4-fr11, a set of names) that the original code of fname writes for the call at address at
+    and does not read back before it: the last write before the call, the delay slot included, with nothing of fname reading the
+    value afterwards. Such a value can only be for the callee; one fname read itself may be a scratch value and is not in the set.
+    callee: the routine called, taken to read nothing (what it reads is the question). The write is looked for in a straight line
+    back from the call; a path joining in between, or another call or jump, ends the search for the registers not yet found."""
+    global _SURE
+    key=(fname,at&0x1FFFFFFF,callee)
+    if key in _UNREAD: return _UNREAD[key]
+    res=frozenset()
+    try:
+        ins=[]
+        for l in _listing('--func',fname)[2:]:
+            m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
+            if m: ins.append((m.group(3),m.group(4),int(m.group(1),16)))
+        idx={x[2]&0x1FFFFFFF:i for i,x in enumerate(ins)}
+        c=idx.get(at&0x1FFFFFFF)
+        if c is not None and c+1<len(ins):
+            addr2idx={x[2]:i for i,x in enumerate(ins)}
+            ud=[]; old=_SURE; _SURE=True      # a call whose target is not known reads nothing for certain
+            try: live=reg_liveness(ins,addr2idx,None,lambda n: frozenset() if n==callee else entry_reads(n),ud)
+            finally: _SURE=old
+            joins={addr2idx.get(gen_cfg.target_of(x[1])) for x in ins if x[1] and x[0] in ('bra','bt','bf','bt/s','bf/s')}
+            got=set(ud[c+1][1])&_ARGREGS                       # the delay slot runs last: what it writes, nothing reads back
+            left=set(_ARGREGS)-got
+            slot_reads=ud[c+1][0]
+            i=c-1
+            while i>=0 and left:
+                if i+1 in joins or ins[i][0] in ('bra','jmp','braf','rts','rte','jsr','bsr','bsrf','bt/s','bf/s'): break
+                if i>0 and ins[i-1][0] in ('bra','jmp','braf','rts','rte','jsr','bsr','bsrf','bt/s','bf/s'): break      # a delay slot
+                for r in sorted(ud[i][1]&left):
+                    left.discard(r)
+                    if r not in live.get(i+1,set()) and r not in slot_reads: got.add(r)
+                i-=1
+            res=frozenset(got)
+    except Exception:
+        res=frozenset()
+    _UNREAD[key]=res
+    return res
 _ARITY={}
 _WRITE_ONLY=('mov','mov.b','mov.w','mov.l','extu.b','extu.w','exts.b','exts.w','neg','negc','not','swap.b','swap.w','sts','sts.l','float','mova',
              'fmov','fmov.s','fldi0','fldi1','fabs','fneg')
 _COMPARE=('cmp','tst','fcmp')
 class _PassThrough(Exception): pass
 _SCAN_FILE=os.path.join('state','arity_scan.json')
+_SCAN_SAVE=True
 _SCAN_VER=6          # 6: xor/sub/subc rN,rN clear the register, they do not read it (a division routine counted no arguments); 2: a call to a runtime helper no longer hides the arguments read after it; 3: a register-saving routine counts only its buffer register. An older file is scanned again
 def _scan_key():
     """A hash of the scanner's own source (callee_arity and the helpers it reads with): the cache is read again whenever it changes. A
@@ -604,22 +675,9 @@ def callee_takes_stack_address(fname):
     if fname in _STACKADDR: return _STACKADDR[fname]
     r=False
     try:
-        out=_listing('--func',fname)[2:]
-        delta=0; ptr={}
-        for l in out:
-            m=re.match(r'([0-9a-f]{8}) ([0-9a-f]{4})\s+(\S+)\s*(.*)',l)
-            if not m: continue
-            mn=m.group(3); ops=m.group(4).split(';')[0].strip()
-            if mn in ('rts','rte'): break
-            a=[x.strip() for x in re.split(r',(?![^(]*\))',ops)] if ops else []
-            if len(a)==2 and a[1]=='@-r15' and mn in ('mov.l','sts.l','fmov.s','stc.l'): delta+=4; continue
-            if mn=='add' and len(a)==2 and a[1]=='r15' and a[0].startswith('#'): delta-=int(a[0][1:],0); continue
-            if mn=='mov' and len(a)==2 and a[0]=='r15' and re.fullmatch(r'r\d+',a[1]): ptr[a[1]]=-delta; continue
-            if mn=='add' and len(a)==2 and a[0].startswith('#') and a[1] in ptr:
-                ptr[a[1]]+=int(a[0][1:],0)
-                if ptr[a[1]]>=0: r=True; break
-                continue
-            if len(a)==2 and a[1] in ptr: del ptr[a[1]]      # the register holds something else now
+        import classify                  # the one reading of it (classify.takes_stack_address), also used to tell a trampoline to such a routine
+        sp=SPANS[fname]
+        r=classify.takes_stack_address(BIN,BASE,sp[0],sp[0]+sp[1])
     except Exception:
         r=False
     _STACKADDR[fname]=r
@@ -829,8 +887,9 @@ def callee_arity(fname):
         res=None
     _SCAN[fname]=UNRESOLVED_PT if unresolved else res
     try:
-        os.makedirs('state',exist_ok=True)
-        json.dump(_SCAN,open(_SCAN_FILE+'.tmp','w')); os.replace(_SCAN_FILE+'.tmp',_SCAN_FILE)
+        if _SCAN_SAVE:                      # off while tools/9-runtime/survey.py reads: it writes nothing in the project
+            os.makedirs('state',exist_ok=True)
+            json.dump(_SCAN,open(_SCAN_FILE+'.tmp','w')); os.replace(_SCAN_FILE+'.tmp',_SCAN_FILE)
     except Exception: pass
     return _combine_def(fname,res,unresolved)
 
@@ -1008,8 +1067,15 @@ def run(name,passthru=False):
     """The first reading keeps the stack as symbolic values; when that fails on the stack, the whole frame becomes a C array
     (narrow accesses, locals changed in loops, addresses of locals and reads of unwritten slots are then plain memory). When the
     control flow has no if / while form (arms meeting at different joins, loops entered from a jump table, paths that multiply), the
-    function is written flat: a label per block, every register a variable, goto between blocks."""
+    function is written flat: a label per block, every register a variable, goto between blocks.
+    A trampoline whose target its code does not name (unresolved_thunk: a jump through a table) is read as passing its arguments on:
+    written `(void)`, it handed nothing to its target and the arguments of its callers stopped there."""
     _FLOATRET.clear()
+    if not passthru and unresolved_thunk(name): passthru=True
+    if name in SPANS:                       # a trampoline to a variadic routine has no C form (classify.variadic_trampoline)
+        import classify
+        if classify.variadic_trampoline(BIN,BASE,SPANS[name][0],SPANS[name][1],{v[0]:v[1] for v in SPANS.values()}) is not None:
+            raise Skip('a trampoline to a routine that reads a variable number of stack words: no C form')
     form=os.environ.get('GEN_FORM','')      # 'flat' or 'structured' forces one form (tools/7-reduction/shrink.py compiles both and keeps the smaller)
     if form=='flat':
         for _ in range(10):
@@ -1760,6 +1826,10 @@ def _run(name,passthru=False,frame=False,flat=False):
                 # into an fmac (one rounding) and the written float is a bit off (FUN_0c0d3f0c): the product is a statement of its own
                 if not isint(x) and ' * ' in fx(x): t=fresh(True); emit('float %s = %s;'%(t,fx(x))); x=('e',t)
                 if not isint(y) and ' * ' in fx(y): t=fresh(True); emit('float %s = %s;'%(t,fx(y))); y=('e',t)
+                # nor a sum or a difference: `(a + b) - c` in one expression is regrouped by the compiler and comes out a bit off, where
+                # the add and the subtract as two statements agree with the original (compiled both ways on Jet Set Radio)
+                if not isint(x) and top_additive(fx(x)): t=fresh(True); emit('float %s = %s;'%(t,fx(x))); x=('e',t)
+                if not isint(y) and top_additive(fx(y)): t=fresh(True); emit('float %s = %s;'%(t,fx(y))); y=('e',t)
             c.FR[a[1]]=('e','(%s %s %s)'%(fx(x),op,fx(y))); return
         if mn=='fsqrt':
             c.protos['_builtin_sqrtf']=('float','->float'); c.FR[a[0]]=('e','_builtin_sqrtf(%s)'%fx(c.gf(a[0]))); return

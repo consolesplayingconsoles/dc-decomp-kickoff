@@ -10,7 +10,7 @@
 
 ## Prompts
 
-Work to hand to another agent, with its placeholders filled in; each carries the rules it needs.
+Work to hand to an agent, with its placeholders filled in; each carries the rules it needs.
 
 A prompt may use another prompt one level deep, by naming it; a prompt that another one uses is a leaf (it names none) and has a
 fixed effort limit, so no chain of prompts can recurse or run without end.

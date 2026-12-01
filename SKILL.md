@@ -26,7 +26,7 @@ run and stabilise the game from it, then the native port. They are the milestone
 | 6 | Experience-driven agentic decomp    | the hand-over, the repo's `AGENTS.md`, the loop                                                         | [Step 6](#step-6-experience-driven-agentic-decomp)    |
 | 7 | Code size reduction                 | the proven C made small enough to fit where the original code was, still proven                         | [Step 7](#step-7-code-size-reduction)                 |
 | 8 | Build from C                        | the executable built from the C, the image checks, a disc to play                                       | [Step 8](#step-8-build-from-c)                        |
-| 9 | Runtime repairs                     | the disc run on the console or an emulator, each stop traced to its function and its step, `status.txt` | [Step 9](#step-9-runtime-repairs)                     |
+| 9 | Runtime repairs                     | the disc run on the console or an emulator, each stop traced to its function and its step, `status.txt`; after a tools update, the survey of generated C worth writing again | [Step 9](#step-9-runtime-repairs)                     |
 | 10 | Native port                        | tooling to run the game on a host from the proven C                          | [Step 10](#step-10-native-port)                       |
 
 How a step is run:
@@ -262,7 +262,7 @@ The ten steps, in order. Each one is announced and closed as the section above s
 - **Make the repo publishable and build it.** A pushed repo holds no game bytes, so it must be
    able to regenerate them from each user's own disc. Into the repo:
    - copy `template/` (`build.sh`, `setup.sh`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `KICKOFF`, `status.txt`, `port/` (the native port's runtime, experimental: its README)),
-     and `template/gitignore` as **`.gitignore`** (shipped without the dot: some installs drop
+     and `template/gitignore` as **`.gitignore`**, `template/env.sample` as **`.env.sample`** (shipped without the dot: some installs drop
      dotfiles);
    - copy `scripts/tools/` whole as **`tools/`** (without `__pycache__` and without `1-2-baseline/setup/`, the kickoff's own
      scripts, which run from this skill before the repo exists): one folder per step (`1-2-baseline/` to `8-build/`,
@@ -554,6 +554,15 @@ code had, so the build of step 8 leaves every other address of the executable wh
 - **When reading does not settle it**: `tools/9-runtime/flycast_gdb.py` on a Flycast with the GDB server, in the order the repo's
   `AGENTS.md` gives under "Runtime repairs": the emulator's log, the screen, then the script. Never an ad hoc capture script: a thing it
   cannot do is added to it, with a test.
+- **When the console stops and the emulator does not**: the serial debugger. The build carries a small payload (`SERIAL_DEBUG=1` in
+  `.env`) that answers over the console's serial port once a frame, and `tools/9-runtime/serial_debug.py` reads the stuck game's RAM and
+  registers and names the calls on its stack. The script and the payload are the same for every game; `tools/9-runtime/dbg_patch.py`
+  is a template whose two values (where in RAM the payload sits, which two functions it is polled from) are the game's, filled once
+  by `tools/9-runtime/PROMPT_serial_debug.md`. Read `tools/9-runtime/README.md` first. A build moves the game's data: take addresses
+  from the built executable and its map, never from the original's code.
+- **After a tools update, and when a stop is traced to generated C**: `tools/9-runtime/survey.py` lists the functions today's
+  generator would write otherwise (a fix reaches no function already written); with names, it shows their new C. It is read-only
+  (it writes only `build/survey/`) and proves nothing: what to write again is chosen from its report.
 - **Known classes** (Crazy Taxi, 2026-10-24; `docs/evidence.md`): constants read from the original's literal pools by address
   (`tools/8-build/codeconsts.py --write` puts the values in); a C call into another function's middle from a wrong cut (`cbuild.py`
   refuses it); a result type declared on the wrong register (`tools/8-build/retcheck.py` refuses it).
@@ -668,6 +677,11 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/5-generated/classify.py`                | in the repo: which functions can have C at all (FPU banks, `fsrra`, control registers other than SR: blocked)                                                                                                                                                                                    |
 | `scripts/tools/6-agentic/poollist.py`                | in the repo: a function's literal pool as functions, RAM addresses (named, or MISSING) and numbers                                                                                                                                                                                               |
 | `scripts/tools/sim/shdis.py`                   | in the repo: SH-4 disassembly with FPU, pool values and names (stdlib)                                                                                                                                                                                                                           |
+| `scripts/tools/9-runtime/survey.py` | in the repo, step 9: which generated functions today's generator would write otherwise, calls first; read-only, report in `build/survey/report.txt` (stdlib; the compiler for the compiled comparison) |
+| `scripts/tools/9-runtime/serial_debug.py` | in the repo, step 9: the running game on a console over its serial port: RAM and registers read, the calls on its stack by name, stop and continue; the same for every game (stdlib) |
+| `scripts/tools/9-runtime/dbg_patch.py` | in the repo, step 9: the template of the patcher that puts the debug payload in the build's executable when `.env` has `SERIAL_DEBUG=1`; its `GAME` values are empty until the prompt fills them (stdlib; the SDK tools through Docker) |
+| `scripts/tools/9-runtime/serial_payload/` | in the repo, step 9: the debug payload (SH-4 assembly and C) `dbg_patch.py` appends to the executable; the same for every game |
+| `scripts/tools/9-runtime/PROMPT_serial_debug.md` | a prompt to hand an agent: fill `dbg_patch.py` for this game (the RAM it uses, the two functions it is polled from, the build's hook) |
 | `scripts/tools/9-runtime/flycast_gdb.py` | in the repo, step 9: the running game over Flycast's GDB server: wait for it, sample, the states before a reset, which code ran first and last, calls counted, memory (stdlib) |
 | `scripts/tools/6-agentic/live.py`                    | in the repo, optional: read, watch and write the running game by address or name, screenshots, pad input (RetroArch + Flycast core over its network ports, stdlib)                                                                                                                               |
 | `scripts/tools/6-agentic/gdbsnap.py` | in the repo, optional: RAM snapshots of the running game over Flycast's GDB server (a build with `ENABLE_GDB_SERVER`), timelines, and what changed between two snapshots with the nearest global names; live data in `docs/agentic-decomp.md` (stdlib)                                              |
@@ -719,6 +733,7 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `template/setup.sh`                  | in the repo: extract + verify the user's executable, regenerate `asm/` and `text-map/`                                                                                                                                                                                                           |
 | `template/README.md`                 | the repo's README, with `@PLACEHOLDERS@` to fill                                                                                                                                                                                                                                                 |
 | `template/AGENTS.md`                 | the decompilation loop for whoever works in the repo                                                                                                                                                                                                                                             |
+| `template/env.sample`                | the repo's `.env.sample`: each key of `.env` with a comment line and no real data (`SDK_PATH`, `SERIAL_DEBUG`) |
 | `template/gitignore`                 | the repo's `.gitignore`: keeps game and SDK material out of git (asm, executable, disc, build, text map)                                                                                                                                                                                         |
 | `docs/evidence.md`             | each game the skill was run on: numbers, what broke, what changed                                                                                                                                                                                                                                |
 | `docs/memory-map.md`           | Dreamcast addresses worth labelling on sight                                                                                                                                                                                                                                                     |

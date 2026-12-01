@@ -14,7 +14,7 @@ it: registers a call leaves over are not arguments. A pointer into the simulator
 a local's address is the compiler's frame layout. The compiler's own helpers (`_divls`, `_quick_odd_mvn`,
 anything named `_...` in `functions.txt`) run for real in both versions, so a division the original does
 by helper and the C inlines agree, and a struct copy is compared by what it wrote. Memory writes by their
-final value per address; the return register by the prototype; `-q` prints only what is not Equivalent.
+final value per address; the cache operations (`ocbi`, `ocbp`, `ocbwb`) by their 32-byte lines, in order; the return register by the prototype (where int and float are mixed up, the original's; a `void` whose value another file uses fails); under a function whose cases did not run all of it, the original's addresses no case ran (`not run: ...`, also kept in `docs/equivalent.md`); a float literal one bit off a constant of the original, matching none, is warned about; `-q` prints only what is not Equivalent.
 The final SR is compared too, without its M, Q, S and T flags (a condition flag left over is not behaviour); a
 case may set the starting SR with `"sr"`, so a function that saves and restores the interrupt mask is checked
 with several masks.

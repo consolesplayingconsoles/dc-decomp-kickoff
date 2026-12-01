@@ -51,7 +51,7 @@ or an upgrade never does, and a missing or unreadable `KICKOFF` is never taken t
    the diff before overwriting it.
 5. **Template files** (the repo has filled their placeholders and may have edited them): `build.sh`,
    `setup.sh`, `disc.sh`, `textures.sh`, `Makefile` (from v2), `README.md`, `AGENTS.md`, `models.txt` (header comments only:
-   the rules are the repo's) and `template/gitignore` as `.gitignore`. Apply the skill's own change
+   the rules are the repo's), `template/gitignore` as `.gitignore` and `template/env.sample` as `.env.sample`. Apply the skill's own change
    between the two versions as a patch: `git diff <from> <to> -- template/<file>`, applied to the
    repo's file (`git apply --3way` or `patch`). A new template file is copied in and its placeholders
    filled as at kickoff. A hunk that does not apply is shown to the user with the repo's lines
