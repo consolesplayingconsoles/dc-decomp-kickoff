@@ -50,7 +50,9 @@ The tests follow Python's conventions and nothing of our own:
 The runtime's C (`template/port/runtime/`) is tested in C, the same way:
 
 - One program for a file: `tests/c/test_<file>.c` tests `template/port/runtime/<file>.c`, built against that
-  file alone (and the headers it includes).
+  file alone (and the headers it includes). A file checked in a second setting, other game addresses or without
+  another runtime file, has a second program, `tests/c/test_<file>_<setting>.c` (`test_platform_nonlib.c`: a game
+  without the NAOMI library, so without `nlib.c`).
 - Each check is `CHECK(condition, "what was wanted ...")`: a failure prints its file, line and message and the
   test goes on. The exit code is the result: 0 every check passed, 1 one failed, 2 the test could not run.
 - The file's comment says what is protected and why, as a module docstring does.

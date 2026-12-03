@@ -8,6 +8,10 @@ No game data, no compiler. Needs git and bash. Stdlib only.
     failing     progress.py failing refuses the commit and shows its error
     unstaged    a proof record changed but not staged (tests/equivalent.txt) stays out of the commit: the hook adds only the
                 README's Progress block and the badge it writes itself
+    sdk_c_in_src  a library function's C in src/ refuses the commit and gives sdk_place.py --fix (the SDK's C is in sdk/<library>/)
+    sdk_c_in_sdk  the same C in sdk/<library>/ commits
+    sdk_source  a function whose text is the SDK's own source (sdk-source/, git-ignored) refuses the commit, SKIP_COMMIT_CHECKS
+                or not: the repo holds the decomp's C, never the SDK's
 """
 import os
 import shutil
@@ -90,6 +94,40 @@ class PreCommit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         files = self.git('show', '--name-only', '--format=', 'HEAD').stdout.split()
         self.assertNotIn('tests/equivalent.txt', files, 'a file the user did not stage stays out: %s' % files)
+
+    def with_sdk_place(self):
+        """the repo with tools/5-generated/sdk_place.py and what it imports, a library block and one library function"""
+        tools = os.path.join(os.path.dirname(HERE), 'scripts', 'tools')
+        shutil.copy(os.path.join(tools, 'toolpath.py'), os.path.join(self.repo, 'tools', 'toolpath.py'))
+        shutil.copytree(os.path.join(tools, 'common'), os.path.join(self.repo, 'tools', 'common'),
+                        ignore=shutil.ignore_patterns('__pycache__'))
+        os.makedirs(os.path.join(self.repo, 'tools', '5-generated'))
+        shutil.copy(os.path.join(tools, '5-generated', 'sdk_place.py'), os.path.join(self.repo, 'tools', '5-generated', 'sdk_place.py'))
+        self.write('functions.txt', 'F 0c010000 4 main\nF 0c073a20 16 nlBar\n')
+        self.write('sdk.txt', 'range 0c0739c0 0c089f26 NAOMI library\n')
+        self.write('.gitignore', 'sdk-source/\n__pycache__/\n')
+
+    def test_sdk_c_in_src(self):
+        self.with_sdk_place()
+        self.write('src/gen_b.c', 'int nlBar(int t0)\n{\n    return (t0 + 4);\n}\n')
+        r = self.commit()
+        self.assertNotEqual(r.returncode, 0, 'a library function\'s C in src/ refuses the commit')
+        self.assertIn('src/gen_b.c', r.stderr, 'the file is named')
+        self.assertIn('sdk_place.py --fix', r.stderr, 'the command that moves it is given')
+
+    def test_sdk_c_in_sdk(self):
+        self.with_sdk_place()
+        self.write('sdk/naomi/gen_b.c', 'int nlBar(int t0)\n{\n    return (t0 + 4);\n}\n')
+        r = self.commit()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_sdk_source(self):
+        self.with_sdk_place()
+        self.write('sdk-source/nlBar.c', '#include "nl.h"\nint nlBar(int value)\n{\n\treturn value+4;\n}\n')
+        self.write('sdk/naomi/gen_b.c', '/* nlBar */\nint nlBar( int value )\n{\n    return value + 4;\n}\n')
+        r = self.commit(env={'SKIP_COMMIT_CHECKS': '1'})
+        self.assertNotEqual(r.returncode, 0, 'the SDK\'s own source in the repo\'s C refuses the commit, even with the checks skipped')
+        self.assertIn('nlBar', r.stderr, 'the function is named')
 
 
 if __name__ == '__main__':

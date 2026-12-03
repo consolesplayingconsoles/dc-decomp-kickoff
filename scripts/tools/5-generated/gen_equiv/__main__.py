@@ -104,12 +104,19 @@ def write_batch(keep):
     if len(groups)>1:                            # declaring it one way breaks the file for the other (Virtua Tennis gen_ek.c, motionRootFirst)
         for g_ in groups: write_batch(g_)
         return
+    import sdk_place
+    libs=sdk_place.groups([it[0] for it in keep])        # the game's functions to src/, each library's to sdk/<library>/: one file per folder
+    if len(libs)>1:
+        for names_ in libs.values(): write_batch([it for it in keep if it[0] in names_])
+        return
     protos={}
     for it in keep:
         for a,b in it[3].items(): protos[a]=b
     fn=next('gen_'+x for x in list(abc)+[a+b for a in abc for b in abc]+[a+b+c_ for a in abc for b in abc for c_ in abc] if 'gen_'+x not in _taken())
     head='/* Straight-line functions with calls and guards (batch %s): generated from the code and checked by tests. Calls are\n   to the game or library function at the address, with the arguments in r4-r7 and fr4-fr11 as set. */\n\n'%fn+gen_drv.head_protos(keep)+'\n\n'
-    open(layout.c_path(fn),'w').write(rewrites.narrow_unit(head+'\n'.join(i[1] for i in keep)))
+    path_=sdk_place.where(fn,[it[0] for it in keep])
+    os.makedirs(os.path.dirname(path_),exist_ok=True)      # a new repo has no src/ or sdk/<library>/ yet
+    open(path_,'w').write(rewrites.narrow_unit(head+'\n'.join(i[1] for i in keep)))
     shutil.rmtree('tests/%s'%fn,ignore_errors=True); os.makedirs('tests/%s'%fn)
     for it in keep: json.dump(it[2],open('tests/%s/%s.json'%(fn,it[0]),'w'),indent=1)
     bad=gen_pipe.failed_in(gen_pipe._equiv([layout.c_path(fn)]),[it[0] for it in keep])     # its lines go to the log as they come
@@ -327,9 +334,9 @@ def flush(items,notdrawn,ri,vi,pt,order,bn):
         if not os.environ.get('GEN_KEEP'): scratch.remove_own()      # GEN_KEEP=1 leaves the scratch C to look at
     finally:
         unlock()
+size=lambda n:gen_core.SPANS[n][1]          # set before the rounds: the second-pass hint at the end reads it when no round ran
 for ri,(vi,pt) in enumerate(rounds):
     if not remaining: break
-    size=lambda n:gen_core.SPANS[n][1]
     total=sum(size(n) for n in remaining)
     note('round %d: drawing cases for %d functions, %d bytes; checked and written every %d bytes (the biggest are drawn first)'%(ri,len(remaining),total,BATCH))
     ROUND[:]=[vi,pt]

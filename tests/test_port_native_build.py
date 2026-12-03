@@ -28,6 +28,9 @@ Stdlib only.
                without quotes and with .GDI in capitals too; no GDI stops the build
     widescreen PORT_WIDESCREEN in the repo's .env: 1 builds the runtime at 16:9, 0 at the console's 4:3; missing, or any other
                value ("yes", "16:9"), stops the build with the key named and what it is for: no default
+    libc       a game definition named like a host C library function is the game's: renamed game_<name> in every game object,
+               so the game's calls reach it (a heap set up by calling the game's own free on its region aborted in glibc's);
+               setjmp and longjmp stay the host's, kept local, since they save the host's registers
 """
 import importlib.util
 import os
@@ -79,6 +82,12 @@ class NativeBuild(unittest.TestCase):
             if v is not None:
                 sys.modules[k] = v
         shutil.rmtree(cls.tmp, True)
+
+    def test_libc(self):
+        definers = {'free': ['sdk/runtime/heap.c'], 'setjmp': ['sdk/runtime/jmp.c'], 'syMalloc': ['sdk/shinobi/heap.c']}
+        renames, host_only = self.nb.libc_names_of_game(definers, {'free', 'malloc', 'setjmp'})
+        self.assertEqual(renames, {'free': 'game_free'}, 'the game\'s free is renamed; malloc, which it does not define, stays glibc\'s')
+        self.assertEqual(host_only, {'setjmp': ['sdk/runtime/jmp.c']}, 'setjmp stays the host\'s, the game\'s kept local')
 
     def test_no_source_patch(self):
         # the port compiles src/ as the decomp has it: a fix to the C is made in src/, never as a port-side patch

@@ -1262,7 +1262,10 @@ def main():
         os.path.getsize(OUT + '/game.bin'), len(B.BIN), hi, fixed, fit_text(hi, fixed)))
     if hi >= fixed:
         sys.exit(1)
-    import dbg_patch                            # last: the payload goes after everything the checks above read
+    try:                                        # last: the payload goes after everything the checks above read
+        import gen_dbg_patch as dbg_patch       # this game's copy: PROMPT_serial_debug.md writes it
+    except ImportError:
+        import dbg_patch_template as dbg_patch  # none yet: SERIAL_DEBUG=1 stops and says what to run
     if dbg_patch.wanted():
         say(dbg_patch.apply(OUT + '/game.bin', OUT + '/game.map'))
 

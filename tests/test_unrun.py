@@ -51,23 +51,23 @@ class TestUnrun(unittest.TestCase):
         return r.stdout
 
     def test_the_side_no_case_took_is_named(self):
-        out = self.check(ONE_SIDE, '--fresh')
+        out = self.check(ONE_SIDE)
         self.assertIn('5 of 8 instructions', out)
         self.assertIn(NOT_RUN, out)
 
     def test_it_is_kept_with_the_evidence_and_printed_from_the_cache(self):
-        self.check(ONE_SIDE, '--fresh')
+        self.check(ONE_SIDE)
         with open(os.path.join(self.tmp, 'docs', 'equivalent.md')) as f:
             self.assertIn('- ' + NOT_RUN, f.read())
         self.assertIn(NOT_RUN, self.check(ONE_SIDE))
 
     def test_nothing_is_said_when_every_instruction_ran(self):
-        out = self.check(BOTH, '--fresh')
+        out = self.check(BOTH)
         self.assertIn('8 of 8 instructions', out)
         self.assertNotIn('not run', out)
 
     def test_quiet_stays_quiet(self):
-        self.assertNotIn('not run', self.check(ONE_SIDE, '--fresh', '-q'))
+        self.assertNotIn('not run', self.check(ONE_SIDE, '-q'))
 
     def test_many_ranges_are_cut_short(self):
         sys.path.insert(0, os.path.join(SCRIPTS, 'tools', 'sim'))

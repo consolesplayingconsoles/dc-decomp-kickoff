@@ -27,6 +27,7 @@ int32_t kmSetBorderColor(uint32_t argb) { (void)argb; return 0; }
 int32_t kmSetWaitVsyncCallback(uint32_t fn, uint32_t arg) { (void)fn; (void)arg; return 0; }
 int32_t nlPopMatrix(int32_t n) { (void)n; return 1; }
 unsigned long port_frames;
+int port_dump_models;                              /* platform.c's: F12 */
 void sa_ftrv(const float m[16], const float v[4], float out[4]) { (void)m; (void)v; memset(out, 0, 16); }
 float test_log(float x) __asm__("nlLog");          /* the game's own, which nlPow calls: the host's here */
 float test_log(float x) { return logf(x); }

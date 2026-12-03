@@ -507,6 +507,25 @@ def host_names(exported):
     return set(exported) - ARG_LIST
 
 
+HOST_ONLY = {'setjmp', 'longjmp', '_setjmp', '_longjmp', 'sigsetjmp', 'siglongjmp'}   # they save the host's own registers
+
+
+def libc_names_of_game(definers, libc_names):
+    """({name: game_<name>}, {name: [sources]}) for the game's definitions named like a host C library function. The game's
+    own C wins: such a name is renamed in every game object, so the game's calls reach the game's routine (a heap set up by
+    calling its own free on its region: glibc's free aborts on it) and only the runtime reaches glibc's. setjmp and longjmp
+    are the host's in any game: the game's definition is kept local to its object. A name the game calls and does not
+    define still goes to glibc."""
+    renames, host_only = {}, {}
+    for n, ss in definers.items():
+        if n in libc_names and not n.startswith('FUN_'):
+            if n in HOST_ONLY:
+                host_only[n] = list(ss)
+            else:
+                renames[n] = 'game_' + n
+    return renames, host_only
+
+
 def host_libc():
     """the names the host's C library and maths library export"""
     names = set()
@@ -633,23 +652,34 @@ def main():
         lib_defs = [n for n in nm(obj_of(s))[0] if n in fns_all and any(a <= fns_all[n] < b for a, b in ranges)]
         if lib_defs:
             weaken.setdefault(s, []).extend(n for n in lib_defs if n not in weaken.get(s, []))
-    # a definition named like a host C library function (memcpy, strlen, sprintf...) stays local to its object: the
-    # host's code must reach glibc's, and the game's calls go there too (glibc takes the game's 32-bit pointers)
-    libc_names = host_libc()
-    localize = {}
-    for n, ss in definers.items():
-        if n in libc_names and not n.startswith('FUN_'):
-            for s in ss:
-                localize.setdefault(s, []).append(n)
-    for s, names in localize.items():
-        subprocess.run(['objcopy'] + ['--localize-symbol=' + n for n in names] + [obj_of(s)], check=True)
-        for n in names:
+    # a definition named like a host C library function (free, memcpy, sprintf...) is the game's: renamed game_<name> in every
+    # game object, so the game's calls reach it and the runtime's reach glibc's (libc_names_of_game); setjmp and longjmp stay
+    # the host's, the game's definition kept local to its object
+    renames, host_only = libc_names_of_game(definers, host_libc())
+    if renames:
+        for s in built:
+            d, u = nm(obj_of(s))
+            hit = [n for n in renames if n in d or n in u]
+            if hit:
+                subprocess.run(['objcopy'] + ['--redefine-sym=%s=%s' % (n, renames[n]) for n in hit] + [obj_of(s)], check=True)
+        for n, g in renames.items():
             defined.discard(n)
+            undefined.discard(n)
+            defined.add(g)
+            if n in fns:
+                fns[g] = fns.pop(n)
+            for names in weaken.values():
+                if n in names:
+                    names[names.index(n)] = g
+        print('host libc: %d game definitions renamed game_<name> (%s)' % (len(renames), ' '.join(sorted(renames))))
+    for n, ss in host_only.items():
+        for s in ss:
+            subprocess.run(['objcopy', '--localize-symbol=' + n, obj_of(s)], check=True)
             if s in weaken and n in weaken[s]:
                 weaken[s].remove(n)
-    if localize:
-        print('host libc: %d definitions kept local (%s)' % (sum(map(len, localize.values())),
-                                                         ' '.join(sorted({n for v in localize.values() for n in v}))))
+        defined.discard(n)
+    if host_only:
+        print('host libc: %s kept the host\'s, the game\'s definition local' % ' '.join(sorted(host_only)))
     # the game's own main (0x8C010080) is renamed game_main: the host's main is runner.c's
     if 'main' in fns:
         for s in built:

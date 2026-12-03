@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""scripts/tools/9-runtime/dbg_patch.py, the template of the serial debugger's patcher: the executable gets a jump at its start and the
-payload at its end; the game's own values are empty until the prompt has filled them and the build refuses until then. No game data.
-Stdlib only.
+"""scripts/tools/9-runtime/dbg_patch_template.py, the template of the serial debugger's patcher: the executable gets a jump at its start
+and the payload at its end. The game's own values live in the repo's gen_dbg_patch.py, the template with its GAME block filled, which
+`--gen` writes and rewrites from the template so the tool itself never differs from the skill's; the skill ships no gen_ file. The build
+refuses while the values are empty. No game data. Stdlib only.
 """
 import os
 import shutil
@@ -13,7 +14,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), 'scripts', 'tools', '9-runtime')
 sys.path.insert(0, TOOLS)
-import dbg_patch  # noqa: E402
+import dbg_patch_template as dbg_patch  # noqa: E402
 
 NOPS = b'\x09\x00' * 6
 
@@ -64,6 +65,64 @@ class Template(unittest.TestCase):
             with open(os.path.join(tmp, 'BASE'), 'w') as f:
                 f.write(text)
             self.assertEqual(dbg_patch.exe_base(os.path.join(tmp, 'BASE')), want)
+
+
+FILLED = ("# ---- GAME: the two values below are this game's. PROMPT_serial_debug.md says how each is found and checked. ----\n"
+          "BASE = 0xAC00A000       # found by hand\n"
+          "POLLED = ('frameEnd', '0')   # a \\1 in a comment stays as it is\n"
+          "# ---- end of GAME ----\n")
+
+
+class Gen(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.template = os.path.join(TOOLS, 'dbg_patch_template.py')
+        self.out = os.path.join(self.tmp, 'gen_dbg_patch.py')
+        with open(self.template) as f:
+            self.text = f.read()
+
+    def written(self, **kw):
+        dbg_patch.gen(template=self.template, out=self.out, **kw)
+        with open(self.out) as f:
+            return f.read()
+
+    def without_game(self, text):
+        return dbg_patch.GAME_BLOCK.sub('', text.replace(dbg_patch.GEN_LINE, ''))
+
+    def test_a_first_copy_is_the_template_with_its_empty_game_block(self):
+        got = self.written()
+        self.assertEqual(got.replace(dbg_patch.GEN_LINE, ''), self.text, 'the template, nothing else but the generated line')
+
+    def test_the_copy_says_it_is_generated_and_the_template_does_not(self):
+        got = self.written()
+        self.assertEqual(got.split('\n')[1] + '\n', dbg_patch.GEN_LINE, 'the line after the shebang')
+        self.assertNotIn(dbg_patch.GEN_LINE, self.text)
+
+    def test_a_rewrite_keeps_the_games_block_and_takes_everything_else_from_the_template(self):
+        with open(self.out, 'w') as f:
+            f.write('#!/usr/bin/env python3\nold tool code\n' + FILLED + 'more old code\n')
+        got = self.written()
+        self.assertEqual(dbg_patch.GAME_BLOCK.search(got).group(0), FILLED)
+        self.assertEqual(self.without_game(got), self.without_game(self.text))
+        self.assertNotIn('old tool code', got)
+
+    def test_the_block_can_come_from_another_file(self):
+        old = os.path.join(self.tmp, 'dbg_patch.py')
+        with open(old, 'w') as f:
+            f.write(FILLED)
+        self.assertEqual(dbg_patch.GAME_BLOCK.search(self.written(source=old)).group(0), FILLED)
+
+    def test_a_source_without_a_game_block_is_refused(self):
+        old = os.path.join(self.tmp, 'dbg_patch.py')
+        with open(old, 'w') as f:
+            f.write('BASE = 1\n')
+        with self.assertRaises(SystemExit):
+            self.written(source=old)
+        self.assertFalse(os.path.exists(self.out), 'nothing written')
+
+    def test_the_skill_ships_no_generated_copy(self):
+        self.assertEqual([f for f in os.listdir(TOOLS) if f.startswith('gen_')], [])
 
 
 class Patch(unittest.TestCase):

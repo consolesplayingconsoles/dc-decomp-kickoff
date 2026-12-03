@@ -1,13 +1,18 @@
-/* game.h: the addresses of this game that the runtime needs. Each is a console address from this repo's functions.txt
-   or globals.txt (the cached mirror, 0x8C......). Fill them in, then remove the #error. port/README.md says how each
-   one is found. The commented-out ones are optional: the runtime does without them. */
+/* game.h: the addresses of this game that the runtime needs, console addresses in the cached mirror (0x8C......).
+   `python3 tools/10-port/game_h.py --write` reads them from the game's code and fills them in, and removes the #error once
+   every required one is found; port/README.md says how to check each. The commented-out ones are optional: the runtime
+   does without them. */
 #ifndef GAME_H
 #define GAME_H
 
 #error "port/runtime/game.h: fill in this game's addresses (port/README.md), then remove this line"
 
-/* the start code: what runs before main (the entry, 0x8C010000 + the IP.BIN's bootstrap offset), and the three calls the
-   runtime makes in its place (runner.c game_main) */
+/* the disc file the runner loads as the game's executable: the disc's boot file, or the file it loads when that is only a
+   loader (`game_h.py --write --boot <file>`, port/README.md step 1) */
+#define GAME_BOOT       "1ST_READ.BIN"
+
+/* the start code: the function that calls _INITSCT, what runs before main (the entry may reach it through code it copies
+   first), and the three calls the runtime makes in its place (runner.c game_main) */
 #define GAME_START      0x00000000u
 #define GAME_INITSCT    0x00000000u   /* _INITSCT: the bss clear and the initial data copy */
 #define GAME_INITLIBH   0x00000000u   /* _INITLIBH: the library modules' entries */

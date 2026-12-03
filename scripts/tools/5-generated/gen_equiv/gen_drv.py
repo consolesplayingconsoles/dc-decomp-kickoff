@@ -196,6 +196,7 @@ def _build(name,ret,passthru=False):
     nlines=len(body)+len(decls)
     if nlines>max(400,25*(G.SPANS.get(name,(0,0))[1]//2)): raise Skip('C too large: %d lines for %d bytes'%(nlines,G.SPANS.get(name,(0,0))[1]))      # duplicated arms made a 298-byte function 30,000 lines; the compiler then runs for an hour
     src='%s %s(%s)\n{\n%s\n}\n'%(rt,name,', '.join(params) if params else 'void','\n'.join(['    '+d for d in ([frame_decl] if frame_decl else [])+decls]+(['']if decls or frame_decl else [])+['    '+s for s in body]))
+    c.draw_src=src                                # the names c.mem_addrs uses, before any pass below renames a local (tests reads it)
     import frame
     if os.environ.get('GEN_FRAME','0')=='1': src=frame.scalarize(src.rstrip('\n'))+'\n'      # scalar frame slots become locals (SHC keeps those in registers)
     import coalesce
@@ -397,6 +398,7 @@ def inline_single(body,decls):
                 i+=1; continue      # in the compiler's order, not the original's (Power Stone FUN_0c100260: PVR 810C was read after 80DC)
             reads_mem='*(' in e or re.search(r'\b[A-Za-z_]\w*\s*\(',e.replace('(int)','').replace('(float)','')) or 'stk' in e
             names=set(_IDENT.findall(e))
+            calls_=bool(_CALL.findall(_CAST.sub('',e)))
             j=i+1; ok=False
             while j<len(body):
                 l=body[j]
@@ -419,6 +421,10 @@ def inline_single(body,decls):
                 if re.search(r'[{}]|^\s*L_\w+:|\bgoto\b|\breturn\b|\bbreak\b|\bcontinue\b',l): break
                 a=re.match(r'^\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*[-+*/&|^]?=',l)
                 if a and a.group(1) in names: break
+                # a call moves past no line that reads memory: it may write anything it reaches. Folded into a store below a read of the
+                # buffer the call fills (`jsr sdMidiGetStat / mov r15,r5`, then `mov.l @(24,r15)`), the C read the status before the call
+                # and a sound slot was taken twice on the console (Jet Set Radio FUN_8c0e8404)
+                if calls_ and ('*(' in l or '->' in l or 'stk' in l): break
                 if reads_mem and (re.match(r'^\s*\*\(',l) or re.search(r'\b[A-Za-z_]\w*\s*\((?!\s*(?:int|float|unsigned|signed|char|short)\b)',re.sub(r'\((?:unsigned |signed )?(?:int|float|char|short)\s*\**\)','',l))): break
                 j+=1
             if not ok:
@@ -553,6 +559,22 @@ ENDLESS={}          # per function: drawn cases whose original ran to the step l
 REPAIRS={}          # cases sent to directed.repair per function: a few are enough to give a table walk cases that end
 LEARNED={}          # the words a repair set, per function: given to the next cases before their first run (a drawn case runs to the step
                     # cap in about 0.35 s, and drawing makes hundreds: FUN_0c05265c still timed out with 16 repairs and nothing reused)
+REPAIR_BLOCKS=(0x0CF00000,0x0CF00000+16*0x400)      # where directed.repair puts the fresh blocks it points a bad pointer at, 0x400 apart
+def block_fill(case,poke):
+    """{address: hex} filling each repair block that a learned word of poke points into, with words drawn from the case's own memory.
+    A block is unwritten memory, read as zeros: given to every later case with the pointer, it made all of them read the same 0 there, and a
+    selector compared with 0 and 1 took one branch in all 160 (Jet Set Radio FUN_8c0e8404: the MIDI branch never ran and its wrong C passed)."""
+    import random
+    words=[w for v in case.get('poke',{}).values() if len(v)%8==0 for w in struct.unpack('<%dI'%(len(v)//8),bytes.fromhex(v))]
+    out={}
+    for v in poke.values():
+        if len(v)!=8: continue
+        p=struct.unpack('<I',bytes.fromhex(v))[0]&0x1FFFFFFF|0x0C000000
+        if not (REPAIR_BLOCKS[0]<=p<REPAIR_BLOCKS[1]) or not words: continue
+        b=REPAIR_BLOCKS[0]+(p-REPAIR_BLOCKS[0])//0x400*0x400
+        rnd=random.Random('%s:%08X'%(case.get('about',''),b))
+        out['%08X'%b]=struct.pack('<256I',*[rnd.choice(words) for _ in range(256)]).hex()
+    return out
 def mend(name,case,run):
     """A case the original does not finish on, or finishes reaching memory a non-hardware function never names, mended at the source
     of the value that went wrong (directed.repair: a dt count wrapped from 0, a null or garbage pointer read from the drawn memory),
@@ -606,10 +628,14 @@ def original_runs(name,case,_mended=False):
             calls[i].update(e)
         c2=dict(case,poke=dict(case.get('poke',{}),**L['poke']),regs=dict(case.get('regs',{}),**L['regs']))
         if calls: c2['calls']=calls
-        r=run(c2)
-        if not r['error'] and not (r.get('devices') and not HW[0]):
-            case.clear(); case.update(c2)
-            return original_runs(name,case,True)
+        # the blocks the learned pointers name, filled from this case's own words (block_fill), the learned words written over them; a case
+        # that then fails gets the empty blocks the repair ran on
+        fill=block_fill(case,L['poke'])
+        for c3 in ([dict(c2,poke=dict(fill,**c2['poke']))] if fill else [])+[c2]:
+            r=run(c3)
+            if not r['error'] and not (r.get('devices') and not HW[0]):
+                case.clear(); case.update(c3)
+                return original_runs(name,case,True)
     r=run(case)
     import directed as _directed
     if not _mended and (r['error'] or (r.get('devices') and (not HW[0] or _directed.rom_write(r['devices'])))) and mend(name,case,lambda c: run(c,True)):
@@ -748,14 +774,22 @@ STEPS=[None]         # the step cap of the original's runs while drawing: max(10
 CHECK_STEPS=2000000  # what the check itself allows a run by default (tools/sim/sh4sim.py)
 LONG_STEPS=20000000  # the retry's cap: a fixed loop past the check's default gets cases that carry their own limit
 LAST={}              # the last pick's numbers: cases drawn, cases the original survived (the rest crashed it or never ended)
+def progress(name,what):
+    """A line in the run's log while a function is drawn, as it happens (its drawing printed nothing until it ended)."""
+    print('    %s: %s'%(name,what),flush=True)
 def pick(name,cases,want,V=None,rng=None,HOT=None):
     """Of many candidate cases, the ones the original finishes on, chosen greedily by the new instructions each reaches (the
     instruction coverage the equivalence check then rests on), padded with the rest up to want."""
-    runs=[]; t0=time.time()
+    runs=[]; t0=time.time(); every=float(os.environ.get('GEN_PROGRESS_SECONDS','30')); shown=t0
     for d in cases:
         runs.append((d,)+original_runs(name,d))
+        if time.time()-shown>=every:
+            shown=time.time(); progress(name,'%d candidates run, %d finished, %.0f s'%(len(runs),sum(r_[1] is not None for r_ in runs),shown-t0))
         if STEPS[0] is None and len(ENDLESS.get(name,()))>=12 and all(r_[1] is None for r_ in runs): break      # twelve steady runs and none ended: enough
         if time.time()>(DEADLINE[0] or t0+draw_seconds(name)): break      # at the deadline, however few ended: a loop that random cases rarely end (a wait on a word a callee sets) would run every candidate to the step cap and time out with nothing
+        give_up=int(os.environ.get('GEN_GIVE_UP','24'))
+        if give_up and len(runs)>=give_up and all(r_[1] is None for r_ in runs):
+            progress(name,'gave up: none of the first %d candidates finished'%give_up); break      # none of the first 24 finished: the rest would not either, and ran to the deadline (9 to 29 minutes a function at GEN_TIME_FACTOR 8)
     if V and rng and all(c is not None for d,n,c in runs): runs=grow(name,runs,V,rng,HOT or V)
     ok=[(d,c) for d,n,c in runs if n is not None]
     if STEPS[0]:                          # the long-cap retry: each case carries its own step limit, past the check's default (crowdSetup: 2,533,314)
@@ -872,6 +906,54 @@ def list_pokes(tables,pointers,ends,values,rng):
         body=[rng.choice([v for v in values if v!=end] or values) for _ in range(k)]
         out['%08X'%(p&~3)]=struct.pack('<64I',*(body+[end]*(64-k))).hex()
     return out
+def address_params(mem_addrs,text):
+    """The parameter numbers (4 for a4) that are addresses: drawn as RAM pointers with memory filled behind them. text is the function's C
+    with the names mem_addrs uses: build keeps it as c.draw_src, before the flat form's locals are renamed into shared slots (R9 is v0_3
+    in the C that is compiled, so nothing named in an address was found there)."""
+    out=set()
+    for kind,e in mem_addrs:
+        if kind=='e':
+            for m in re.findall(r'\ba(\d)\b',e):
+                # a parameter that is only ever scaled in the address (a4 << 3, a4 * 12) is an index into a table, not the address: drawn
+                # as a pointer (0x0C800000), the table entry lay far past any filled memory and a list walked from it never ended
+                if all(re.match(r'\s*(?:<<|\*)',e[o.end():]) or re.search(r'\*\s*\(*$',e[:o.start()]) for o in re.finditer(r'\ba%s\b'%m,e)): continue
+                out.add(int(m))
+    # through any number of assignments: a variable named in an address is an address, and so is every variable or parameter its
+    # assignments take in unscaled (`R9 = (R9 + R5)`, `R5 = a5`: a5 is the base; `t1 = (t0 << 5) + a5`: t0 is an index). Drawn as a plain
+    # number, the base sent the loads outside RAM, where every access is compared in order, and the C was failed on the compiler's order
+    # of two loads of a pair. A loop's pointer started from a parameter (t0 = a4, vmsfs_memcpyl) is the one-step case
+    scaled=lambda s,o: (re.match(r'\s*(?:<<|>>|\*|&|/|%)',s[o.end():])      # a shift, a product, a mask: an index or a number; a shift amount
+                        or re.search(r'(?:<<|>>|[*&/%])\s*(?:\(\s*(?:unsigned\s+|signed\s+)?(?:int|short|char)\s*\)|[(\s-])*$',s[:o.start()]))      # behind a cast or a minus too: `t19 << (int)(-t18)`
+    # a word of the stack frame written and read back is one more variable (stk_4): a pointer spilled there and loaded into each address
+    # (a strip walked two bytes at a time) was drawn as a number, its strip lengths read 0 and the original never finished
+    text=re.sub(r'\*\((?:unsigned )?int \*\)\(\(\(int\)stk \+ (\d+)\)\)',r'stk_\1',text)
+    seen=set(); todo=[o.group(1) for k,e in mem_addrs if k=='e' for o in re.finditer(r'\b([tu]\d+|R\d+|v\d+_\d+|stk_\d+)\b',e) if not scaled(e,o)]
+    direct=set(out); found=set()
+    while todo:
+        v=todo.pop()
+        if v in seen: continue
+        seen.add(v)
+        for m in re.finditer(r'(?<![\w.>])%s = ([^;]*);'%re.escape(v),text):
+            rhs=m.group(1)
+            if re.search(r'[<>!=]=|[^<>]<[^<]|[^<>-]>[^>]|\?',rhs): continue      # a comparison or a choice: a flag, not an address
+            for o in re.finditer(r'\b(a\d|[tu]\d+|R\d+|v\d+_\d+|stk_\d+)\b',rhs):
+                if scaled(rhs,o): continue
+                if o.group(1)[0]=='a': found.add(int(o.group(1)[1:]))
+                else: todo.append(o.group(1))
+    # a register of the flat form holds one value after another (R6 is a6, a masked count, then a pointer added into an address): a
+    # parameter found only through variables is an address when it, and the register it is copied into, are never masked, shifted,
+    # multiplied or compared. Drawn as a pointer, a count masked from it was 0 and its loop wrapped
+    for p in found-direct:
+        carriers={'a%d'%p}|set(re.findall(r'(?<![\w.>])(\w+) = \(*a%d\)*;'%p,text))
+        number=False
+        for v in carriers:
+            for o in re.finditer(r'\b%s\b'%re.escape(v),text):
+                after=text[o.end():o.end()+4]
+                if scaled(text,o) or re.match(r'\s*(?:[<>!=]=|<(?!<)|>(?!>))',after) or re.search(r'(?:[<>!=]=|[^<]<|[^>-]>)\s*\(*$',text[max(0,o.start()-6):o.start()]):
+                    number=True; break
+            if number: break
+        if not number: out.add(p)
+    return out
 def tests(name,c,src):
     if STEPS[0] is None: ENDLESS[name]=[]
     if STEPS[0] is None: DEADLINE[0]=time.time()+draw_seconds(name)      # the long-cap retry (this function calling itself) keeps it: it reset it, entryCharaSelExec drew 1,214 s against an alarm of 1,029
@@ -886,16 +968,7 @@ def tests(name,c,src):
     ip=sorted(c.iuse); fp=sorted(c.fuse)
     uses_gbr='_builtin_get_gbr' in src
     loopy=c.has_loop or has_back_goto(src)
-    addr_params=set()
-    for kind,e in c.mem_addrs:
-        if kind=='e':
-            for m in re.findall(r'\ba(\d)\b',e):
-                # a parameter that is only ever scaled in the address (a4 << 3, a4 * 12) is an index into a table, not the address: drawn
-                # as a pointer (0x0C800000), the table entry lay far past any filled memory and a list walked from it never ended
-                if all(re.match(r'\s*(?:<<|\*)',e[o.end():]) or re.search(r'\*\s*\(*$',e[:o.start()]) for o in re.finditer(r'\ba%s\b'%m,e)): continue
-                addr_params.add(int(m))
-            for v_ in re.findall(r'\b([tu]\d+|R\d+)\b',e):         # a loop's pointer variable started from a parameter (t0 = a4): the
-                for m in re.findall(r'\b%s = \(*a(\d)\b'%v_,src): addr_params.add(int(m))      # parameter is an address too (vmsfs_memcpyl)
+    addr_params=address_params(c.mem_addrs,getattr(c,'draw_src',None) or src)
     basemap={}
     for n in ip:
         if n in addr_params: basemap['a%d'%n]=0x0C800000+(n-4)*0x10000
@@ -919,6 +992,7 @@ def tests(name,c,src):
     retry=STEPS[0] is not None            # the retry at the long cap: a few candidates, one attempt (each run can take seconds)
     for attempt in ((0,) if retry else (0,1,2)):               # more candidates and mostly pointers when few survive: the original must finish on them
         if attempt and time.time()>DEADLINE[0]: break      # past the deadline: what is left goes to directed.rescue (a wait loop), not to more random candidates
+        progress(name,'drawing at the long step cap' if retry else 'drawing, attempt %d of 3'%(attempt+1))
         mult=(1,3,8)[attempt]; ncand=(1,1.6,2.6)[attempt]
         pw=(8,4,1)[attempt]                  # words a callee writes through a pointer to the frame: fewer when it would overwrite the saved registers
         cases=[]
@@ -1013,12 +1087,14 @@ def tests(name,c,src):
     # no case ends under the fast cap: drawn once more with the check's own limit, for a loop that runs a fixed, long count (Zombie
     # Revenge adxf_wait_1ms, 100,003 instructions against a cap of 100,000)
     if STEPS[0] is None:
+        progress(name,'no case finished: retry at the long step cap (%d steps)'%LONG_STEPS)
         STEPS[0]=LONG_STEPS
         try: return tests(name,c,src)
         except G.Skip: pass
         finally: STEPS[0]=None
     # no case ends: a wait loop on a word nothing changes. Search for cases that end (directed.py): a changed poke, or a word that
     # changes between two reads
+    progress(name,'no case finished: directed.rescue')
     try:
         import directed
         st,sz=G.SPANS[name]

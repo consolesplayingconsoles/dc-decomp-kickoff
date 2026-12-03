@@ -25,8 +25,7 @@ int aica_arm_running(void) { return 0; }
 void port_render_init(void) {}
 void port_render_frame(int w, int h) { (void)w; (void)h; }
 void port_boot_step(void) {}
-int port_dump_polys, port_dump_models;
-void port_models_frame_end(void) {}
+int port_dump_polys;
 void port_vmu_deliver(void) {}
 
 int main(void)

@@ -367,17 +367,20 @@ class TestMbuild(unittest.TestCase):
 
 class TestSerialHook(unittest.TestCase):
     """The build calls the serial debugger's patcher last, after every check that reads the executable, and only asks it: the patcher
-    itself says no without SERIAL_DEBUG=1 (tests/test_dbg_patch.py)."""
+    itself says no without SERIAL_DEBUG=1 (tests/test_dbg_patch.py). It takes the game's generated copy, else the template."""
 
     def test_the_end_of_main_hands_the_executable_and_the_map_to_the_patcher(self):
         here = os.path.dirname(os.path.abspath(__file__))
         with open(os.path.join(here, '..', 'scripts', 'tools', '8-build', 'mbuild.py')) as f:
             text = f.read()
         body = text[text.index('\ndef main():'):text.index("\ndef keep_escapes(")]
-        tail = [l.strip() for l in body.rstrip().split('\n')[-4:]]
-        self.assertEqual(tail[1:], ['import dbg_patch                            # last: the payload goes after everything the checks above read',
-                                    'if dbg_patch.wanted():',
-                                    "say(dbg_patch.apply(OUT + '/game.bin', OUT + '/game.map'))"])
+        tail = [l.strip() for l in body.rstrip().split('\n')[-6:]]
+        self.assertEqual(tail, ['try:                                        # last: the payload goes after everything the checks above read',
+                                'import gen_dbg_patch as dbg_patch       # this game\'s copy: PROMPT_serial_debug.md writes it',
+                                'except ImportError:',
+                                'import dbg_patch_template as dbg_patch  # none yet: SERIAL_DEBUG=1 stops and says what to run',
+                                'if dbg_patch.wanted():',
+                                "say(dbg_patch.apply(OUT + '/game.bin', OUT + '/game.map'))"])
 
 
 if __name__ == '__main__':

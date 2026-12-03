@@ -315,7 +315,7 @@ def rewrite_pass(f, pas, log, manual):
         return
 
     def proven(names):
-        # under the lock: equiv.py rewrites tests/equivalent.txt and the proof cache by reading and writing them whole, so two
+        # under the lock: equiv.py rewrites tests/equivalent.txt by reading and writing it whole, so two
         # workers checking at once would drop each other's entries; the compiles before it run side by side
         lock = locked()
         try:
