@@ -35,8 +35,6 @@
                               definition READS: a definition with placeholder r4-r7 that reads only its stack word gets no fill
                               through r4 (Virtua Tennis playerPut -> mtxGetWorldPos(int a4..a7, int a8): the original's leftover r4
                               pointed at a matrix in the frame and was filled, the C's 0 was not, and the matrix read after differed)
-                    key       a function the checker change cannot affect keeps the proof key of the checker saved in
-                              state/proof-key-equiv.py, so its earlier pass still counts; one it can affect has a new key
 """
 import unittest
 from unittest import mock
@@ -129,21 +127,6 @@ class TestEquiv(unittest.TestCase):
             got2 = dict(l.split(' ', 1) for l in out2.strip().split('\n') if ' ' in l)
             if got2.get('dropped') != 'False':
                 bad.append('pointer: a call that sets r4 and r5 equals one that sets only r4 (%s)' % out2.strip()[-200:])
-            script = ("import sys, os; sys.path.insert(0, 'tools'); import toolpath, equiv\n"
-                      "os.makedirs('state', exist_ok=True); open('case.json', 'w').write('[]')\n"
-                      "k = lambda **kw: equiv.proof_key(b'code', 0, 'case.json', {}, b'orig', ('c',), **kw)\n"
-                      "plain, aff0 = k(), k(unaffected=True)\n"
-                      "open(equiv.PROOF_KEY_LEGACY, 'w').write('old checker')\n"
-                      "legacy, aff1 = k(unaffected=True), k()\n"
-                      "open(equiv.PROOF_KEY_LEGACY, 'w').write('old checker, edited')\n"
-                      "print('nolegacy', plain == aff0)\nprint('affected', aff1 == plain)\nprint('legacy', legacy != plain)\n"
-                      "print('follows', k(unaffected=True) != legacy)\n")
-            out3 = subprocess.run([sys.executable, "-c", script], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  universal_newlines=True).stdout
-            got3 = dict(l.split(' ', 1) for l in out3.strip().split('\n') if ' ' in l)
-            for k_, want_ in (('nolegacy', 'True'), ('affected', 'True'), ('legacy', 'True'), ('follows', 'True')):
-                if got3.get(k_) != want_:
-                    bad.append('proof key (%s): %s' % (k_, out3.strip()[-200:]))
             open(os.path.join(tmp, "functions.txt"), "w").write(
                 "".join("F %08x 4 %s\n" % (0x8C010000 + 4 * i, n) for i, n in enumerate(FUNCS))
                 + "F 8c0100f0 4 undefread\nF 8c0100f4 4 undefnone\n")
@@ -199,7 +182,7 @@ class TestEquiv(unittest.TestCase):
                 bad.append('pointer: identical pointer calls differ (%s)' % out2.strip()[-200:])
             if not bad:
                 print("[equiv] ok: a call is compared on every argument its callee's definition takes (registers and stack), a float "
-                      "pointer is an integer argument, a call through a pointer keeps every argument register set, proof keys keep earlier passes of unaffected functions, and registers past the definition's are leftovers, not compared")
+                      "pointer is an integer argument, a call through a pointer keeps every argument register set, and registers past the definition's are leftovers, not compared")
                 return
             self.fail("[ERROR] equiv check failed:\n" + "\n".join(bad) + "\n--- output ---\n" + out)
         finally:

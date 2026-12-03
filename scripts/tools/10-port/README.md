@@ -1,10 +1,11 @@
 # Step 10: native port
 
 The runtime the game is linked with lives in the repo's `port/` (`port/runtime/`, `port/third_party/`); the tools that build and
-check the port are here.
+check the port are here. Setting a game's port up is [PROMPT_setup.md](PROMPT_setup.md), for an agent.
 
 | tool | what it does |
 |---|---|
+| [game_h.py](game_h.py) | This game's addresses for `port/runtime/game.h`, read from its code, each with the instruction it came from; `--write` fills them in, and `--boot <file>` names the executable when the disc's boot file only loads it. |
 | [native_build.py](native_build.py) | Builds the native (x86-64 Linux) game from the game's C in `src/` and the SDK's C in `sdk/<library>/`: compile, census, stubs, dispatch table, link with `port/runtime`. |
 | [sh4abi.py](sh4abi.py) | Calls whose declaration puts the arguments where the callee's definition does not, on the host. |
 | [forwarded.py](forwarded.py) | Arguments the SH-4 passes on in registers the C leaves out. |

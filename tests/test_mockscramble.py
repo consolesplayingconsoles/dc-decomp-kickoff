@@ -109,8 +109,10 @@ class TestScramble(Base):
         self.assertEqual(second['fr4-fr11'], first['fr4-fr11'])
 
     def test_first_call_passing_on_its_own_arguments_is_not_a_drop(self):
-        # the original copies r4 away and back before its first call, the C passes its r4 straight on: no call before it, the same
-        orig = self.run_code([PUSH_PR, 0x6843, 0x6483, CALL, NOP, POP_PR, RTS, NOP], calls=[{}], regs={'r4': '00000021'})      # mov r4,r8 / mov r8,r4
+        # the original copies r4 away and back before its first call, the C passes its r4 straight on: no call before it, the same.
+        # The copy goes through r1, which a function need not keep: through r8 unsaved, the original itself broke the calling
+        # convention and the check of the registers handed back (equiv.same, kept_changed) rightly told the two apart
+        orig = self.run_code([PUSH_PR, 0x6143, 0x6413, CALL, NOP, POP_PR, RTS, NOP], calls=[{}], regs={'r4': '00000021'})      # mov r4,r1 / mov r1,r4
         mine = self.run_code([PUSH_PR, NOP, NOP, CALL, NOP, POP_PR, RTS, NOP], calls=[{}], regs={'r4': '00000021'})
         ok, why = self.same(orig, mine, (1, 0))
         self.assertTrue(ok, why)

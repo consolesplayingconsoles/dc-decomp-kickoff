@@ -453,7 +453,8 @@ def fix():
         stems = sorted({st for n, st in found['no recorded pass']})
         for st in stems:
             print('checking src/%s.c ...' % st, flush=True)
-            subprocess.run([sys.executable, 'tools/sim/equiv.py', '-q', layout.c_path(st)], capture_output=True, text=True)
+            subprocess.run([sys.executable, 'tools/sim/equiv.py', '-q', layout.c_path(st)] + sorted(n for n, s_ in found['no recorded pass'] if s_ == st),
+                           capture_output=True, text=True)      # the functions with no recorded pass, not the rest of the file
         eq = lists()
         for n, st in found['no recorded pass']:
             if n not in eq:

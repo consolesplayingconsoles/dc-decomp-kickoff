@@ -135,6 +135,8 @@ class Memory:
     def __init__(self):
         self.stack_written = set()
         self.arg_pushed = set()     # the words PUSHED (@-r15) since the last call, after the prologue: the call's pushed arguments, whatever the callee's prototype
+        self.push_src = {}          # of those, the register each word was pushed from ('r', n) / ('fr', n)
+        self.spill_watch = {}       # the last call's pushed words: {word: (register, call record, index)}; one popped back into its register is a spill
         self.saved = set()          # the stack words holding a register the prologue saved (pr, r8-r14, fr12-fr15): a callee never writes there
         self.body_written = set()   # the stack words the function's body stored since the last call (pushes left out): what a frame buffer passed to a call holds
         self.pages = {}
@@ -154,6 +156,9 @@ class Memory:
         self.ever_bytes = set()   # the same by byte: which bytes of a word of ever_written were stored
         self.watch = None         # (lo, hi): the callee probe's range, the caller's frame (frame_reach)
         self.watched = set()      # the words of it the probe read before writing them
+        self.frame_top = None     # the entry SP: the words below it are the function's own frame
+        self.any_stored = set()   # the stack words anything stored in this run, pushes included
+        self.frame_unset = set()  # the words of the frame read before anything stored them: what the caller's earlier calls left there
         self.watch_wrote = set()  # the words of it the probe wrote
 
     @staticmethod
@@ -179,6 +184,8 @@ class Memory:
             self.watched.add(a & ~3)
         if not fetch and len(self.reads) < 4000:
             self.reads.append(a)
+        if not fetch and self.frame_top and self.stack[0] <= a < self.frame_top and (a & ~3) not in self.any_stored:
+            self.frame_unset.add(a & ~3)
         sq = self.seq_reads.get(a) if not fetch else None
         if sq:                                   # a word that changes between reads (an interrupt, a counter): the case lists what each read returns
             self.seq_used['%08X' % a] = self.seq_used.get('%08X' % a, 0) + 1
@@ -236,24 +243,40 @@ class Memory:
         if not in_stack:
             self.writes.append((a, size, value))
         else:
+            self.any_stored.add(a & ~3)
             self.stack_written.add(a & ~3)      # the words of the stack written since the last call: what a call passes there
             self.saved.discard(a & ~3)          # a plain store there: a local now, no saved register
             self.arg_pushed.discard(a & ~3)     # a plain store over a word is not a push (pushed() adds it back)
+            self.push_src.pop(a & ~3, None)
+            self.spill_watch.pop(a & ~3, None)  # nor a spill once stored over: what is popped is no longer the register's value
             self.body_written.add(a & ~3)
             self.ever_written.add(a & ~3)
             self.ever_bytes.update(range(a, a + size))
 
-    def pushed(self, addr, size, save=False):
-        """A push (@-r15): the prologue's saved registers and a call's pushed arguments, not the contents of a frame buffer."""
+    def pushed(self, addr, size, save=False, src=None):
+        """A push (@-r15): the prologue's saved registers and a call's pushed arguments, not the contents of a frame buffer.
+        src: the register pushed, ('r', n) or ('fr', n), for a one-word push."""
         for k in range(0, size, 4):
             if not save:
                 self.arg_pushed.add(self.phys(addr + k) & ~3)
+                if src is not None and size == 4:
+                    self.push_src[self.phys(addr) & ~3] = src
+                else:
+                    self.push_src.pop(self.phys(addr + k) & ~3, None)
                 self.saved.discard(self.phys(addr + k) & ~3)
             else:
                 self.saved.add(self.phys(addr + k) & ~3)
             self.body_written.discard(self.phys(addr + k) & ~3)
             self.ever_written.discard(self.phys(addr + k) & ~3)
             self.ever_bytes.difference_update(range(self.phys(addr + k) & ~3, (self.phys(addr + k) & ~3) + 4))
+
+    def popped(self, addr, dst):
+        """A pop (@r15+) of one word into dst, ('r', n) or ('fr', n). A word the last call's caller pushed from that same register,
+        not stored over since: a register kept across the call (a spill), not one of the call's stack arguments: the callee never
+        reads it, and C that keeps the value in a callee-saved register pushes nothing there."""
+        hit = self.spill_watch.pop(self.phys(addr) & ~3, None)
+        if hit is not None and hit[0] == dst:
+            hit[1]['stackspill'][hit[2]] = True
 
     def byte_mask(self, addr):
         """0xFF for each byte of the stack word at addr that was stored at some time (little-endian)."""
@@ -502,7 +525,7 @@ class CPU:
                 v = r[m_]
                 r[n] = (r[n] - size) & M32
                 wr(r[n], size, v)
-                if n == 15: self.m.pushed(r[n], size, save=size == 4 and 8 <= m_ <= 14 and not (r.ever >> m_) & 1)      # a callee-saved register not assigned yet is the prologue's save, not an argument
+                if n == 15: self.m.pushed(r[n], size, save=size == 4 and 8 <= m_ <= 14 and not (r.ever >> m_) & 1, src=('r', m_))      # a callee-saved register not assigned yet is the prologue's save, not an argument
                 return
             if lo4 == 7:
                 self.q, self.mq = r[n] >> 31, r[m_] >> 31; self.t = self.q ^ self.mq; return
@@ -620,6 +643,7 @@ class CPU:
             if lo4 in (4, 5, 6):
                 size = (1, 2, 4)[lo4 - 4]
                 x = rd(v, size)
+                if m_ == 15 and size == 4 and n != 15: self.m.popped(v, ('r', n))
                 if n != m_:
                     r[m_] = (v + size) & M32
                 r[n] = (s8(x) if size == 1 else s16(x) if size == 2 else x) & M32
@@ -809,12 +833,13 @@ class CPU:
             if lo4 == 8: self.fr[n] = rd(r[m_], 4); return
             if lo4 == 6: self.fr[n] = rd(r[m_] + r[0], 4); return
             if lo4 == 9:
+                if m_ == 15: self.m.popped(r[m_], ('fr', n))
                 self.fr[n] = rd(r[m_], 4); r[m_] = (r[m_] + 4) & M32; return
             if lo4 == 0xa: wr(r[n], 4, self.fr[m_]); return
             if lo4 == 7: wr(r[n] + r[0], 4, self.fr[m_]); return
             if lo4 == 0xb:
                 r[n] = (r[n] - 4) & M32; wr(r[n], 4, self.fr[m_])
-                if n == 15: self.m.pushed(r[n], 4, save=m_ >= 12)      # fr12-fr15 are callee-saved: the prologue's
+                if n == 15: self.m.pushed(r[n], 4, save=m_ >= 12, src=('fr', m_))      # fr12-fr15 are callee-saved: the prologue's
                 return
 
         def get(k):                      # pair k: (high word, low word)
@@ -941,6 +966,8 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
     calls = []
     returns = list(case.get('calls', []))
     entry_r15 = cpu.r[15]
+    kept_entry = [cpu.r[i] for i in range(8, 16)]           # r8-r14 and r15: the calling convention hands them back as they came
+    mem.frame_top = Memory.phys(cpu.r[15])
     xf_entry = list(cpu.xf)
     given_args = {int(k[1:]) for k in case.get('regs', {}) if re.match(r'r[4-7]$', k)}   # the arguments the case passes in are the function's own
     entry_fargs = [cpu.fr[i] for i in range(4, 12)]   # fr4-fr11 as the case gave them: a float argument register that still holds this was not set by the function
@@ -1063,9 +1090,14 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
                       # which of those words this function stored since its last call: the others are leftovers, not arguments
                       'stackchg': [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 in mem.stack_written for k in range(16)],
                       'stackpush': [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 in mem.arg_pushed for k in range(16)],
+                      # which of the pushed words the function pops back into the register it pushed from after the call (Memory.popped)
+                      'stackspill': [False] * 16,
                       'bufs': bufs, 'bufmask': frame_masks(bufs, c), 'reach': frame_reach(c, target)})
+        words = [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 for k in range(16)]
+        mem.spill_watch = {w: (mem.push_src[w], calls[-1], k) for k, w in enumerate(words) if w in mem.arg_pushed and w in mem.push_src}
         mem.body_written.clear()
         mem.arg_pushed.clear()
+        mem.push_src.clear()
         mem.stack_written.clear()   # words passed on the stack (a 5th argument on)   # the word on top of the stack: the first argument of a variadic call
         if not returns:
             c.r[0] = 0                           # a call the case gives no answer for returns 0 (r0 and fr0): a leftover register is not a result, on the original or on the compiled C
@@ -1143,6 +1175,9 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
                         **{'fr%d' % i: '%08X' % cpu.fr[i] for i in range(16)}),     # every register: a routine with @out in its C is compared on the ones it names
             'out_set': {'r0': bool(cpu.r.ever & 1)},               # False: the function never assigned r0 (a call's result counts), it returns what it was given
             'r15_balanced': cpu.r[15] == entry_r15,
+            'kept_changed': ['r%d' % i for i in range(8, 16) if cpu.r[i] != kept_entry[i - 8]],      # equiv.same compares them: C that writes one
+                                                                                                       # without saving it breaks its caller
+            'frame_unset': sorted(mem.frame_unset),      # equiv.caller_stack: a result that changes with them depends on the caller's stack
             'xf': ['%08X' % v for v in cpu.xf], 'xf_changed': cpu.xf != xf_entry,
             'covered': sorted(a for a in cpu.covered if cpu.lo <= a < end),      # from a body laid out before the entry too (functions.txt `B`)
             'reads': mem.reads, 'seq_used': dict(mem.seq_used), 'trace': cpu.trace}

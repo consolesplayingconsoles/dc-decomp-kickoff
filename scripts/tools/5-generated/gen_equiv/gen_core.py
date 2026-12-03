@@ -401,7 +401,6 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None,ud=None):
     for i_,(mn_,_o,_p) in enumerate(ins):
         if (mn_=='jmp' and i_ not in (jumps or {}) or tail_bra(mn_,_o) and gen_cfg.target_of(_o) not in addr2idx) and i_+1<n:
             UD[i_]=(UD[i_][0]|(call_args(i_)-UD[i_+1][1]),UD[i_][1])
-    if ud is not None: ud.extend(UD)
     succ={}
     for i,(mn,ops,pc) in enumerate(ins):
         t=gen_cfg.target_of(ops) if ops else None; ti=addr2idx.get(t) if t is not None else None
@@ -410,6 +409,27 @@ def reg_liveness(ins,addr2idx,jumps=None,call_reads=None,ud=None):
         elif mn in ('bt/s','bf/s'): succ[i]=[i+1]; succ[i+1]=[i+2]+([ti] if ti is not None else [])
         elif mn in ('bt','bf'): succ.setdefault(i,[i+1]+([ti] if ti is not None else []))
         else: succ.setdefault(i,[i+1])
+    # FPSCR.SZ (fschg): with it set an fmov moves a register pair, though the disassembly names one register. The modes each
+    # instruction can run in, from 0 at entry as the generator assumes: an fmov that can run with SZ set reads the partner of each float
+    # register it reads, and one that only runs with it set writes its destination's partner too (FUN_8c255250, Jet Set Radio: fr7,
+    # loaded by a pair load and stored by a pair store, was taken for dead and the store wrote the value it held before)
+    if any(x_[0]=='fschg' for x_ in ins):
+        modes=[set() for _ in range(n)]; modes[0]={0}; work=[0]
+        while work:
+            i=work.pop(); out={m^1 for m in modes[i]} if ins[i][0]=='fschg' else modes[i]
+            for s_ in succ.get(i,[i+1]):
+                if s_ is not None and s_<n and not out<=modes[s_]: modes[s_]|=out; work.append(s_)
+        partner=lambda rs: {'fr%d'%(int(r_[2:])^1) for r_ in rs if r_.startswith('fr')}
+        for i,(mn,ops,pc) in enumerate(ins):
+            if mn not in ('fmov','fmov.s') or 1 not in modes[i]: continue
+            a=[x.strip() for x in re.split(r',(?![^(]*\))',(ops or '').split(';')[0].strip())]
+            use,dfn=UD[i]
+            if re.fullmatch(r'fr\d+',a[-1]):
+                src=set().union(*[expand(x) for x in a[:-1]]) if len(a)>1 else set()
+                UD[i]=(use|partner(src),dfn|(partner(expand(a[-1])) if modes[i]=={1} else set()))
+            else:
+                UD[i]=(use|partner(set().union(*[expand(x) for x in a])),dfn)
+    if ud is not None: ud.extend(UD)
     LIN=[set() for _ in range(n+1)]
     changed=True
     while changed:
@@ -1866,6 +1886,8 @@ def _run(name,passthru=False,frame=False,flat=False):
         if mn=='fabs':
             c.FR[a[0]]=('e','_builtin_fabsf(%s)'%fx(c.gf(a[0]))); return      # the compiler's own fabs (it clears the sign bit: fabs(-0.0) is +0.0); built in, not declared
         if mn=='lds' and a[1]=='fpul': c.fpul=c.gi(a[0]); return
+        if mn=='lds.l' and a[1]=='fpul' and re.match(r'@r\d+\+$',a[0]):      # a word into FPUL, the register moved on (a pool constant after mova)
+            rn=a[0][1:-1]; b=c.gi(rn); c.fpul=load('l',addr_expr(b,0)); c.R[rn]=iop('add',b,4); return
         if mn=='float' and a[0]=='fpul':
             s_=ex(c.fpul)
             if re.search(r'\b0x[89A-Fa-f][0-9A-Fa-f]{7}\b',s_) and not s_.startswith('(int)'): s_='(int)%s'%s_      # a constant above 0x7FFFFFFF is unsigned in C: the sum would convert as unsigned

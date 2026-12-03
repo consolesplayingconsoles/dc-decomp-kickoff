@@ -90,6 +90,10 @@ class TestPrintffmt(unittest.TestCase):
         if bad:
             self.fail('[ERROR] printffmt check failed:\n' + '\n'.join(bad))
 
+    def test_mpdrv_dpf_is_a_printf(self):
+        self.assertEqual(words(0x0C010200, name='mpdrv_dpf'), 1, 'the modem driver\'s debug print: a format with no conversion is one word')
+        self.assertEqual(words(0x0C010100, name='mpdrv_dpf'), 3, 'and two conversions are the format and two words')
+
 
 if __name__ == '__main__':
     unittest.main()

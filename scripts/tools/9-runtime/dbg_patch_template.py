@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""dbg_patch.py: the debug payload (serial_payload/) put into the executable the build wrote. Stdlib only.
+"""dbg_patch_template.py: the debug payload (serial_payload/) put into the executable the build wrote. Stdlib only.
 
-THIS FILE IS A TEMPLATE. The two values under GAME are the game's own and are empty until PROMPT_serial_debug.md has been run for
-this game. While they are empty, SERIAL_DEBUG=1 stops the build and names what is missing.
+THIS FILE IS A TEMPLATE and is never edited in a game's repo. The game's copy is gen_dbg_patch.py beside it: this file with the two
+values under GAME filled in for the game. PROMPT_serial_debug.md writes it; `--gen` rewrites everything but its GAME block from this
+file, after the skill's tools are copied in, so the game keeps its values and the tool stays the skill's. The skill ships no gen_ file.
+While there is no copy, or its values are empty, SERIAL_DEBUG=1 stops the build and names what is missing.
 
 SERIAL_DEBUG=1 in .env (or the environment) makes the build from C (the end of tools/8-build/mbuild.py) put the payload into
 build/mbuild/game.bin; 0 or no line builds without it. serial_debug.py talks to the result over the console's serial port.
 
-    python3 tools/9-runtime/dbg_patch.py            compile and link the payload alone, to check it
-    python3 tools/9-runtime/dbg_patch.py --room     what in the executable names an address inside the payload's room
+    python3 tools/9-runtime/dbg_patch_template.py --gen [FILE]   write gen_dbg_patch.py: this file with the GAME block of the copy
+                                                                 there now (or of FILE, or the empty one)
+    python3 tools/9-runtime/gen_dbg_patch.py                     compile and link the payload alone, to check it
+    python3 tools/9-runtime/gen_dbg_patch.py --room              what in the executable names an address inside the payload's room
 
 The payload is polled from two functions, so a game that stops drawing can still be looked into: one every drawing loop reaches, and
 one the vertical blank reaches. A break there runs the payload with the registers of whatever was interrupted. If the vertical
@@ -39,14 +43,37 @@ SPARE = 0x0E00                      # of the room, left for the payload's variab
 OUT = 'build/dbg'
 EXE = 'build/mbuild/game.bin'
 MAP = 'build/mbuild/game.map'
+TEMPLATE = os.path.join(HERE, 'dbg_patch_template.py')
+GEN = os.path.join(HERE, 'gen_dbg_patch.py')
+GAME_BLOCK = re.compile(r'^# ---- GAME:.*?^# ---- end of GAME ----\n', re.M | re.S)
+GEN_LINE = ('# GENERATED: dbg_patch_template.py with this game\'s GAME block. Edit only that block; '
+            'python3 tools/9-runtime/dbg_patch_template.py --gen rewrites the rest.\n')
 
 
 def need_game():
     """Stop with what is missing while the GAME values are empty."""
     missing = [n for n, v in (('BASE', BASE), ('POLLED', POLLED)) if not v]
     if missing:
-        sys.exit('[ERROR] tools/9-runtime/dbg_patch.py is the skill\'s template: %s under GAME is empty. Run '
+        sys.exit('[ERROR] %s under GAME is empty: this game has no tools/9-runtime/gen_dbg_patch.py, or its values are not filled. Run '
                  'tools/9-runtime/PROMPT_serial_debug.md for this game, or set SERIAL_DEBUG=0 in .env.' % ' and '.join(missing))
+
+
+def gen(source=None, template=TEMPLATE, out=GEN):
+    """Write the game's copy: the template with the GAME block of `source`, by default the copy there now, else the empty one."""
+    with open(template) as f:
+        text = f.read()
+    block = GAME_BLOCK.search(text).group(0)
+    source = source or (out if os.path.exists(out) else None)
+    if source:
+        with open(source) as f:
+            m = GAME_BLOCK.search(f.read())
+        if not m:
+            sys.exit('[ERROR] %s has no GAME block' % source)
+        block = m.group(0)
+    first, rest = text.split('\n', 1)
+    with open(out, 'w') as f:
+        f.write(first + '\n' + GEN_LINE + GAME_BLOCK.sub(lambda _: block, rest, 1))
+    return out
 
 
 def exe_base(path='BASE'):
@@ -170,7 +197,9 @@ def apply(exe, map_path):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--room']:
+    if sys.argv[1:2] == ['--gen'] and len(sys.argv) <= 3:
+        print('wrote ' + gen(sys.argv[2] if len(sys.argv) == 3 else None))
+    elif sys.argv[1:] == ['--room']:
         need_game()
         path = EXE if os.path.exists(EXE) else '1ST_READ.BIN'
         with open(path, 'rb') as f:

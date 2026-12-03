@@ -40,15 +40,15 @@ follow your own strategy. Every step ends by printing the project's progress.
 | #  | Step                                    | You provide                          | What it does                                                                                                                                                                                  |
 |----|-----------------------------------------|--------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1  | **Decomp project setup**                | The disc as a `.gdi`, a Katana SDK   | Installs the tools (Docker, Python 3) and checks your game disc and SDK.                                                                                                                      |
-| 2  | **Signature-driven baseline**           |                                      | Splits the executable into one assembly file per function, rebuilds it **byte for byte**, names functions by signature.                                                                       |
+| 2  | **Siagnature-driven baseline**           |                                      | Splits the executable into one assembly file per function, rebuilds it **byte for byte**, names functions by signature.                                                                       |
 | 3  | **Asset mapping**                       |                                      | Writes the text, model, texture and audio maps.                                                                                                                                               |
-| 4  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
+| 4 (optional)  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
 | 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
 | 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in [`AGENTS.md`](AGENTS.md).                         |
 | 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
 | 9  | **Runtime repairs**                     | Flycast GDB, coder's cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. After a tools update, a read-only survey lists the generated functions worth generating again. |
-| 10 | **Native port**                         | Docker, your disc (`.gdi`)           | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers.|
+| 10 (optional) | **Native port**                         | Docker, your disc (`.gdi`)           | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers.|
 
 **Note:** dc-decomp-kickoff never downloads games, SDKs or any material that contains IP, and the heavy files are yours to hand over. Claude Code is preferred: Claude chat is less automatic and will ask you to run some commands yourself.
 
@@ -64,18 +64,36 @@ follow your own strategy. Every step ends by printing the project's progress.
 
 ## Worked examples
 
-| Started    | Game                        | Release                  | Repo                                                                                        | What it is                                                                                                             | Evidence                                                                                                                                 |
-|------------|-----------------------------|--------------------------|---------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| 2026-10-05 | Crazy Taxi                  | Europe, MK-51035, V1.000 | [crazy-taxi-decomp](https://github.com/consolesplayingconsoles/crazy-taxi-decomp)           | 100% decompiled. Plays on Flycast, Dreamcast and Linux. Built for modding.                                             | [Evidence](docs/evidence.md#crazy-taxi)                                                                                           |
-| 2026-10-05 | Boku Doraemon               | Japan, T-41802M, V1.003  | [boku-doraemon-decomp](https://github.com/consolesplayingconsoles/boku-doraemon-decomp)     | Experiment. A translation POC.                                                                                      | [Evidence](docs/evidence.md#boku-doraemon)                                                                          |
-| 2026-10-07 | Virtua Fighter 3tb            | US, MK-51001, V1.002     | [vf3-decomp](https://github.com/celsowm/vf3-decomp)                                         | Experiment. SDK function names for an existing decomp ([the merged PR](https://github.com/celsowm/vf3-decomp/pull/1)).              | [Evidence](docs/evidence.md#virtua-fighter-3tb)                                                                        |
-| 2026-10-07 | Phantasy Star Online Ver. 2 | US, MK-51193, V1.004     | None                                                                                        | **Not compatible**. Its code loads from over 600 files at runtime, so the kickoff stops at step 1.                     | [Evidence](docs/evidence.md#phantasy-star-online-ver-2)                                                                |
-| 2026-10-12 | Virtua Tennis               | USA, MK-51054, V1.001    | [virtua-tennis-decomp](https://github.com/consolesplayingconsoles/virtua-tennis-decomp)     | 100% decompiled. Plays on Flycast, Dreamcast and Linux.| [Evidence](docs/evidence.md#virtua-tennis)                                                                            |
-| 2026-10-13 | Illbleed                    | Japan, T45601M, V1.003   | [illbleed-decomp](https://github.com/consolesplayingconsoles/illbleed-decomp)               | Experiment. A second translation POC. Translation being done by corrigo.                                                                  | [Evidence](docs/evidence.md#illbleed)                                                                    |
-| 2026-10-15 | Sonic Adventure             | Europe, MK-51000, V1.003 | [sonic-adventure-decomp](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | Partial matching decomp.                                                                                               | [Evidence](docs/evidence.md#sonic-adventure)                                                                       |
-| 2026-10-16 | Zombie Revenge              | Europe, MK-51038, V1.000 | [zombie-revenge-decomp](https://github.com/consolesplayingconsoles/zombie-revenge-decomp)   | 100% decompiled. Plays on Flycast and Dreamcast.                                                                       | [Evidence](docs/evidence.md#zombie-revenge)                                                                        |
-| 2026-11-12 | Power Stone                 | USA, T-1201N, V1.001     | [powerstone-decomp](https://github.com/Subarasheese/powerstone-decomp)                      | 100% decompiled. Plays on Flycast, Dreamcast and Linux.                                                                | [Evidence](docs/evidence.md#power-stone) |
-| 2026-11-16 | Power Stone 2               | USA, T-1211N, V1.000     | [powerstone2-decomp](https://github.com/Subarasheese/powerstone2-decomp)                    | 100% decompiled. Plays on Flycast.                                                                | [Evidence](docs/evidence.md#power-stone-2)                                                                                                                                 |
+### Complete
+
+Game name links to the author's repository. A game is listed as complete if:
+- 100% of the game's code functions have covered equivalent C
+- It runs stable on Flycast
+
+`Status` shows if it also runs on Dreamcast or has a native port.
+
+| Started | Game | Status | Notes | Evidence |
+|---|---|---|---|---|
+| 2026-10-05 | [Crazy Taxi](https://github.com/consolesplayingconsoles/crazy-taxi-decomp) | ![Crazy Taxi progress](https://raw.githubusercontent.com/consolesplayingconsoles/crazy-taxi-decomp/main/badges/progress.svg) | Built for modding. Native port supports widescreen. | [Evidence](docs/evidence.md#crazy-taxi) |
+| 2026-10-12 | [Virtua Tennis](https://github.com/consolesplayingconsoles/virtua-tennis-decomp) | ![Virtua Tennis progress](https://raw.githubusercontent.com/consolesplayingconsoles/virtua-tennis-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#virtua-tennis) |
+| 2026-10-16 | [Zombie Revenge](https://github.com/consolesplayingconsoles/zombie-revenge-decomp) | ![Zombie Revenge progress](https://raw.githubusercontent.com/consolesplayingconsoles/zombie-revenge-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#zombie-revenge) |
+| 2026-11-12 | [Power Stone](https://github.com/Subarasheese/powerstone-decomp) | ![Power Stone progress](https://raw.githubusercontent.com/Subarasheese/powerstone-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone) |
+| 2026-11-16 | [Power Stone 2](https://github.com/Subarasheese/powerstone2-decomp) | ![Power Stone 2 progress](https://raw.githubusercontent.com/Subarasheese/powerstone2-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone-2) |
+
+### In progress 
+
+| Started | Game | Status | Notes | Evidence |
+|---|---|---|---|---|
+| 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | ![Sonic Adventure progress](https://raw.githubusercontent.com/consolesplayingconsoles/sonic-adventure-decomp/main/badges/progress.svg) | A matching decomp. | [Evidence](docs/evidence.md#sonic-adventure) |
+
+### Experiments
+
+| Started | Game | What it is | Evidence |
+|---|---|---|---|
+| 2026-10-05 | [Boku Doraemon](https://github.com/consolesplayingconsoles/boku-doraemon-decomp) | A translation POC. | [Evidence](docs/evidence.md#boku-doraemon) |
+| 2026-10-07 | [Virtua Fighter 3tb](https://github.com/celsowm/vf3-decomp) | SDK function names for an existing decomp ([the merged PR](https://github.com/celsowm/vf3-decomp/pull/1)). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
+| 2026-10-07 | Phantasy Star Online Ver. 2 | **Not compatible**. Its code loads from over 600 files at runtime, so the kickoff stops at step 1. | [Evidence](docs/evidence.md#phantasy-star-online-ver-2) |
+| 2026-10-13 | [Illbleed](https://github.com/consolesplayingconsoles/illbleed-decomp) | A second translation POC. Translation being done by corrigo. | [Evidence](docs/evidence.md#illbleed) |
 
 See the [list of games tested in Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer/blob/main/GAMES.md) for its worked examples.
 

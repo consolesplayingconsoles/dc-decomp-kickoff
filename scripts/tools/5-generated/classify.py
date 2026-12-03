@@ -561,6 +561,30 @@ def _listed(base):
     return _SPANS
 
 
+def stores_own_pool(exe, base, a, sz):
+    """True when a store goes through r0 while it still holds the address a mova gave: the function writes its own code or pool
+    (an exception stub keeps the interrupted r0 there)."""
+    import re
+    live = False
+    for pc in sorted(reachable(exe, base, a, sz)):
+        t = shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)[0]
+        mn, _, ops = t.partition(' ')
+        ops = ops.split(';')[0].strip()
+        if mn == 'mova':
+            live = True
+            continue
+        if not live:
+            continue
+        parts = [x.strip() for x in re.split(r',(?![^(]*\))', ops)] if ops else []
+        if mn.startswith(('mov', 'fmov')) and len(parts) == 2 and re.fullmatch(r'@r0|@\(\d+,r0\)', parts[1]):
+            return True
+        if parts and parts[-1] == 'r0' and not parts[-1].startswith('@'):
+            live = False                         # r0 written: no longer the mova address
+        if mn in ('jsr', 'bsr', 'bsrf'):
+            live = False
+    return False
+
+
 def no_c_form(exe, base, a, sz):
     """The instructions of one function that have no C form with this compiler (see above): ['ldc r3,r0_bank', ...], pools skipped."""
     out = []
@@ -597,6 +621,8 @@ def no_c_form(exe, base, a, sz):
     vt = variadic_trampoline(exe, base, a, sz, _listed(base))
     if vt is not None:
         out.append('passes its arguments on to %08X, which reads a variable number of stack words: C cannot hand those on' % vt)
+    if stores_own_pool(exe, base, a, sz):
+        out.append('stores into its own code or literal pool (through the address mova gives): C cannot write its own code')
     ri = register_inputs(exe, base, a, sz)
     if ri and not out:
         out.append('reads r%s, which it never writes (a custom register convention)' % ', r'.join(str(r) for r in ri))

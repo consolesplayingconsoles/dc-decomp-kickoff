@@ -231,6 +231,24 @@ def _calls(text, n):
     return out
 
 
+def _reads_past(n, params):
+    """True when the original code of n reads, for certain (gen_core.entry_reads_sure), an argument register past the ones params
+    declares: that definition is narrower than the code, and its callers keep their arguments. A wrapper that passes r4-r6 on
+    untouched passes the check written with one parameter (the C leaves r5 and r6 as they came), and narrowing to it dropped two
+    arguments at a caller whose cases never reached the call (docs/evidence.md). False when the code cannot be read."""
+    try:
+        import gen_core
+        rs = gen_core.entry_reads_sure(n)
+    except Exception:
+        return False
+    if not rs:
+        return False
+    isf = [t.startswith('float') and '*' not in t for t in params]
+    ni, nf = isf.count(False), isf.count(True)
+    return (any(int(r[1:]) - 4 >= ni for r in rs if re.match(r'r[4-7]$', r))
+            or any(int(r[2:]) - 4 >= nf for r in rs if re.match(r'fr\d+$', r)))
+
+
 def _has_call(x):
     return re.search(r'\b(?!int\b|float\b|unsigned\b|short\b|char\b|signed\b)[A-Za-z_]\w*\s*\(', x) is not None
 
@@ -251,7 +269,8 @@ def narrow_calls(text, defs):
         n = m.group(2)
         if n in defs and '...' not in m.group(3):
             p = _params(m.group(3))
-            if len(p) > len(defs[n]) and p[:len(defs[n])] == defs[n] and _all_trimmable(text, n, len(defs[n])):
+            if (len(p) > len(defs[n]) and p[:len(defs[n])] == defs[n] and _all_trimmable(text, n, len(defs[n]))
+                    and not _reads_past(n, defs[n])):
                 names.append(n)
     for n in names:
         k = len(defs[n])
@@ -279,7 +298,7 @@ def narrow_cast_calls(text, defs):
     arguments stay after the call, so a writer's line spans hold."""
     for m in reversed(list(_CAST.finditer(text))):
         n = m.group('name')
-        if n not in defs:
+        if n not in defs or _reads_past(n, defs[n]):
             continue
         k = len(defs[n])
         types = _params(m.group('types'))

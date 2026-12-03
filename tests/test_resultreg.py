@@ -26,7 +26,7 @@ import toolpath
 import equiv
 code = bytes.fromhex(sys.argv[1])
 equiv.compile_link = lambda cfile, defines: (code, {'_f': equiv.SCRATCH})
-equiv.main(['equiv.py', 'src/f.c', '--fresh'])
+equiv.main(['equiv.py', 'src/f.c'])
 '''
 
 

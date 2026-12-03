@@ -5,7 +5,11 @@ brings a repo from the skill version it is at to a newer one. The decomp's own w
 `src/`, `tests/` cases, names in `functions.txt`, `globals.txt`, `symbols.txt`, the rules in
 `models.txt`, `docs/`, the engine notes.
 Files a decomp adds beside the tools are its own too: `tools/1-2-baseline/shc_flags.<x>.txt` (flag sets that `+<x>flags` units use), `overlays.tsv`
-and `overlays/` (`docs/overlays.md`). Copying the skill's `scripts/tools/` over a repo's `tools/` leaves them.
+and `overlays/` (`docs/overlays.md`), and every `gen_*` file: a tool's output for this game, which the skill never ships. Copying the skill's `scripts/tools/` over a repo's `tools/` leaves them.
+A `gen_*` copy of a template is rewritten from the new template after the copy (`python3 tools/9-runtime/dbg_patch_template.py --gen`
+for `gen_dbg_patch.py`): it keeps its `GAME` block and takes everything else. A repo from before the template whose
+`tools/9-runtime/dbg_patch.py` has a filled `GAME` block: `--gen tools/9-runtime/dbg_patch.py` first, then that file is removed with the other
+tools the target no longer has.
 
 ## Versions
 

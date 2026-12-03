@@ -5,6 +5,7 @@ Tools for developers working on the dc-decomp-kickoff itself.
 | tool | what it is |
 |---|---|
 | [hwverify.py](hwverify.py) | A runner for a function's test cases on the simulator and on the real console. |
+| [stripcases.py](stripcases.py) | Hand cases for a library strip walker whose random draw never finishes: its entry shape read from the original, cases written in it. |
 
 ## What you need
 
@@ -80,6 +81,26 @@ The loader catches the exception, sends its registers to the PC (logged as `CONS
 `dcload-serial 1.0.7-cpc idle`, ready for the next run. A program that hangs instead never reaches the loader: the
 console stops answering, and the cable is replugged and the disc rebooted. The `hwverify ...` lines in the log show how
 far a program got before it stopped.
+
+## stripcases.py
+
+```
+stripcases.py shape REPO FUNCTION
+stripcases.py cases OUT.json --stride BYTES --entry SHORTS [--seed N]
+```
+
+A strip walker (a library drawing routine) reads `a6 & 0x3FFF` strips from a stream of shorts at r4: per strip a length,
+then for each vertex an entry of a fixed number of shorts, the first an index into the vertex array at r5. The random draw
+does not know the entry size, so the original takes a data short for a length, its count runs negative, and it never finishes.
+
+- `shape` runs the original in `REPO`'s simulator on one 5-vertex strip written with each entry size from 1 to 8 and prints
+  `FUNCTION stride B entry N`: the first size it finishes on, reading every entry's index and nothing past the strip. The vertex size is the shift applied
+  to an index loaded from the stream. It exits 1 when no size finishes.
+- `cases` writes 40 cases (20 dev, 20 holdout) in that shape, for `REPO/tools/6-agentic/handcase.py FUNCTION OUT.json`, which
+  writes the function's C and keeps it when it is Equivalent.
+
+Only the original runs in `shape`: no C, no checker. a6 bits 14-15 are left 0 in the cases: a walker that reads extra shorts
+by them is not covered on that path.
 
 ## Not here yet
 

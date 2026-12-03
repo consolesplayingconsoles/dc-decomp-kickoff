@@ -688,12 +688,20 @@ def repair(case, run, rng, hw=False, rounds=8, block=0x0CF00000):
             ks = [k for k, x in enumerate(tr) if (x[1] & 0xF0FF) == 0x4010]   # dt Rn
             if not ks:
                 return None
-            k = ks[0]; reg = (tr[k][1] >> 8) & 15
-            prov = provenance(tr, k, reg, False, True)
-            nc = apply(c, prov, 2) if prov else None
-            if not nc:                                                    # the count is a loaded word shifted right: 2 once shifted
-                sc = shifted_count(tr, k, reg)
-                nc = apply(c, sc[0], 2 << sc[1]) if sc else None
+            nc = None
+            tried = set()
+            for k in ks[:400]:                                            # the first count that changes the case: a loop that reads a fresh
+                reg = (tr[k][1] >> 8) & 15                                # count from each record it walks has the first one set already
+                prov = provenance(tr, k, reg, False, True)
+                if prov and prov in tried:
+                    continue
+                tried.add(prov)
+                nc = apply(c, prov, 2) if prov else None
+                if not nc:                                                # the count is a loaded word shifted right: 2 once shifted
+                    sc = shifted_count(tr, k, reg)
+                    nc = apply(c, sc[0], 2 << sc[1]) if sc else None
+                if nc and nc != c:
+                    break
         else:                                                             # the first access outside RAM, or the one that stopped the run
             low = lambda a: (a & 0x1FFFFFFF) < sh4sim.ROM_HI
             k = next((i for i, x in enumerate(tr) if access(x[1], x[2]) and (low(access(x[1], x[2])[0]) if romw and not r['error']
@@ -838,7 +846,7 @@ def main(names, runtime, funcs):
                 ledger.archive_cases(n, path, 'directed-before')
                 sets['dev'] += new[0::2]; sets['holdout'] += new[1::2]
                 json.dump(sets, open(path, 'w'), indent=1)
-            r = subprocess.run(['python3', 'tools/sim/equiv.py', '-q', layout.c_path(stem)], capture_output=True, text=True)
+            r = subprocess.run(['python3', 'tools/sim/equiv.py', '-q', layout.c_path(stem)] + [n for n, *_ in changed], capture_output=True, text=True)      # the functions given new cases, not the rest of the file
             out = r.stdout + r.stderr
             for n, path, sets, new in changed:
                 line = next((l for l in out.splitlines() if l.startswith(n + ' ')), '')
@@ -849,7 +857,7 @@ def main(names, runtime, funcs):
                     import gen_drv
                     src = layout.c_path(stem)
                     def check_(n=n):
-                        r_ = subprocess.run(['python3', 'tools/sim/equiv.py', src], capture_output=True, text=True)      # every line: -q leaves out a pass
+                        r_ = subprocess.run(['python3', 'tools/sim/equiv.py', src, n], capture_output=True, text=True)      # every line: -q leaves out a pass
                         return re.search(r'^%s\s+EQUIVALENT\b' % re.escape(n), r_.stdout + r_.stderr, re.M) is not None
                     kind_ = retry_returns(n, src, lambda n_, k_: gen_drv.build(n_, k_, False)[0], check_)
                     if kind_:
