@@ -409,3 +409,32 @@ Movable build from C, a debug Flycast, no input.
   and how to get the value.
 - Method, what cost runs: runs were reported by their frame counts while the screenshots were black. A stall later in the run (no frame
   ended, the game still running its tasks) was looked at first; the render log would have shown the 0 polygons from the first frame.
+
+### Step 10: the logos' textures on every surface, then a fault at the first animated model (2026-12-05)
+- After the logo screens the port drew the attract demo with the SEGA and CRI logo images on every surface. In a whole run the game
+  made 9 texture transfers, all for the logo screens, and the runtime decoded 7 textures, none after the first minute, while the
+  game went on reading the disc: the demo's textures were never loaded.
+- The library keeps loaded textures in a cache searched by each texture's global index. The loader for a texture held in memory
+  (`8C27946C`, 1,716 bytes, C written by hand in `sdk/kamui/`) has three paths. On the third (a list entry with neither index flag)
+  the original passes the address of its index variable to the header reader (`mov r15,r5` before the call; the header reader
+  stores the texture's global index through it) and compares that variable with -1 right after. The hand C passed a scratch array
+  on all three paths and never set the index on this one, so the cache was searched with whatever the stack held: on the host every
+  demo texture was taken for one already loaded. The function was recorded Equivalent on 600 hand cases. With the address of the
+  index passed on that path it is Equivalent on the same 600, the run decodes 129 textures, and the screen after the logos (the
+  graffiti notice) is drawn with its own art.
+- Next stop, between frames 900 and 1,200: a read at `8DDC8750`, past the console's memory, in `njTranslateEx`, called from the
+  routine that walks an animated model's nodes with a table pointer plus 12 times the frame. Stopped there with gdb (a preloaded
+  `write` paused the process at the runtime's fault line; gdb attached once): the frame was 1,649,761, the table pointer good.
+- The frame is set as `(frames - 1) * rand() / 32768`. The game's `rand` (`8C013A3C`) answers 0 to 32,767; the port's calls reached
+  glibc's, which answers up to 2,147,483,647. The build renamed a game definition named like a host library function to
+  `game_<name>` inside the compiled objects, and found which names to rename from the objects' own definitions. With objects kept
+  from an earlier build the definition was already `game_rand`, no `rand` was found to rename, and each file compiled since then
+  kept its call to `rand`: about 40 objects called glibc's `rand`, 2 the game's; `memset`, `strcat` and `strncmp` the same.
+- The rename is now made once in the repo, at the port's setup, in the game's own files (`libc_names.py` lists the functions;
+  Jet Set Radio: 11, `memcpy memset modff rand sprintf strcat strlen strncmp strncpy malloc free`, 1,103 uses in 377 files), and the
+  build no longer edits names in objects. Two tools know library functions by name and take `game_<name>` as `<name>`: the
+  generator's printf-like callees (`sprintf`: 23 files call it) and `sdk_place.py`'s C library list.
+- With both fixes the port runs 90 s without a fault: the title screen over the street with its pedestrians animated (frame
+  1,200) and the bus terminal with "PRESS START BUTTON" (frame 1,500), in their own textures.
+- Method, what cost runs: the wrong textures were seen in the first screenshots of the demo and set aside while a later stall was
+  chased with repeated runs; counting the texture transfers in one run's log showed the demo loaded nothing.

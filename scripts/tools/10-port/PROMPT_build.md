@@ -58,9 +58,10 @@ that wrote it. Which to fix now and which to work around locally is the operator
   operator's staged source when that is there, and otherwise it needs C in `sdk/<library>/` (Jet Set Radio: thirteen such
   functions, written by hand from the disassembly and proven on hand cases).
 
-**A name shared with the host's C library** (the census's "host libc"). The game's own definition wins and is renamed
-`game_<name>`, so the game calls its own heap, `memcpy` and printf; `setjmp` and `longjmp` stay the host's. A name the game calls
-without C for it goes to the host's. Check each against that rule.
+**A name shared with the host's C library** (the census's "host libc"). The game's own were named `game_<name>` at setup
+(`libc_names.py`), so the game calls its own heap, `memcpy`, `rand` and printf; `setjmp` and `longjmp` stay the host's. What the
+census lists is what the game calls without C of its own for it: those go to the host's. A name there that the game does define
+(`functions.txt`) means the setup's rename was not done: do it, do not go on.
 
 **A data name** the C uses gets its console address from `symbols.txt` or `globals.txt`. One in neither gets storage of its own,
 which the code that reaches it by address never sees: add it where the decomp names its data.

@@ -16,6 +16,7 @@ wrong stops and says so, it does not redo the earlier task inside itself.
 | tool | what it does |
 |---|---|
 | [game_h.py](game_h.py) | This game's addresses for `port/runtime/game.h`, read from its code, each with the instruction it came from; `--write` fills them in, and `--boot <file>` names the executable when the disc's boot file only loads it. |
+| [libc_names.py](libc_names.py) | At setup, in the build container: the game functions named like a host C library function, each with its address and the name it takes (`game_<name>`). |
 | [native_build.py](native_build.py) | Builds the native (x86-64 Linux) game from the game's C in `src/` and the SDK's C in `sdk/<library>/`: compile, census, stubs, dispatch table, link with `port/runtime`. |
 | [sh4abi.py](sh4abi.py) | Calls whose declaration puts the arguments where the callee's definition does not, on the host. |
 | [forwarded.py](forwarded.py) | Arguments the SH-4 passes on in registers the C leaves out. |
