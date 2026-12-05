@@ -27,8 +27,10 @@ sizes, and this runtime stands in for the hardware and the boot ROM. The tools t
 
 ## To bring up a game
 
-Give [tools/10-port/PROMPT_setup.md](../tools/10-port/PROMPT_setup.md) to an agent: it fills `game.h` (the addresses, and
-`GAME_BOOT`, the file it runs), prunes `game.c`, keeps or removes `nlib.c`, and checks the build and a first run. The commands:
+Three tasks, in this order, each given to an agent as its own task: [setup](../tools/10-port/PROMPT_setup.md) (`game.h`: the
+addresses, and `GAME_BOOT`, the file it runs; `game.c` pruned; `nlib.c` kept or removed), then [build](../tools/10-port/PROMPT_build.md)
+(the program links, its summary read), then [boot](../tools/10-port/PROMPT_boot.md) (from a program that links to its first screens).
+The commands:
 
 - **The build container**, once: [Dockerfile](Dockerfile) (clang 16, LLVM 16, SDL 3, Mesa, Xvfb, gdb). Its name goes in the repo's
   `.env` as `PORT_IMAGE`, beside `GDI` (your original disc):

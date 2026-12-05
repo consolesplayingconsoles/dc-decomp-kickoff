@@ -92,13 +92,13 @@ def manual(text, name):
 
 
 def manual_names():
-    """{name: reason} of every function marked by hand in src/*.c."""
-    import glob
+    """{name: reason} of every function marked by hand in src/*.c: the first definition after the comment, the declarations between
+    them passed over (a file that declares the functions it calls first: one it only declared was taken for its hand-written C)."""
     out = {}
     for f in layout.c_files():
         t = open(f, errors='replace').read()
-        for m in re.finditer(r'/\*\s*manual:([^*]*(?:\*(?!/)[^*]*)*)\*/\s*\n[A-Za-z_][\w \t\*]*?\b(\w+)\s*\(', t):
-            out[m.group(2)] = m.group(1).strip()
+        for m in re.finditer(r'/\*\s*manual:([^*]*(?:\*(?!/)[^*]*)*)\*/\s*\n((?:[A-Za-z_][^\n{;]*;\s*\n|\s*\n)*)[A-Za-z_][\w \t\*]*?\b(\w+)\s*\([^;{]*\)\s*\{', t):
+            out[m.group(3)] = m.group(1).strip()
     return out
 
 

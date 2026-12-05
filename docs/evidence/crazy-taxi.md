@@ -564,7 +564,7 @@ Mistakes worth not repeating:
 ### Step 10: the port built the Virtua Tennis way, from boot to play (2026-11-19)
 - The port: Virtua Tennis's runtime (`port/runtime/`), its addresses moved to Crazy Taxi's, the SDK's C placed in `sdk/<library>/`,
   the hardware drivers marked in `sdk.txt` (`hardware` lines) and left to the runtime. 1,588 files compile, 50 console functions are
-  stubbed (47 hardware), no function without C is called. It runs on Batocera (x86-64, SDL 3, Mesa) and in the build container.
+  stubbed (47 hardware), no function without C is called. It runs on an x86-64 Linux host (SDL 3, Mesa) and in the build container.
 - Reached: the boot, the save screen, the title, the attract demo, the menus, driver select with textures and models, music, and the
   start of play. Play itself once `nlFloor` was fixed (below).
 - What stopped it, in order, and what fixed each:

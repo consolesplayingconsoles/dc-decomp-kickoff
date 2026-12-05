@@ -109,6 +109,22 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
   it lies inside FUN_8c256b00's range, after its `rts` and literal pool, and is run inline as part of it. Seen while tracing the library
   strip walkers' spills (docs/evidence/sdk.md, 2026-12-03). Not changed.
 
+### Step 5: a test changed to fit a rule, and the trampolines regenerated (2026-12-04)
+- An earlier session added a rule for pass-through trampolines (a routine that tests a pointer, then jumps through it with r4-r7 as they
+  came) and, to make it pass, flipped `test_thunkargs` `test_a_callee_with_a_body_of_its_own_is_as_before` from EQUIVALENT to DIFFERS,
+  then regenerated 94 functions with the rule and dropped 8. All of it was stashed in both repos.
+- The test was restored as it was; with it, the rule's first form failed it: it also took routines that call (`jsr`) and return as
+  pass-on trampolines. Rebuilt narrower: a routine that never calls, leaves by a jump and returns at most on another path
+  (`gen_core.unresolved_thunk`), with a test of its own (`tests/test_gen_guardedthunk`: a guarded jump takes four arguments, a `jsr`
+  runner does not). 13 tests pass, the restored one among them.
+- `consistency.manual_names` missed a `/* manual: */` comment with declarations between it and the definition; fixed with
+  `tests/test_manual` (it failed before). In JSR this changed the manual set: 67 functions left it (malloc among them), 66 joined it.
+- Regenerated with the rule only the functions it changes: 25 trampolines (the `gdFs*` family, syMalloc, free) and malloc after the
+  `manual_names` fix, all Equivalent, into `sdk/shinobi/gen_qv.c`, `sdk/runtime/gen_qw.c` and `gen_qx.c`. `remaining.py` 0 left; the
+  pre-commit hook passes; 7227 functions.
+- Of the earlier session's 46 functions first read as failed, 8 had failed (its new `passed_on`/`narrowed_call` checks); the rest had
+  been regenerated as callers. Calling them all failed was wrong.
+
 ## Step 6: Experience-driven agentic decomp
 
 ### Step 6: hand-written functions from 199 left to none, and what the checker got wrong on the way (2026-11-25)
@@ -341,3 +357,55 @@ Movable build from C, a debug Flycast, no input.
   memory, and the empty block only if it fails on them (`gen_drv.block_fill`, `tests/test_learned_block`). Drawn again: 3 of 36 cases call
   sdMidiGetStat, 124 of 141 instructions. Regenerated with both fixes (`src/gen_np.c`, 2026-12-03): the call, then the read of its status.
   The build with it is the one of 2026-12-03 (step 8); not yet tried on the console.
+
+## Step 10: Native port
+
+### Step 10: from a crash in the sound start-up to the drive that reads nothing (2026-12-04)
+- First run, in the container (headless, `--network none`): a fault in `syG2DmaOpen`, which read 0 at 8C2AF408. The table there is set by
+  `syG2SysInit`, which the game's `syHwInit2` calls on the console; the port's host `syHwInit2` (`port/runtime/game.c`) did not. It now
+  calls `syChainInit` and then `syG2SysInit` (JSR's `game.c` only).
+- Next: every `gdFs` call returned 0 and the game left through `sbExitSystem`, faulting in `syHwFinish` at 0xF4000000. `gdFsInitOvl` had no
+  C and was stubbed. The build's fallback for routines with no C takes SDK source from `build/sdk-source/work/tN`: Sonic Adventure's and
+  Sonic Adventure 2's decomp trees had been staged there as if they were a leaked SDK, one folder per game. `sdk-source/<fn>.c` records
+  only a file's base name, and the container's walk met the Sonic Adventure tree's `shinobi/gdfsif.c` (which never compiled) before the
+  Sonic Adventure 2 one that had been verified. Two errors: a decomp is not an SDK source, and the per-game folders gave the pick a choice.
+- The whole gap was 13 functions with no C that are not hardware: gdFsClose, gdFsStopRd, gdFsInitOvl, mpdrv_check_port,
+  mpdrv_set_bwrite_ns, mpdrv_set_setcond_ns, ovLibClose, pdExecPeripheralServer, buFbrEndFiber, syRtcDateToCount, syRtcGetCountForce,
+  syFree, sySqInit. Written by hand from the disassembly, one `/* manual: */` file each in `sdk/shinobi/`, no other decomp's code taken,
+  and proven with hand cases (dev and holdout): all 13 Equivalent, every instruction run except syRtcGetCountForce's `return -1` that the
+  original cannot reach (52 of 54).
+- Three needed the original's register use to pass, not only its behaviour: sySqInit's last entry is the polygon FIFO loop's ninth page
+  (the original saves the entry's address on the stack before the call; a constant address did not); gdFsStopRd's masked check is a loop
+  (the original keeps -13 and 3 in registers before it, and -13 is in r5 at the abort call) and one `waited` variable serves both waits
+  (so the elapsed count is in r4 and the limit in r5 at the server call). A holdout case for each path the first cases missed (the
+  busy check in the wait, the request ended or taken during the last wait) brought gdFsStopRd to 150 of 150.
+- Build: 1105 files, 0 failed; 2 console functions stubbed (`_fmtout`, `late_DrawSprite2D`), nothing from the SDK fallback.
+- Run: the same exit, now from the sound start-up: `jtSndLibInit` > `FUN_8c0b1c2c` > `FUN_8c0b1b78` > `FUN_8c0b2098` (the game's error exit)
+  > `sbExitSystem` > `syHwFinish`. Under gdb: `gdFsOpen("manatee.drv")` returned no handle; the code goes on to `gdFsGetStat` on it, which
+  answers -10, and exits there (`gen_ck.c:385`). In 60 s it opened `1ST_READ.BIN` 1828 times, `manatee.drv` 522 and `yomikomichu_e.PVR`
+  520, none with success.
+- Cause: `gdFsOpen` is a trampoline through the table at 8C2AF3D8 (set by `gdFsInitOvl`) into the library's own GD-ROM file system, which
+  asks the drive (the boot ROM's vector at 8C0000BC) through a table of 20 calls at 8C2A6E78 (+4 the read: commands 16 PIO, 17 DMA; +56
+  the table of contents, command 19; +16 the status). The port's `bios.c` answers as an idle drive with every command complete and no
+  data: the runtime was written for games that read through ADXF, which `files.c` serves from the data folder; Jet Set Radio also reads
+  through gdFs directly.
+- Method, what cost runs: gdb was started with one signal passed at a time (SIG35, then SIGSEGV) when the Crazy Taxi entries already give
+  the list (`handle SIGSEGV SIGBUS SIGALRM SIGUSR1 SIG34 SIG35 SIG36 nostop noprint pass`) and the exit-routine break; commands given to
+  `gdb -batch -ex "commands ..."` with newlines are read from standard input, not from the argument, so the breakpoint printed nothing
+  (a script file with `-x` works); Docker Desktop does not share the scratch folder under `/private/tmp`, so the script went under
+  `build/`.
+
+### Step 10: a black screen from the runtime drawing an empty polygon buffer (2026-12-04)
+- The game ran with a black screen. With `PORT_DEBUG_PVR=1` every render reported 0 polygons, while the list inits named two buffers in
+  turn (`14C180`, `54C180`). From gdb on the running port (`bufs[]` and the registers printed, then detached): those two held 3 polygons
+  each; two more buffers from the game's start-up (`0C0000`, `4C0000`, one list init each) were still kept, empty; `PARAM_BASE` was 0.
+- `pvr_start_render` (`port/runtime/pvr.c`) draws the buffer whose base is the nearest at or above `PARAM_BASE`. That rule is not the
+  hardware's: it was written from Power Stone 2's layout (its polygons 0x10B100 above the render's base) and carried unchanged to Crazy
+  Taxi and Virtua Tennis, where no older buffer is left behind. Jet Set Radio has the same Kamui as Crazy Taxi and Zombie Revenge (its
+  routines have the same sizes) but sets it up twice, so the empty `0C0000` was the nearest and was drawn every frame.
+- No rule that holds for every game is known, so the default stays and is documented as one. `game.h` takes an optional
+  `GAME_TA_ISP_OFFSET`, the distance from `PARAM_BASE` to the buffer the game fills; Jet Set Radio's is 0x14C180. With it the port shows
+  the "Presented by SEGA" screen (frame 300) and the CRI screen (frames 600, 900). `PROMPT_setup.md` and `PROMPT_boot.md` say how to tell
+  and how to get the value.
+- Method, what cost runs: runs were reported by their frame counts while the screenshots were black. A stall later in the run (no frame
+  ended, the game still running its tasks) was looked at first; the render log would have shown the 0 polygons from the first frame.

@@ -134,7 +134,8 @@ class Ctx:
             return ('e','((int)stk + @@F:%d@@)'%(-s.D))
         if r not in s.R:
             n=int(r[1:])
-            if 4<=n<=7 and getattr(s,'pcalls',0) and getattr(s,'uninit',None):
+            if r in getattr(s,'kept',{}): s.R[r]=s.kept.pop(r)      # set before a call whose code never names it (kept_by): still that value, for the function's own reads
+            elif 4<=n<=7 and getattr(s,'pcalls',0) and getattr(s,'uninit',None):
                 s.uninit(r)                  # a call on this path (pcalls: the calls of the arm being read, not all generated so far) already clobbered it: what is read is the callee's leftover, not the incoming argument (an uninitialised local, as in the original C)
             elif 4<=n<=7: s.R[r]=('s','a%d'%n); s.iuse.add(n)
             elif 8<=n<=14 and getattr(s,'uninit',None) and getattr(s,'wrote_somewhere',set()) & {r}:
@@ -571,15 +572,34 @@ def entry_reads(fname,_open=()):
     return res
 def unresolved_thunk(fname):
     """True when fname only passes its arguments on to a target its code does not name (a jump through a table): the scan of its
-    code says 'pass-through' (callee_arity) and it neither calls nor returns: it jumps away. What such a routine takes is what its
-    target takes, which is not known here. A routine with a body of its own that calls through a pointer is none (Zombie Revenge's
-    task runner: its callers were failed for the scratch values they had in r5-r7)."""
+    code says 'pass-through' (callee_arity) and it never calls: it jumps away, and returns at most on another path (a test of the
+    pointer first, 0 when it is null). What such a routine takes is what its target takes, which is not known here. A routine with a
+    body of its own that calls through a pointer is none (Zombie Revenge's task runner: its callers were failed for the scratch
+    values they had in r5-r7)."""
     try:
         callee_arity(fname)
         if _SCAN.get(fname)!=UNRESOLVED_PT: return False
         mns=[m.group(1) for m in (re.match(r'[0-9a-f]{8} [0-9a-f]{4}\s+(\S+)',l) for l in _listing('--func',fname)[2:]) if m]
-        return bool(mns) and not any(x in ('jsr','bsr','bsrf','rts','rte') for x in mns)
+        if not mns or any(x in ('jsr','bsr','bsrf','rte') for x in mns): return False
+        return 'rts' not in mns or 'jmp' in mns
     except Exception: return False
+_KEPT={}
+def kept_by(fname):
+    """The registers of r4-r7 that a call to fname leaves as they were: its code never names them, and it neither calls nor leaves
+    by a jump, so nothing else runs before it returns. A value the caller set there is still there after the call. The empty set when
+    the code cannot be read or does anything else (Jet Set Radio FUN_8c0dadf0, native port: the loop counter in r7 across the call
+    to FUN_8c0dad04; read as the callee's leftover, the C counted from a local never set)."""
+    if fname in _KEPT: return _KEPT[fname]
+    res=frozenset()
+    try:
+        ins=[m.group(1,2) for m in (re.match(r'[0-9a-f]{8} [0-9a-f]{4}\s+(\S+)\s*(.*)',l) for l in _listing('--func',fname)[2:]) if m]
+        if ins and 'rts' in [x[0] for x in ins] and not any(x[0] in ('jsr','bsr','bsrf','jmp','braf','rte','trapa','ldc','ldc.l') or x[0].startswith('.') for x in ins):
+            named=set(re.findall(r'\br(\d+)\b',' '.join(x[1].split(';')[0] for x in ins)))
+            res=frozenset('r%d'%n for n in range(4,8) if str(n) not in named)
+    except Exception:
+        res=frozenset()
+    _KEPT[fname]=res
+    return res
 _UNREAD={}
 def passed_unread(fname,at,callee):
     """The argument registers (r4-r7, fr4-fr11, a set of names) that the original code of fname writes for the call at address at
@@ -1954,6 +1974,7 @@ def _run(name,passthru=False,frame=False,flat=False):
             p_=ex(c.gi('r4')); n_=ex(c.gi('r5')); t=fresh(False); k=fresh(False)
             emit('int %s = 1;'%t); emit('int %s;'%k)
             emit('for (%s = 0; %s < (int)%s; %s++) { if (*(unsigned char *)(%s + %s) != 0) { %s = 0; break; } }'%(k,k,n_,k,p_,k,t))
+            c.kept={}
             for n_r in range(1,8): c.R.pop('r%d'%n_r,None)
             c.R['r0']=('e',t); return
         if fname in ('_quick_odd_mvn','_quick_evn_mvn','_quick_mvn','_slow_mvn'):
@@ -2251,7 +2272,7 @@ def _run(name,passthru=False,frame=False,flat=False):
         if sret:
             if tail: raise Skip('structure returned by a tail call')
             c.blocks[-1].append('*(Stk%d *)(%s) = %s;'%(sret,hidden,call))
-            c.lastcall=None; c.ncalls+=1; c.pcalls+=1
+            c.lastcall=None; c.ncalls+=1; c.pcalls+=1; c.kept={}
             for n in range(1,8): c.R.pop('r%d'%n,None)
             for n in range(0,12): c.FR.pop('fr%d'%n,None)
             c.R['r0']=DIRTY; c.fpul=None
@@ -2262,6 +2283,11 @@ def _run(name,passthru=False,frame=False,flat=False):
         c.blocks[-1].append('%s %s = %s;'%('float' if isf else 'int',t,call))
         c.lastcall=None if ind else (c.blocks[-1],len(c.blocks[-1])-1,t,fname)
         c.ncalls+=1; c.pcalls+=1
+        held={}                              # r4-r7 the callee's code never names (kept_by): a constant or a variable set before the call is still there. Kept apart
+        for r_ in (() if ind else kept_by(fname)):         # from c.R: a later call gets no argument from it (tests/test_gen_leftover), only the function's own reads do
+            v_=c.R.get(r_,getattr(c,'kept',{}).get(r_))
+            if isinstance(v_,int) and not isinstance(v_,bool) or (isinstance(v_,tuple) and len(v_)==2 and v_[0] in ('s','e') and re.fullmatch(r'[A-Za-z_]\w*',str(v_[1]))): held[r_]=v_
+        c.kept=held
         for n in range(1,8):
             c.R.pop('r%d'%n,None)
         for n in range(0,12): c.FR.pop('fr%d'%n,None)
@@ -2349,6 +2375,7 @@ def _run(name,passthru=False,frame=False,flat=False):
     # ---- machine state ----
     def regs_state(): return (dict(c.R),dict(c.FR),c.fpul,dict(c.stack),c.macl,c.D,list(c.pend),(c.sz,c.swapped,dict(c.XF)),c.pcalls)
     def set_regs(st):
+        c.kept={}                            # a value kept across a call (kept_by) is followed in a straight line only
         c.R,c.FR,c.fpul,c.stack,c.macl,c.D,c.pend=dict(st[0]),dict(st[1]),st[2],dict(st[3]),st[4],st[5],list(st[6])
         if len(st)>7: c.sz,c.swapped,c.XF=st[7][0],st[7][1],dict(st[7][2])
         if len(st)>8: c.pcalls=st[8]
