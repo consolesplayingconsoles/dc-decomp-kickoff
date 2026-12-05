@@ -1,7 +1,17 @@
 # Step 10: native port
 
 The runtime the game is linked with lives in the repo's `port/` (`port/runtime/`, `port/third_party/`); the tools that build and
-check the port are here. Setting a game's port up is [PROMPT_setup.md](PROMPT_setup.md), for an agent.
+check the port are here.
+
+Step 10 is three tasks, done in this order. Each is a task of its own: one prompt, given to an agent as it is, with the state it
+starts from and the state it ends at. A task starts only when the one before it reached its end; one that finds the earlier state
+wrong stops and says so, it does not redo the earlier task inside itself.
+
+| task | prompt | starts from | ends at |
+|---|---|---|---|
+| 1. setup | [PROMPT_setup.md](PROMPT_setup.md) | the proven C, `port/` as the kickoff copied it | `game.h`, `game.c`, `nlib.c` right for this game |
+| 2. build | [PROMPT_build.md](PROMPT_build.md) | a `port/` set up | the program links; what the build left out is read and explained |
+| 3. boot | [PROMPT_boot.md](PROMPT_boot.md) | a program that links | the game reaches its first screens with a picture and takes input |
 
 | tool | what it does |
 |---|---|

@@ -1,17 +1,23 @@
-# Prompt: setting up the native port for this game (step 10)
+# Prompt: setting up the native port for this game (step 10, task 1 of 3: setup)
 
-Give this to an agent as it is. It is self-contained; the agent needs no other briefing.
+Give this to an agent as it is. It is self-contained; the agent needs no other briefing. Step 10 is three tasks in order, each a
+task of its own: setup (this one), build ([PROMPT_build.md](PROMPT_build.md)), boot ([PROMPT_boot.md](PROMPT_boot.md)).
 
 ---
 
-Set up `port/` so that this game's proven C (`src/`, `sdk/<library>/`) builds into the native program and starts. The runtime in
+**Starts from:** the game's proven C and a `port/` as the kickoff copied it. **Ends at:** `port/runtime/game.h`, `game.c` and
+`nlib.c` right for this game. Building and running are the next tasks, not this one.
+
+Read first what other ports found: every "Step 10" entry of the evidence, whatever the game
+(<https://github.com/consolesplayingconsoles/dc-decomp-kickoff/tree/main/docs/evidence>).
+
+Set up `port/` so that this game's proven C (`src/`, `sdk/<library>/`) can be built into the native program. The runtime in
 `port/runtime/` is the skill's, the same for every game, except two files that are this game's: `game.h` (its addresses and the
 file it runs) and `game.c` (host versions of its console-only library functions). Everything you decide lands in those two files,
 or in removing `nlib.c`. The tools in `tools/10-port/` are not edited here: a thing they get wrong is reported, and fixed in the skill
 with a test.
 
-Read first: `port/README.md` (what each runtime file is, the commands), `tools/10-port/README.md`, and the "Debugging the native
-port" section of `AGENTS.md`. Run from the repo root. The build and every run are the user's: ask before each, and say what it is for.
+Read too: `port/README.md` (what each runtime file is, the commands) and `tools/10-port/README.md`. Run from the repo root.
 
 1. **game.h, the addresses.** `python3 tools/10-port/game_h.py --write`. It reads them from the code once steps 1-2 named the SDK
    (`_INITSCT`, `syHwInit`, `syIntInit`, `kmiInterruptHandlerSH`, the division helpers), and prints each with the instruction it
@@ -37,19 +43,12 @@ port" section of `AGENTS.md`. Run from the repo root. The build and every run ar
 4. **nlib.c.** Only for a game built on the NAOMI library (an `nl` function in `functions.txt`); without it, remove the file. With it,
    its constants are those of the game the runtime was first brought up on: find each as the same library variable or table in
    this game, by matching the library functions that use it, and say which function showed each.
-5. **The build** (the user's, or with their word): `port/README.md` has the command. Read its summary, not just its exit code:
-   - files that failed to compile (`build/native/errors.txt`): each with its first error;
-   - the stubbed console functions (`build/native/census.txt`): a function of the game's own code (not the library) stubbed means
-     it has no C; say which, and why it has none (`python3 tools/5-generated/classify.py <name>`);
-   - the names the game's C shares with the host's C library (the build's "host libc" lines): the game's own definition wins and is
-     renamed `game_<name>`, so the game calls its own routine (its heap, its `memcpy`, its printf); `setjmp` and `longjmp` stay the
-     host's. A name the game calls without C for it goes to the host's (the census's "host libc"). Check each against the rule: a
-     name that should be the host's and is the game's, or the other way, is a tool fix, reported, not a setting.
-6. **The disc's files** into the folder the program reads, once: `python3 tools/10-port/extract_disc.py "$GDI"`.
-7. **A first run** (the user's, or with their word), in the container with `--init` and a time limit (`port/README.md`). A run that
-   ends is not a run that passed: read the log's last lines. A fault prints host addresses; `tools/10-port/where.sh` (in the
-   container) turns them into functions and source lines. Stop at the first fault and report it: the cause goes back to the step
-   that made it (the C, a value here), not to a patch in the runtime.
+
+One `game.h` value is not known at setup: `GAME_TA_ISP_OFFSET`. `pvr.c` draws, at each render, the polygon buffer nearest at or
+above `PARAM_BASE`; that is a default from one layout (Power Stone 2's), right for Crazy Taxi and Virtua Tennis too. Leave the
+value undefined. It is set in the boot task when a run shows the default takes a wrong buffer (Jet Set Radio: its library is set
+up twice, and an empty buffer from the first set-up was the nearest): with `PORT_DEBUG_PVR=1` the renders report 0 polygons while
+the list inits name other buffers, and the value is a list init's base minus the render's base, both printed by that switch.
 
 Rules: write only `port/runtime/game.h` (through `game_h.py`, then by hand for what it could not find), `port/runtime/game.c`
 (removals), and remove `port/runtime/nlib.c` when the game has no NAOMI library. No edit of the runtime's other files or of the
@@ -57,5 +56,4 @@ tools, no new script, no git.
 
 Report: a table, one row per `game.h` value (value, where it came from: the tool's instruction or how you found it by hand), then
 `GAME_BOOT` (the file, and that its bytes equal the repo's `1ST_READ.BIN`), the functions removed from `game.c`, `nlib.c` (removed,
-or its constants with the functions that showed them). Under it: the build's failures, stubs and host libc names, the first run's
-last lines, and what is not done. Short.
+or its constants with the functions that showed them). Under it: what is not done. Short. The next task is the build.

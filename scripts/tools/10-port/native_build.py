@@ -236,7 +236,8 @@ def high_literals(t):
     """an absolute address above 2 GB (0x8C..., 0xFF...) written as a literal: x86-64 encodes it as a sign-extended 32-bit
     displacement, which reaches 0xFFFFFFFF8.......  Inside a function's body each such literal goes through port_k(), which
     keeps it in a register, zero-extended. Outside one (a data table) it stays: an initializer must be a constant; a macro's
-    body is wrapped, since it is used inside functions. A
+    body is wrapped, since it is used inside functions, on every line of it: the lines after a `\\` at the end are body too
+    (Jet Set Radio FUN_8c03a63c, native port: an address on a macro's second line stayed as it was and the port faulted). A
     hardware register's address stays a constant too: mmio_calls() needs it in the IR. `case` labels are left alone"""
     from sdk_place import definitions
     inside = [False] * (t.count('\n') + 1)
@@ -245,8 +246,10 @@ def high_literals(t):
             if k < len(inside):
                 inside[k] = True
     out = []
+    more = False                                            # the line before was a macro's and ended in a backslash
     for k, line in enumerate(t.split('\n')):
-        macro = re.match(r'\s*#\s*define\b', line)          # a macro's body ends up inside the functions that use it
+        macro = more or re.match(r'\s*#\s*define\b', line)  # a macro's body ends up inside the functions that use it
+        more = bool(macro) and line.rstrip().endswith('\\')
         if macro or (inside[k] and line[:1] in (' ', '\t') and not re.match(r'\s*case\b', line) and not re.match(r'\s*#', line)):
             line = HIGH.sub(lambda m: m.group(0) if is_mmio(int(m.group(1), 16)) else 'port_k(%s)' % m.group(1), line)
         out.append(line)

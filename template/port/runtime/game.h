@@ -49,4 +49,8 @@
 /* #define GAME_MAIN_MODE         0x00000000u */
 /* #define GAME_HUD_MODE          1 */
 
+/* pvr.c: the distance from PARAM_BASE to the buffer the game fills for that render (TA_ISP_BASE at its list init), for a
+   game where the default (the nearest buffer at or above PARAM_BASE) takes a wrong one. PORT_DEBUG_PVR prints both */
+/* #define GAME_TA_ISP_OFFSET     0x00000000u */
+
 #endif

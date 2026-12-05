@@ -7,6 +7,8 @@ recheck and rebuild in keep.py) leave it alone. No game data, no compiler. Stdli
                     marked     the comment right above the definition: the reason is found, and manual_names lists it
                     unmarked   a function without the comment, or one whose comment belongs to the function before it: None
                     multiline  a reason over two lines is found whole
+                    declared   declarations between the comment and the definition: the definition is the one marked, not
+                               a function the file only declares (its own C elsewhere was refused as written by hand)
                     tools      shrink.py, hoist.py and keep.py ask consistency.manual_names() and skip what it lists
 """
 import unittest
@@ -86,6 +88,16 @@ class TestManual(unittest.TestCase):
                 bad.append('tools: %s does not ask manual_names()' % rel)
         if bad:
             self.fail('[ERROR] manual check failed:\n' + '\n'.join(bad))
+
+    def test_a_declaration_after_the_comment_is_not_the_marked_function(self):
+        text = '/* manual: by hand */\nchar *alloc(int);\nint other(void);\n\nint saver(int a)\n{\n    return alloc(a) != 0;\n}\n'
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, 'src'))
+        with open(os.path.join(tmp, 'src', 'a.c'), 'w') as f:
+            f.write(text)
+        os.chdir(tmp)
+        self.assertEqual(sorted(consistency.manual_names()), ['saver'], 'the definition is marked, not the functions it declares')
 
 
 if __name__ == '__main__':
