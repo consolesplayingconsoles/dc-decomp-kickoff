@@ -76,6 +76,8 @@ static uint32_t port_keys_held(unsigned long frame);
 #define PDD_DGT_KR (1u << 7)
 #define PDD_DGT_TY (1u << 9)
 #define PDD_DGT_TX (1u << 10)
+#define PDD_DGT_TR (1u << 16)
+#define PDD_DGT_TL (1u << 17)
 #define PAD_SUPPORT 0x000F06FEu
 
 static void read_controller(void)
@@ -142,6 +144,14 @@ static void read_controller(void)
         if (port_frames >= port_press_frame + 1000 && port_frames < port_press_frame + 1010)
             on |= PDD_DGT_KD;
     }
+    /* the triggers as buttons too: the pad library sets a trigger's bit in the button word from its travel, pressed from 0xC0
+       up and released from 0xA0 down (its levels at start), beside the analog value; a game reads either (Crazy Taxi the
+       values, Jet Set Radio the bits) */
+    static int l_held, r_held;
+    l_held = l >= 0xC0 ? 1 : l <= 0xA0 ? 0 : l_held;
+    r_held = r >= 0xC0 ? 1 : r <= 0xA0 ? 0 : r_held;
+    if (l_held) on |= PDD_DGT_TL;
+    if (r_held) on |= PDD_DGT_TR;
     x = x < -128 ? -128 : x > 127 ? 127 : x;
     y = y < -128 ? -128 : y > 127 ? 127 : y;
     p->id = 1;                 /* the device type, nonzero while connected: padUnplugCheck pauses the match when it reads 0 */

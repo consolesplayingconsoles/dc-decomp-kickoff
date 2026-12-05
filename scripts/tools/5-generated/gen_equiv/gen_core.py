@@ -8,6 +8,13 @@ import sh4sim
 import shdis
 import shcruntime
 BIN=open('1ST_READ.BIN','rb').read(); BASE=int(open('BASE').read().strip(),16)
+PRINTF_LIKE=('nlPrintf','printf','sprintf','nlSprintf')
+def printf_like(fname):
+    # a callee that takes a format and a variable list. The game's own copy of a C library function may be named game_<name>
+    # (a native port's setup names it so, apart from the host's): game_sprintf is sprintf
+    return fname in PRINTF_LIKE or (fname.startswith('game_') and fname[5:] in PRINTF_LIKE)
+
+
 def is_device_addr(a):
     """A constant address outside main RAM (in any mirror): a device register, the BIOS or the on-chip ones. Reads and writes there are
     effects and have an order; the C writes them as volatile accesses (a plain load is scheduled by the compiler)."""
@@ -1919,7 +1926,7 @@ def _run(name,passthru=False,frame=False,flat=False):
     try: CALLC=call_constants(ins,addr2idx)        # a callee loaded into a register in another block
     except Exception: CALLC={}
     def ind_variadic_hint(fname):
-        return fname in ('nlPrintf','printf','sprintf','nlSprintf')
+        return printf_like(fname)
     def note_span(n,d,sr):
         # a block copy reads n bytes from its source and writes n to its destination, but only their first addresses appear in the C:
         # the stack words counted from the C would stop at the first (hudFontNumPut, Virtua Tennis: a 12-byte point copied from the caller's area)

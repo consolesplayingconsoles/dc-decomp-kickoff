@@ -87,9 +87,10 @@ LIBC = set('memcpy memmove memset memcmp strlen strcpy strncpy strcmp strncmp st
 
 
 def by_name(name):
-    """the library a name says, or None"""
+    """the library a name says, or None. The game's own copy of a C library function may be named game_<name> (a native port's
+    setup names it so, apart from the host's): it is still that library function"""
     bare = name.lstrip('_')
-    if name in LIBC:
+    if name in LIBC or (name.startswith('game_') and name[5:] in LIBC):
         return 'runtime'
     for lib, pat in PREFIX:
         if re.match(pat, bare):
