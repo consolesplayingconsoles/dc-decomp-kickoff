@@ -724,7 +724,7 @@ def grow(name,runs,V,rng,HOT,budget=int(os.environ.get('GEN_BUDGET','1200'))):
             prev='%08X'%((a-4)&0xffffffff)          # the neighbour's second word lies on this word: set it to the same value
             if prev in e['poke']: e['poke'][prev]=e['poke'][prev][:8]+struct.pack('<I',v).hex()+e['poke'][prev][16:]
         else:
-            slots=[('regs',k) for k in e.get('regs',{}) if not k.startswith('fr')]+[('call',i) for i in range(len(e.get('calls',[])))]
+            slots=[('regs',k) for k in e.get('regs',{}) if not k.startswith('fr') and k!='vbr']+[('call',i) for i in range(len(e.get('calls',[])))]
             if not slots: continue
             kind,k=rng.choice(slots)
             if kind=='regs': e['regs'][k]='%08X'%v
@@ -770,6 +770,7 @@ def never_returns(name):
     except Exception: return False
 DEADLINE=[None]      # set when a function's drawing starts (tests); pick and grow stop at it
 GBR_AREA=0x0C9C0000  # the global base register's area in a drawn case: 1 KB of RAM, the reach of @(disp,gbr)
+VBR_AREA=0x0C9D0000  # the vector base register in a drawn case of a function that reads it: RAM, so a handler stored at an offset from it is a write the case keeps
 STEPS=[None]         # the step cap of the original's runs while drawing: max(100000, size*60), or CHECK_STEPS on the retry
 CHECK_STEPS=2000000  # what the check itself allows a run by default (tools/sim/sh4sim.py)
 LONG_STEPS=20000000  # the retry's cap: a fixed loop past the check's default gets cases that carry their own limit
@@ -967,6 +968,7 @@ def tests(name,c,src):
             return {'dev':ch[0::2][:18],'holdout':ch[1::2][:18]}
     ip=sorted(c.iuse); fp=sorted(c.fuse)
     uses_gbr='_builtin_get_gbr' in src
+    uses_vbr='_builtin_get_vbr' in src
     loopy=c.has_loop or has_back_goto(src)
     addr_params=address_params(c.mem_addrs,getattr(c,'draw_src',None) or src)
     basemap={}
@@ -1050,6 +1052,7 @@ def tests(name,c,src):
             if uses_gbr:            # GBR on RAM, filled like other memory: left 0, @(0,gbr) wrote device memory and the case was thrown out (nlSetPaletteData)
                 d['gbr']='%08X'%GBR_AREA
                 poke['%08X'%GBR_AREA]=struct.pack('<256I',*[rng.choice(pool) for _ in range(256)]).hex()
+            if uses_vbr: regs['vbr']='%08X'%VBR_AREA      # VBR on RAM: left 0, a store at an offset from it lands in the boot ROM range and the case is dropped
             if regs: d['regs']=regs
             if c.ncalls or c.tail:
                 d['calls']=[dict({'r0':'%08X'%rng.choice(pool),'fr0':'%08X'%rng.choice(answers)},      # fr0 too: a callee that returns a float answers there
@@ -1102,8 +1105,15 @@ def tests(name,c,src):
     except Exception: found=[]
     if found:
         LAST['holdout_independent']=False
-        return {'dev':found[0::2] or found,'holdout':found[1::2] or found}
+        return rescue_split(found)
     raise Skip('the original does not finish on the cases')
+def rescue_split(found):
+    """The rescued cases as {dev, holdout}: each distinct case once, alternately development and held out. One case is a development
+    case and nothing is held out: a copy of it in the holdout would be a held-out set that checks nothing new."""
+    seen=[]
+    for d in found:
+        if d not in seen: seen.append(d)
+    return {'dev':seen[0::2],'holdout':seen[1::2]}
 ASMW={      # instructions with no intrinsic, as SHC inline assembly functions (#pragma inline_asm): name -> (return type, parameters, assembly lines)
  'iaFscaS':('float','int a',["LDS R4,FPUL",".DATA.W H'F0FD"]),                       # fsca fpul,dr0: the sine, in fr0
  'iaFscaC':('float','int a',["LDS R4,FPUL",".DATA.W H'F0FD","FMOV FR1,FR0"]),         # and the cosine, from fr1

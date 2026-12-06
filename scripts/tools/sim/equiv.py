@@ -348,6 +348,25 @@ def instruction_total(exe, base, start, size, body_start=None):
     return sorted(shdis.reachable(exe, base, start, start + size, lo=body_start))
 
 
+def unreached_effects(exe, base, total, seen):
+    """The instructions of total (the function's) that no case ran and that do something a caller can see: a call (jsr, bsr, bsrf, a
+    jump through a register), a store that is not to the function's own frame through r15, a cache operation. Asked when a check
+    compared nothing: with none left, the function does nothing observable (a delay loop); with any, the cases stopped before the part
+    that does the work."""
+    import shdis
+    out = []
+    for a in total:
+        if a in seen:
+            continue
+        text = shdis.decode(struct.unpack_from('<H', exe, a - base)[0], a)[0]
+        op = text.split()[0]
+        if op in ('jsr', 'bsr', 'bsrf', 'jmp', 'pref', 'ocbi', 'ocbp', 'ocbwb', 'tas.b'):
+            out.append(a)
+        elif ',@' in text and not op.startswith(('mac.', 'tst.')) and not re.search(r',@-?\(?(\d+,)?r15\)?$', text):
+            out.append(a)
+    return out
+
+
 def unrun_text(total, seen, most=8):
     """'not run: 8c01000a-8c01000e (3), ...': the instructions of total (the function's, sorted) that no case ran, as ranges of
     consecutive instructions with their count, at most `most` of them; '' when every one ran. The count of instructions run does not
@@ -1289,11 +1308,18 @@ def main(argv):
             ok, why = False, ('every case depends on the caller\'s stack (the original reads a word of its frame it never set): nothing compared' if not regs_aside else
                               'every case depends on the caller\'s stack or registers (the original reads a frame word, r8-r14 or fr12-fr15 it never set): nothing compared')
         results[fn] = (ok, why or '%d cases (%s), %s%s' % (n, ', '.join('%d %s' % (v, k) for k, v in counts.items()), covtext, aside))
-        # Nothing gates: a function that passes is Equivalent, whatever its cases covered. The coverage is evidence (docs/equivalent.md) and the
-        # total over all of them is the quality figure the status and the badge show.
+        # Coverage does not gate: a function that passes is Equivalent, whatever its cases covered. The coverage is evidence (docs/equivalent.md)
+        # and the total over all of them is the quality figure the status and the badge show. One thing does: a check that compared nothing
+        # while calls or stores of the function were never run (below).
         if ok and total and len(total) > 6 and not observed and not rets.get(fn, ['r0']):     # a void C and an original that does nothing observable: nothing was compared
             covtext = '0 of %d instructions (nothing compared: no case showed a write, a call, a device access, a cache operation or a change of SR, and the C returns nothing)' % len(total)
-            results[fn] = (True, '%d cases (%s), %s%s' % (n, ', '.join('%d %s' % (v, k) for k, v in counts.items()), covtext, aside))
+            effects = unreached_effects(exe_bytes, base, total, seen)
+            if effects:                              # the cases stopped before the part that does the work: any C would have passed
+                ok = False
+                results[fn] = (False, 'nothing compared: no case showed a write, a call, a device access, a cache operation or a change of SR, the C returns nothing, '
+                                      'and no case ran %d of its calls and stores (%s)' % (len(effects), unrun_text(effects, ())[len('not run: '):] or '%08x' % effects[0]))
+            else:
+                results[fn] = (True, '%d cases (%s), %s%s' % (n, ', '.join('%d %s' % (v, k) for k, v in counts.items()), covtext, aside))
         if ok:
             unrun[fn] = unrun_text(total, seen)
             evidence[fn] = (start, size, cfile, counts,
