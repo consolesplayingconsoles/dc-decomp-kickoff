@@ -74,11 +74,13 @@ pools and without the padding after the last return). An instruction no case ran
 
 Measured on Crazy Taxi (2026-10-21): the cases run 82.7% of the instructions of the 2,667 functions found Equivalent (hand-written
 code ran 98% of its instructions, generated code lower; random inputs cannot get through a chain of guards, so the first cases stop at
-the first guard). There is **no gate**: a function that passes is done, however much the cases ran. The quality figure is the
+the first guard). Coverage is **no gate**: a function that passes is done, however much the cases ran. The quality figure is the
 **total test coverage**: instructions the cases ran, summed over every Equivalent function, divided by their instructions
 (`tools/progress.py` prints it and the badge states it). Each function's own figure stays in `docs/equivalent.md`; a function with
 nothing to compare (it returns nothing and no case showed a write, a call or a device access) passes with "0 of N" and counts as done
-with no coverage.
+with no coverage, when it has nothing to show: a delay loop, every instruction run. When calls or stores of the function were never
+run (the cases stopped at a guard before them), any C would have passed, so the check fails with "nothing compared" and names those
+instructions, until a case runs them. Stores to the function's own frame through r15 are not counted.
 
 ### Reads of memory the original does not read
 The simulator gives 0 for every byte of RAM a case did not set, so C that reads the wrong struct offset, or a global the original never touches, agrees with the original whenever that memory is 0. A console holds leftovers there, an emulator usually zeros. `python3 tools/5-generated/overreads.py src/<file>.c` reruns every case on both sides with unused RAM filled with junk (each byte a function of its address; the stack stays 0) and lists the functions that now differ. It is a report: Equivalent keeps its meaning and nothing is recorded. It also says how many cases read unset memory at all; where that is near zero (Crazy Taxi's hand-written files: 3 of about 600), a clean result says the cases already set what the function reads, not that the C is right. A case where the original itself stops on junk is skipped.

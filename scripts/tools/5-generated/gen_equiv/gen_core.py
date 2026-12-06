@@ -1768,7 +1768,9 @@ def _run(name,passthru=False,frame=False,flat=False):
             nm={'ocbi':'iaOcbi','ocbp':'iaOcbp','ocbwb':'iaOcbwb'}[mn]; c.protos[nm]=('void *',)
             emit('%s((void *)%s);'%(nm,ex(c.gi(a[0].strip('@'))))); return
         if mn=='movca.l':
-            c.protos['iaMovca']=('int','void *'); emit('iaMovca(%s, (void *)%s);'%(ex(c.gi('r0')),ex(c.gi(a[1].strip('@'))))); return
+            p_=ex(c.gi(a[1].strip('@')))
+            c.mem_addrs.append(('e',p_))      # a store like any other: the drawer gives the pointer RAM (recorded nowhere, it was drawn as a number and every case dropped)
+            c.protos['iaMovca']=('int','void *'); emit('iaMovca(%s, (void *)%s);'%(ex(c.gi('r0')),p_)); return
         if mn=='fschg': c.sz=not c.sz; return
         if mn=='frchg':
             if c.swapped and c.FR and not c.sz:      # leaving the back bank after writing registers into it: the matrix keeps them
