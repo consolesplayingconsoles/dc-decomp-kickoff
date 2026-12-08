@@ -165,7 +165,8 @@ def main():
     import classify                                    # a function with no C form is done apart (progress.py counts it so): it is not part of what is left
     import shcruntime
     ncf = {}
-    notfn = classify.not_functions(exe, base, undone, reasons=ncf)      # likely no functions: listed below, to be removed or made `D`
+    asked = set(undone)                                # judged: the functions not done; where a function is: every listed one (a branch
+    notfn = classify.not_functions(exe, base, funcs, lambda x: x not in asked, ncf)      # to a done function goes to a function). Likely no functions: listed below, to be removed or made `D`
     undone = [(a, sz, n) for a, sz, n in undone if not (shcruntime.is_runtime(n) or ncf.get(n))]
     out = subprocess.run([sys.executable, os.path.join(here, 'classify.py')] + [n for _, _, n in undone],
                          capture_output=True, text=True).stdout.splitlines()

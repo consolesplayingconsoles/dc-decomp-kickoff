@@ -507,3 +507,23 @@ that a game was affected.
   (the "loaded" word as an address handed on) and `classify.py`'s search back from a call for its register. They read reached
   instructions only now (`tests/test_poolreach`). The build's tools already did. Left as they are: the two that read bytes where no
   walk exists (unlisted gaps, seeding before a function list). Made-up code only; not run on a game.
+
+### 3.1: the fixes before the release (2026-12-08)
+
+- What a callee takes was read from its listing in a straight line, pool words included. A constant in a pool the code branches over
+  can decode as an instruction: one that reads r1 as it came in is the mark of a routine that saves the caller's registers, which
+  counts only its buffer. Jet Set Radio's cache-discard routine reads r4 and r5 and counted no arguments for that reason, so its
+  caller, the loader of the console's loading-screen stop, was written with none (the Step 9 entry of 2026-12-01). The scan reads
+  only the instructions the code reaches (`gen_core._reached_lines`, `tests/test_arity_poolwords`). On Jet Set Radio's 7,265
+  functions the count changes for 63, and for 29 of them it goes from none to some. C written before is as it was: nothing was
+  generated again.
+- A wrapper that hands an argument register on untouched sets nothing for the call, on either side, so the call was compared on
+  nothing and a C declared with fewer parameters passed (Jet Set Radio's record getters written `(void)`, the Step 9 entry of
+  2026-11-26). At a call with no mocked call before it, a register neither side set that the callee's code reads for certain is
+  the function's own argument, and its C needs a parameter for it (`equiv.passed_on`, `tests/test_equiv_passedon`). Made-up code
+  only: which proven functions fail it was not measured, and a proof stands until the function is checked again.
+- The walk's fix for a branch that lands on a delay slot had no test of its own (`tests/test_walk_delayslot`, seen to fail on a copy
+  of `shdis.py` without the fix).
+- `remaining.py` asked "is this entry likely no function" with only the functions still to do as the places a function is, so a
+  routine with no C form that branches to a function already proven was listed for removal; `progress.py` asked with every listed
+  function and did not list it. Both ask the same way now (`tests/test_remaining_donetarget`).
