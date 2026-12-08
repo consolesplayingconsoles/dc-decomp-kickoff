@@ -79,12 +79,14 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-10-16 | [Zombie Revenge](https://github.com/consolesplayingconsoles/zombie-revenge-decomp) | ![Zombie Revenge progress](https://raw.githubusercontent.com/consolesplayingconsoles/zombie-revenge-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#zombie-revenge) |
 | 2026-11-12 | [Power Stone](https://github.com/Subarasheese/powerstone-decomp) | ![Power Stone progress](https://raw.githubusercontent.com/Subarasheese/powerstone-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone) |
 | 2026-11-16 | [Power Stone 2](https://github.com/Subarasheese/powerstone2-decomp) | ![Power Stone 2 progress](https://raw.githubusercontent.com/Subarasheese/powerstone2-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone-2) |
+| 2026-11-24 | [Jet Set Radio](https://github.com/consolesplayingconsoles/jet-set-radio-decomp) | ![Jet Set Radio progress](https://raw.githubusercontent.com/consolesplayingconsoles/jet-set-radio-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#jet-set-radio) |
 
 ### In progress 
 
 | Started | Game | Status | Notes | Evidence |
 |---|---|---|---|---|
 | 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | ![Sonic Adventure progress](https://raw.githubusercontent.com/consolesplayingconsoles/sonic-adventure-decomp/main/badges/progress.svg) | A matching decomp. | [Evidence](docs/evidence.md#sonic-adventure) |
+| 2026-12-07 | [Rayman 2: The Great Escape](https://github.com/Subarasheese/ray2dc-decomp) | ![Rayman 2 progress](https://raw.githubusercontent.com/Subarasheese/ray2dc-decomp/main/badges/progress.svg) |  |  |
 
 ### Experiments
 
