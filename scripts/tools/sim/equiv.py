@@ -544,7 +544,11 @@ def compared_arity(cfile, table):
     canon = lambda t: 0x0C000000 | (t & 0x1FFFFFFF) if 0x0C000000 <= (t & 0x1FFFFFFF) < 0x0D000000 else t      # callview looks a call up by this address: a game linked at 8C... (the cached mirror) keys the same
     arity = {canon(table[n]): a for n, a in prototypes(cfile).items() if n in table}
     stackn = {canon(table[n]): k for n, k in stack_args(cfile).items() if n in table and k}
-    for n, (ni, nf, sw) in definitions().items():
+    defs = definitions()
+    NOSTACK.clear()
+    if os.path.exists('tests/equivalent.txt'):
+        NOSTACK.update(no_stack_callees(table, defs, set(open('tests/equivalent.txt').read().split())))
+    for n, (ni, nf, sw) in defs.items():
         key = canon(table[n]) if n in table else None
         if key is None:
             continue
@@ -712,11 +716,24 @@ def fmt_words(ptr):
     return n
 
 
+NOSTACK = set()    # the callees whose proven C takes no argument on the stack (no_stack_callees), set by compared_arity
+
+
+def no_stack_callees(table, defs, proven):
+    """The addresses of the functions that are proven and whose definition takes no word on the stack. definitions() leaves out
+    variadic and unprototyped ones. A caller's own prototype says nothing: it is the C under test."""
+    return {0x0C000000 | (table[n] & 0x1FFFFFFF) for n, (ni, nf, sw) in defs.items() if not sw and n in proven and n in table}
+
+
 def pushed_words(call):
     """How many words from SP the original pushed (after its prologue) for one call: the run of pushed words at the top of the stack.
-    A word it pops back into the register it pushed from after the call is a spill around the call (sh4sim `stackspill`), not an argument."""
+    A word it pops back into the register it pushed from after the call is a spill around the call (sh4sim `stackspill`), not an argument. For a callee that takes no argument on the stack
+    (NOSTACK) so is a word it reads back in any way (`stackread`): by offset, or popped into another register."""
     n = 0
     spill = call.get('stackspill') or []
+    to = int(call.get('to') or '0', 16)
+    if (0x0C000000 | (to & 0x1FFFFFFF)) in NOSTACK:
+        spill = [a or b for a, b in zip(spill, call.get('stackread') or [])]
     for k, v in enumerate(call.get('stackpush') or []):
         if not v or (k < len(spill) and spill[k]):
             break
@@ -857,6 +874,37 @@ def dropped(call, orig, key, wkey, values):
     return [UNSET if k < len(orig[wkey]) and orig[wkey][k] and not call[wkey][k] else v for k, v in enumerate(values)]
 
 
+OWN_PARAMS = [None]     # the prototype of the function being checked, from its own file (prototypes), set by main: passed_on reads it
+
+
+def passed_on(xs, ys):
+    """Why the C takes too few arguments, or '': at a call with no mocked call before it, an argument register neither side set
+    still holds what the function's own caller put there, and when the callee's code reads it for certain (orig_reads_sure) the
+    function hands its argument on. Its C needs a parameter for that register. Declared with fewer, it compiled to the same code
+    and the call showed the same value on both sides; callers written against it passed nothing, and on the hardware the callee
+    read a leftover (Jet Set Radio: one-line record getters written `(void)`, an address as the id their search looked for)."""
+    own = OWN_PARAMS[0]
+    if own is None or len(own) > 2:
+        return ''
+    for i, c in enumerate(xs):
+        chg = c.get('chg')
+        if c.get('later') or not chg or i >= len(ys):
+            continue
+        mine = ys[i].get('chg') or []
+        try:
+            to = int(callview(c['to'], [], [], {})[0], 16)      # the address as READS_NAME keys it
+        except (TypeError, ValueError):
+            continue
+        rd = orig_reads_sure(to)
+        if not rd:
+            continue
+        for k in range(own[0], min(4, len(chg))):
+            if not chg[k] and not (k < len(mine) and mine[k]) and 4 + k in rd:
+                return ('arguments: r%d is handed on to %s as it came in, which reads it, and the C takes %d integer argument%s'
+                        % (4 + k, READS_NAME.get(to, '%08X' % to), own[0], '' if own[0] == 1 else 's'))
+    return ''
+
+
 def out_compared(a, outs):
     """The result registers two runs are compared on: not r0 when the original never assigned it (out_set). A function that returns on a
     path that leaves r0 as it came in hands its caller a leftover, and the C has no way to hand back the same one (Virtua Tennis
@@ -905,7 +953,7 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None):
                                                                   json.dumps(y[i]) if i < len(y) else 'none')
             return False, '%s: original %s / C %s' % (k, json.dumps(x)[:SHOW], json.dumps(y)[:SHOW])
         if k == 'calls':
-            why = same_bufs(xs, b.get('calls') or [], x, y)
+            why = same_bufs(xs, b.get('calls') or [], x, y) or passed_on(xs, b.get('calls') or [])
             if why:
                 return False, why
     return True, ''
@@ -1215,6 +1263,7 @@ def main(argv):
             continue
         start, size = funcs[fn]
         THUNK_CALLER[0] = fn
+        OWN_PARAMS[0] = prototypes(cfile).get(fn)
         warnings[fn] = near_floats(cfile, fn, exe_bytes, base, start, size)
         if own_table_call(cfile, fn, start, size):
             results[fn] = (False, OWN_TABLE)

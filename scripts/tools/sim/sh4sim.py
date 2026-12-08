@@ -179,6 +179,8 @@ class Memory:
         return (a >> 12) in self.pages
 
     def read(self, addr, size, fetch=False):
+        if not fetch and size == 4 and self.spill_watch:
+            self.read_back(addr)
         a = self.phys(addr)
         if self.watch and not fetch and self.watch[0] <= a < self.watch[1] and (a & ~3) not in self.watch_wrote:
             self.watched.add(a & ~3)
@@ -270,10 +272,17 @@ class Memory:
             self.ever_written.discard(self.phys(addr + k) & ~3)
             self.ever_bytes.difference_update(range(self.phys(addr + k) & ~3, (self.phys(addr + k) & ~3) + 4))
 
+    def read_back(self, addr):
+        """A word the last call's caller pushed, read by that caller after the call, not stored over since (`stackread`)."""
+        hit = self.spill_watch.get(self.phys(addr) & ~3)
+        if hit is not None:
+            hit[1]['stackread'][hit[2]] = True
+
     def popped(self, addr, dst):
         """A pop (@r15+) of one word into dst, ('r', n) or ('fr', n). A word the last call's caller pushed from that same register,
         not stored over since: a register kept across the call (a spill), not one of the call's stack arguments: the callee never
         reads it, and C that keeps the value in a callee-saved register pushes nothing there."""
+        self.read_back(addr)
         hit = self.spill_watch.pop(self.phys(addr) & ~3, None)
         if hit is not None and hit[0] == dst:
             hit[1]['stackspill'][hit[2]] = True
@@ -1092,6 +1101,7 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
                       'stackpush': [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 in mem.arg_pushed for k in range(16)],
                       # which of the pushed words the function pops back into the register it pushed from after the call (Memory.popped)
                       'stackspill': [False] * 16,
+                      'stackread': [False] * 16,
                       'bufs': bufs, 'bufmask': frame_masks(bufs, c), 'reach': frame_reach(c, target)})
         words = [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 for k in range(16)]
         mem.spill_watch = {w: (mem.push_src[w], calls[-1], k) for k, w in enumerate(words) if w in mem.arg_pushed and w in mem.push_src}

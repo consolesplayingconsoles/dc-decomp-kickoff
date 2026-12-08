@@ -654,7 +654,7 @@ _COMPARE=('cmp','tst','fcmp')
 class _PassThrough(Exception): pass
 _SCAN_FILE=os.path.join('state','arity_scan.json')
 _SCAN_SAVE=True
-_SCAN_VER=6          # 6: xor/sub/subc rN,rN clear the register, they do not read it (a division routine counted no arguments); 2: a call to a runtime helper no longer hides the arguments read after it; 3: a register-saving routine counts only its buffer register. An older file is scanned again
+_SCAN_VER=7          # 7: only the instructions the code reaches are read, not the words of a pool it branches over; 6: xor/sub/subc rN,rN clear the register, they do not read it (a division routine counted no arguments); 2: a call to a runtime helper no longer hides the arguments read after it; 3: a register-saving routine counts only its buffer register. An older file is scanned again
 def _scan_key():
     """A hash of the scanner's own source (callee_arity and the helpers it reads with): the cache is read again whenever it changes. A
     version number changed by hand was forgotten, and entries an older scanner wrote stayed (four arguments for a function that reads none)."""
@@ -802,6 +802,24 @@ def keeps_args(fname):
     _KEEPS[fname]=res
     return res
 
+def _reached_lines(fname,out):
+    """The listing lines of fname that are instructions its code reaches (shdis.reachable), with the lines outside its listed range
+    as they are. A constant in a pool the code branches over can decode as an instruction, and the straight scan read it: one that
+    decodes as `mov.b @(r0,r1),r0` reads r1 as it came in, the mark of a routine that saves the caller's registers, and a routine
+    that reads r4 and r5 counted no arguments. The whole listing when the walk cannot be made."""
+    try:
+        import shdis
+        sp=SPANS[fname]; lo,hi=sp[0],sp[0]+sp[1]
+        reach=shdis.reachable(BIN,BASE,lo,hi)
+        if not reach: return out
+        keep=[]
+        for l in out:
+            m=re.match(r'([0-9a-f]{8}) [0-9a-f]{4}\s',l)
+            if m and lo<=int(m.group(1),16)<hi and int(m.group(1),16) not in reach: continue
+            keep.append(l)
+        return keep
+    except Exception:
+        return out
 def callee_arity(fname):
     """(integer arguments, float arguments) a function reads before it writes them, from a straight scan of its code up to its
     first return: r4-r7 and fr4-fr11. None when the code cannot be read. A guess for the prototype, not a proof: the call is
@@ -814,7 +832,7 @@ def callee_arity(fname):
         res=tuple(_SCAN[fname]) if _SCAN[fname] is not None else None
         return _combine_def(fname,res)
     try:
-        out=_listing('--func',fname)[2:]
+        out=_reached_lines(fname,_listing('--func',fname)[2:])
         seen_r=set(); wrote=set(); maxi=-1; maxf=-1; after_ret=0; banked=False; clobber=0
         early=False                          # a call met before any argument was read: this straight scan cannot tell a call on a side branch
         scratch=False; basei=-1              # a routine that reads r1-r3 as they came in saves the caller's registers (setjmp, a context save):

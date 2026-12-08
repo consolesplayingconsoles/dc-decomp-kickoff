@@ -585,6 +585,64 @@ def stores_own_pool(exe, base, a, sz):
     return False
 
 
+STEP_LIMIT = 2000000     # the simulator's default step limit (tools/sim/sh4sim.py run: case "steps")
+
+
+def busy_wait(exe, base, a, sz):
+    """The count of a fixed busy-wait the check cannot run, or None: a stack word set from a literal-pool constant and counted down in a
+    loop that does nothing else (`mov.l @(k,r15),rX / add #-1,rX / mov.l rX,@(k,r15) / add #1,rX / tst rX,rX / bf` back to the load),
+    whose turns times its six instructions pass STEP_LIMIT: nothing to compare and hours to simulate. The constant counts only when it
+    is the register's last write, reached in a straight line (no call, branch or branch target between it and the store). A countdown
+    kept in a register is not this shape."""
+    import re
+    pcs = sorted(reachable(exe, base, a, sz))
+    ins = [(pc, shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)) for pc in pcs]
+    text = lambda d: d[0].split(';')[0].strip()
+    targets = {d[3] for _, d in ins if d[3] is not None}
+
+    def slot(ops):
+        if ops == '@r15':
+            return 0
+        m = re.fullmatch(r'@\((\d+),r15\)', ops)
+        return int(m.group(1)) if m else None
+
+    def writes(t, r):                                        # t sets r<r>: its last operand, a lone operand, or @r<r>+ / @-r<r>
+        if t.startswith(('cmp/', 'tst ')):
+            return False
+        return bool(re.search(r'(^\S+ |,)r%s$' % r, t)) or '@r%s+' % r in t or '@-r%s' % r in t
+
+    def count(j, r):                                         # the constant in r at ins[j], or None
+        for k in range(j - 1, -1, -1):
+            if ins[k + 1][0] in targets or ins[k][0] + 2 != ins[k + 1][0]:
+                return None
+            d = ins[k][1]
+            t = text(d)
+            if d[3] is not None or t.split(' ')[0] in ('jsr', 'jmp', 'bsrf', 'braf', 'rts', 'rte'):
+                return None
+            if writes(t, r):
+                if re.fullmatch(r'mov\.l @\(0x[0-9a-f]+,pc\),r%s' % r, t) and d[1] is not None:
+                    return struct.unpack_from('<I', exe, d[1] - base)[0]
+                return None
+        return None
+
+    for i in range(1, len(ins) - 5):
+        m = re.fullmatch(r'mov\.l (@\(\d+,r15\)|@r15),r(\d+)', text(ins[i][1]))
+        if not m:
+            continue
+        k, r = slot(m.group(1)), m.group(2)
+        body = [text(x[1]) for x in ins[i + 1:i + 6]]
+        if body[:4] != ['add #-1,r' + r, 'mov.l r%s,%s' % (r, m.group(1)), 'add #1,r' + r, 'tst r%s,r%s' % (r, r)] or \
+                not body[4].startswith('bf') or ins[i + 5][1][3] != ins[i][0]:
+            continue
+        st = re.fullmatch(r'mov\.l r(\d+),(@\(\d+,r15\)|@r15)', text(ins[i - 1][1]))
+        if not st or slot(st.group(2)) != k:
+            continue
+        n = count(i - 1, st.group(1))
+        if n is not None and 6 * n > STEP_LIMIT:
+            return n
+    return None
+
+
 def no_c_form(exe, base, a, sz):
     """The instructions of one function that have no C form with this compiler (see above): ['ldc r3,r0_bank', ...], pools skipped."""
     out = []
@@ -604,6 +662,10 @@ def no_c_form(exe, base, a, sz):
         out.append('jumps to its own code through another mirror (%08X): the rest of it runs uncached, which C cannot ask for' % mj)
     if double_precision(exe, base, a, sz):
         out.append('runs double-precision code (FPSCR.PR = 1); this project compiles C with -fpu=single')
+    bw = busy_wait(exe, base, a, sz)
+    if bw is not None:
+        out.append('busy-waits a stack word counted down from %d (about %d instructions a time): a fixed delay the check cannot run; '
+                   'the original code is kept' % (bw, 6 * bw))
     if address_table(exe, base, a, sz):
         out.append('is data: a table of addresses inside the executable, not code')
     ck = callee_keeps(exe, base, a, sz)
