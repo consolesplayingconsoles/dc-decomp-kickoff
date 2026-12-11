@@ -215,7 +215,12 @@ Take the functions that unlock the most others first: many callers, a family of 
    `tests/equivalent.txt`, and its evidence (address, size, file, case counts, what they cover)
    into `docs/equivalent.md`, one entry per function.
    Blind spot: the simulator gives 0 for RAM a case did not set, so C that reads memory the original does not passes whenever that memory is 0 (a console holds leftovers there). `python3 tools/5-generated/overreads.py src/<file>.c` reruns the cases with junk in unused RAM and lists the functions that differ; a report, it records nothing.
-4. **Progress**: `python3 tools/progress.py`.
+4. **Name it**: a function written by hand has been read by someone, instruction by instruction, which no generated function has.
+   That reading is the costly part and it is already paid: before moving on, give a function still called `FUN_<addr>` the name
+   of what it does, in the style of the names around it (who calls it and with what, what it calls, what it writes), and do the
+   same for the globals it settled. `python3 tools/common/rename.py <map> --apply` renames it everywhere at once (the C, the
+   cases, the evidence). A name you are not sure of is better left as `FUN_<addr>` than guessed.
+5. **Progress**: `python3 tools/progress.py`.
 
 Cases are the evidence: one case proves little; cover each branch and edge (zero, negative, the
 values the game really uses). A RAM dump from the running game (`tools/6-agentic/live.py`) gives real

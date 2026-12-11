@@ -3,7 +3,10 @@
 and the linker messages of a branch that no longer reaches. Stdlib only; used by cbuild.py.
 
     sections(map text)               {section: (first byte, end, bytes)} over every section row of the map
-    check(sections, regions, others) (fits, lines): each section in regions holds code and ends inside it; others must be empty
+    check(sections, regions, others, room)
+                                     (fits, lines): each section in regions holds code and ends inside it; others must be empty,
+                                     or lie inside the place room gives them
+    spare_takes(bytes, spare)        whether spare may hold that much of the build: the game switched it on (layout.overflow_room), it has an end and the room
     room(caps, plain, opt, margin)   the bytes of plain-linked objects a part may take when the link is optimized (one ratio, or
                                      one per part: plain and opt as lists)
     unreached(log text)              the places the linker reports as RELOCATION SIZE OVERFLOW (a short branch that does not reach)
@@ -34,9 +37,15 @@ def sections(text):
     return out
 
 
-def check(secs, regions, others=()):
+def spare_takes(nbytes, spare):
+    """Whether what does not fit the game code may be placed in spare ((start, end) from layout.overflow_room(), None when the
+    game has not switched it on): only a spare with an end, and only what it has room for."""
+    return bool(spare) and spare[1] is not None and nbytes <= spare[1] - spare[0]
+
+
+def check(secs, regions, others=(), room=None):
     """regions: {section: (start, end)} where each must lie, and hold code (an empty one means the map is not of this build);
-    others: sections that must be empty (the overflow)."""
+    others: sections that must be empty (the overflow), unless room gives one a place: {section: (start, end)}, where it must lie."""
     ok, lines = True, []
     for name, (lo, hi) in sorted(regions.items()):
         s = secs.get(name)
@@ -51,8 +60,16 @@ def check(secs, regions, others=()):
             lines.append('%s: %d bytes, %d spare' % (name, s[1] - s[0], hi - s[1]))
     for name in others:
         if name in secs:
-            ok = False
-            lines.append('%s: %d bytes that did not fit' % (name, secs[name][2]))
+            s, place = secs[name], (room or {}).get(name)
+            if place is None:
+                ok = False
+                lines.append('%s: %d bytes that did not fit' % (name, s[2]))
+            elif s[0] < place[0] or s[1] > place[1]:
+                ok = False
+                lines.append('%s: %08X-%08X does not lie in %08X-%08X (%d bytes over)' % (name, s[0], s[1], place[0], place[1],
+                                                                                         max(s[1] - place[1], place[0] - s[0])))
+            else:
+                lines.append('%s: %d bytes in spare, %d left' % (name, s[1] - s[0], place[1] - s[1]))
     return ok, lines
 
 
