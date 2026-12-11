@@ -45,6 +45,8 @@ G0, G1 = layout.region('game', True)                     # the game's own code (
 FILL0, FILL1 = layout.region('fill') or (G0, G0)          # spare room in the file before it (none: the game code alone)
 _SPARE = layout.region('spare')
 P3 = _SPARE[0] if _SPARE else None                         # unused RAM for what does not fit, test builds only
+_ROOM = layout.overflow_room()                             # unless layout.txt has `relocate_overflow_to_spare 1`: then part of the build
+P3_ROOM = {'P3': _ROOM} if _ROOM else {}
 KEEP0, KEEP1 = layout.region('keep') or (G1, G1)          # data inside the game region that stays at its address (none: G1, G1)
 KEEP = 'keep_%08x' % KEEP0                                  # its words piece
 AFTER = KEEP1 > KEEP0 and KEEP1 < G1                        # game code after the kept data (part 4); none when the kept data ends the region
@@ -141,6 +143,27 @@ def in_code_numbers(srcdir):
     return out
 
 
+MEMBER = re.compile(r'\(struct o([0-9A-Fa-f]+)_(\w+) \*\)\s*\(?\s*0[xX]([0-9A-Fa-f]{7,8})\b')
+MEMBER_SIZE = {'char': 1, 'uchar': 1, 'short': 2, 'ushort': 2, 'double': 8}
+
+
+def member_reach(srcdir):
+    """{address: bytes} for the numbers in the C that point inside the game code region and are read as a structure's member,
+    `((struct o14_float *)0xC048F80)->v`: how far from the number the farthest member ends. A size pass writes neighbouring
+    constants as members off the lowest (rewrites.global_base), so the C names one address and reads several."""
+    out = {}
+    for f in sorted(glob.glob(srcdir + '/*.c')):
+        for l in open(f, errors='replace').read().split('\n'):
+            if is_comment(l):
+                continue
+            for m in MEMBER.finditer(l):
+                v = int(m.group(3), 16)
+                a = v & 0x1FFFFFFF | 0x0C000000
+                if (v >> 24) in CODE_TOP and G0 <= a < G1:
+                    out[a] = max(out.get(a, 0), int(m.group(1), 16) + MEMBER_SIZE.get(m.group(2), 4))
+    return out
+
+
 def holder_info(a):
     """(function entry, name, end, code bytes, loaded pool addresses) of the function whose range holds address a."""
     F = functions()
@@ -217,6 +240,7 @@ def tables(srcdir, extra=None):
     nums = dict(in_code_numbers(srcdir))
     for a, w in (extra or {}).items():
         nums.setdefault(a, []).extend(w)
+    reach = member_reach(srcdir)
     clusters = {}
     labels = {}
     for a in sorted(nums):
@@ -228,8 +252,20 @@ def tables(srcdir, extra=None):
         run = pool_run(h, a)
         if run:                  # a literal pool inside the function's listed bytes (Virtua Tennis cameraExec: a mova to a float, and
             end = min(end, run)  # the copy ran 13 KB to the next entry, over handlers its jump table reaches): only the pool's words
+        far = (a + reach.get(a, 0) + 1) & ~1
+        if far > end:            # the C reads members past the table's end as found above (Crazy Taxi NAOMI Put_PickUp_Nag: a float, a
+            if far > nxt:        # pointer the code loads, then four floats read as members of the first; the table was the first alone)
+                sys.exit('[ERROR] the C reads %d bytes from %08X, past the end of %s (%08X): not a table of that function'
+                         % (reach[a], a, n, nxt))
+            end = far
         clusters.setdefault((n, end), []).append(a)
-    out = [(min(v), end, n, sorted(v)) for (n, end), v in sorted(clusters.items(), key=lambda kv: min(kv[1]))]
+    out = []
+    for (n, end), v in sorted(clusters.items(), key=lambda kv: min(kv[1])):
+        if out and out[-1][2] == n and min(v) < out[-1][1]:       # it starts inside the one before (lengthened above): one table
+            s0, e0, _, v0 = out[-1]
+            out[-1] = (s0, max(e0, end), n, sorted(v0 + v))
+        else:
+            out.append((min(v), end, n, sorted(v)))
     return out, labels
 
 
@@ -795,7 +831,7 @@ def layout(margin=1.0, soft=False, ratios=None):
         len(parts[0]), room[0], len(parts[1]), room[1],
         ('after the kept data: %d objects, %d bytes spare; ' % (len(parts[3]), room[2])) if CAP4 else '',
         len(parts[2]), sum(r4(sizes[x]) for x in parts[2]), P3 or 0))
-    if parts[2]:
+    if parts[2] and not fitmod.spare_takes(sum(r4(sizes[x]) for x in parts[2]), _ROOM):
         msg = '[ERROR] the game block does not fit the original space: %d bytes over' % sum(r4(sizes[x]) for x in parts[2])
         if soft:
             print(msg)
@@ -979,8 +1015,8 @@ def part_regions():
 
 
 def fit_build():
-    """layout, link, and read the fit from the linked map: every part inside its place, nothing left for P3, and no short branch the
-    linker could not reach. With the optimizer each part shrinks by its own ratio, so a part that comes out over is filled less."""
+    """layout, link, and read the fit from the linked map: every part inside its place, nothing left for P3 (or, with layout.txt's
+    `relocate_overflow_to_spare 1`, P3 inside spare), and no short branch the linker could not reach. With the optimizer each part shrinks by its own ratio, so a part that comes out over is filled less."""
     optimized = OPTIMIZE and os.path.exists(OUT + '/opt.json')
     ratios, guess = None, list(MARGINS if optimized else (1.0,))
     margin = guess.pop(0)
@@ -1012,7 +1048,7 @@ def fit_build():
                 continue                                 # nothing to measure: the next margin changes the input
         secs = {k: (layout_txt.mirror(v[0]), layout_txt.mirror(v[1] - 1) + 1, v[2])           # read in the 0C mirror the regions are in
                 for k, v in fitmod.sections(open(OUT + '/game.map', errors='replace').read()).items()}
-        ok, lines = fitmod.check(secs, part_regions(), ('P3',))
+        ok, lines = fitmod.check(secs, part_regions(), ('P3',), P3_ROOM)
         miss = fitmod.unreached(log)
         print('margin %.3f: %s%s' % (margin, '; '.join(lines), ('; short branches that do not reach: ' + ', '.join(miss)) if miss else ''))
         ov = fitmod.overlaps(open(OUT + '/game.elf', 'rb').read()) if os.path.exists(OUT + '/game.elf') else [('no ELF', '')]
@@ -1036,7 +1072,7 @@ def fit_build():
         if short:
             print('  ' + short)
         if ok and not miss and not bad and not ov and not short:
-            print('fits: the game block lies in the original space')
+            print('fits: the game block lies in the original space' + (' and in spare' if 'P3' in secs else ''))
             # every reference into the moved game code must have followed it; a stale one is a crash a boot finds one per run
             # (Virtua Tennis: functions copied as data, a white screen, then a hang at the Sega screen). Stops before the disc.
             r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'audit.py')])

@@ -8,6 +8,11 @@
     code    code the test cases may not write to: the console runs it from ROM-like RAM nobody writes (optional;
             without it the cases may poke anywhere)
     spare   unused RAM for code that does not fit, for test builds only (optional; the build stops without it)
+    relocate_overflow_to_spare
+            `relocate_overflow_to_spare 1`: what does not fit the game code is built in spare, which must then have an end, and the
+            build fits while that code ends inside it. Off when the line is missing: anything left over fails the build, whatever
+            spare says. Only for a game whose loader places a second block at spare (an image sent to a NetDIMM; a ROM board
+            or a Dreamcast disc cannot). Crazy Taxi (NAOMI) sets it.
     mixed   `mixed 1`: the movable build (mbuild.py) may copy a group that also holds pieces without C (a pointer into the middle of a
             function that is now C), and calls a replaced function through its hole when a bsr could not reach it. Off (the old
             behaviour, including the old error) when the line is missing. Zombie Revenge sets it; Crazy Taxi and Virtua Tennis do not.
@@ -61,6 +66,17 @@ def flag(name):
     """True when layout.txt has a `<name> 1` line: a switch for a behaviour only the games that set it get (`mixed`, see mbuild.py)."""
     r = region(name)
     return bool(r and r[0])
+
+
+def overflow_room():
+    """(start, end) of spare when layout.txt has `relocate_overflow_to_spare 1`: where the build puts what does not fit the game
+    code. None without the switch. An [ERROR] exit when the switch is set and spare has no end."""
+    if not flag('relocate_overflow_to_spare'):
+        return None
+    r = region('spare')
+    if r is None or r[1] is None:
+        sys.exit('[ERROR] layout.txt has "relocate_overflow_to_spare 1" and no "spare <start hex> <end hex>" line with an end')
+    return r
 
 
 def mirror(a):

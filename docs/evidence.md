@@ -68,6 +68,7 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 
 - The SDK: [SDK headers as types (R10.1 headers, also tried on the Boku project, 2026-10-08)](evidence/sdk.md#sdk-headers-as-types-r101-headers-also-tried-on-the-boku-project-2026-10-08)
 - Crazy Taxi: [Step 2 again: what the tools of the checker backlog list on this game (2026-12-01)](evidence/crazy-taxi.md#step-2-again-what-the-tools-of-the-checker-backlog-list-on-this-game-2026-12-01)
+- NAOMI: [The program out of the cart, and bogus or short entries in the function list (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#the-program-out-of-the-cart-and-bogus-or-short-entries-in-the-function-list-with-crazy-taxi-2026-12-08)
 
 **Step 3: Asset mapping**
 
@@ -81,6 +82,8 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 Steps 1 to 4 were run together on every game: read the kickoff run entries, listed above under **Steps 1 to 4: the kickoff run**.
 
 - (no entries of its own)
+- NAOMI: [C carried over from Dreamcast decomps (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#c-carried-over-from-dreamcast-decomps-with-crazy-taxi-2026-12-08)
+- NAOMI: [Carrying over again, for the functions left at the end (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#carrying-over-again-for-the-functions-left-at-the-end-with-crazy-taxi-2026-12-08)
 
 **Step 5: Incremental script-generated decomp**
 
@@ -98,11 +101,15 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - The SDK: [The generator's C against the library's own source (63 library functions, 2026-11-24)](evidence/sdk.md#the-generators-c-against-the-librarys-own-source-63-library-functions-2026-11-24)
 - The SDK: [Four library strip walkers that differed on registers spilled around a call (Jet Set Radio, 2026-12-03)](evidence/sdk.md#four-library-strip-walkers-that-differed-on-registers-spilled-around-a-call-jet-set-radio-2026-12-03)
 - The SDK: [Two library strip streamers that store the caller's r9 (Jet Set Radio, 2026-12-03)](evidence/sdk.md#two-library-strip-streamers-that-store-the-callers-r9-jet-set-radio-2026-12-03)
+- NAOMI: [The generator on a NAOMI program (with Crazy Taxi, functions up to 128 bytes, 2026-12-08)](evidence/naomi.md#the-generator-on-a-naomi-program-with-crazy-taxi-functions-up-to-128-bytes-2026-12-08)
+- NAOMI: [Stack words the caller reads back after a call (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#stack-words-the-caller-reads-back-after-a-call-with-crazy-taxi-2026-12-08)
+- NAOMI: [Fixed delays that the check cannot run (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#fixed-delays-that-the-check-cannot-run-with-crazy-taxi-2026-12-08)
 
 **Step 6: Experience-driven agentic decomp**
 
 - Jet Set Radio: [Step 6: hand-written functions from 199 left to none, and what the checker got wrong on the way (2026-11-25)](evidence/jet-set-radio.md#step-6-hand-written-functions-from-199-left-to-none-and-what-the-checker-got-wrong-on-the-way-2026-11-25)
 - Jet Set Radio: [Step 6: a game function counted as having no C form, written by hand (2026-12-03)](evidence/jet-set-radio.md#step-6-a-game-function-counted-as-having-no-c-form-written-by-hand-2026-12-03)
+- NAOMI: [Functions that timed out (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#functions-that-timed-out-with-crazy-taxi-2026-12-08)
 
 **Step 7: Code size reduction**
 
@@ -257,6 +264,20 @@ File: [docs/evidence/jet-set-radio.md](evidence/jet-set-radio.md)
 - [Step 9: a hang on the title screen, from a copy the generator removed (2026-11-30)](evidence/jet-set-radio.md#step-9-a-hang-on-the-title-screen-from-a-copy-the-generator-removed-2026-11-30)
 - [Step 9: loading screen that never ends on the console, found through the serial payload (2026-12-01)](evidence/jet-set-radio.md#step-9-loading-screen-that-never-ends-on-the-console-found-through-the-serial-payload-2026-12-01)
 - [Step 9: a sound slot taken twice, from a call moved past a read of its buffer (2026-12-02)](evidence/jet-set-radio.md#step-9-a-sound-slot-taken-twice-from-a-call-moved-past-a-read-of-its-buffer-2026-12-02)
+
+## NAOMI
+
+File: [docs/evidence/naomi.md](evidence/naomi.md)
+
+- [The program out of the cart, and bogus or short entries in the function list (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#the-program-out-of-the-cart-and-bogus-or-short-entries-in-the-function-list-with-crazy-taxi-2026-12-08)
+- [C carried over from Dreamcast decomps (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#c-carried-over-from-dreamcast-decomps-with-crazy-taxi-2026-12-08)
+- [Carrying over again, for the functions left at the end (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#carrying-over-again-for-the-functions-left-at-the-end-with-crazy-taxi-2026-12-08)
+- [The generator on a NAOMI program (with Crazy Taxi, functions up to 128 bytes, 2026-12-08)](evidence/naomi.md#the-generator-on-a-naomi-program-with-crazy-taxi-functions-up-to-128-bytes-2026-12-08)
+- [Stack words the caller reads back after a call (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#stack-words-the-caller-reads-back-after-a-call-with-crazy-taxi-2026-12-08)
+- [Fixed delays that the check cannot run (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#fixed-delays-that-the-check-cannot-run-with-crazy-taxi-2026-12-08)
+- [Functions that timed out (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#functions-that-timed-out-with-crazy-taxi-2026-12-08)
+- [The last functions by hand, to 100% (with Crazy Taxi, 2026-12-09)](evidence/naomi.md#the-last-functions-by-hand-to-100-with-crazy-taxi-2026-12-09)
+- [Code in a spare region of the cart (with Crazy Taxi, 2026-12-09)](evidence/naomi.md#code-in-a-spare-region-of-the-cart-with-crazy-taxi-2026-12-09)
 
 ## The SDK
 

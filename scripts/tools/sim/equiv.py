@@ -597,7 +597,9 @@ def stack_fills(table, reads=None):
     canon = lambda t: 0x0C000000 | (t & 0x1FFFFFFF) if 0x0C000000 <= (t & 0x1FFFFFFF) < 0x0D000000 else t
     nostack = no_stack_fill(table)
     defined = set(used_definitions())
-    byaddr = {canon(a): n for n, a in table.items()}
+    byaddr = {}                                   # every name an address has: functions.txt gives one, symbols.txt may give others
+    for n, a in table.items():
+        byaddr.setdefault(canon(a), []).append(n)
     if reads is None:
         def reads(n):
             try:
@@ -610,12 +612,13 @@ def stack_fills(table, reads=None):
         k = canon(t)
         if k in nostack:
             return False
-        n = byaddr.get(k)
-        if n is None or n in defined:
+        ns = byaddr.get(k)
+        if not ns or any(n in defined for n in ns):
             return True
-        if n not in seen:
-            seen[n] = bool(reads(n))
-        return seen[n]
+        for n in ns:        # no definition under any of its names: its code, read by whichever name finds it
+            if n not in seen:
+                seen[n] = bool(reads(n))
+        return any(seen[n] for n in ns)
     return ok
 
 
@@ -874,15 +877,35 @@ def dropped(call, orig, key, wkey, values):
     return [UNSET if k < len(orig[wkey]) and orig[wkey][k] and not call[wkey][k] else v for k, v in enumerate(values)]
 
 
+def own_value_of(case, orig, rerun):
+    """own_value for passed_on: the original run again with another value in the register on entry. A value at the call that does
+    not follow it is one the function loaded itself, which only happened to equal the entry value (a case gives 0 to a register
+    the function does not take, and the function loads 0 for the call). A run that stops differently or makes fewer calls says
+    nothing: the register counts as handed on."""
+    runs = {}
+    def own(i, reg):
+        if reg not in runs:
+            regs = dict(case.get('regs', {}))
+            regs['r%d' % reg] = '%08X' % (0x5A5A5A00 | reg << 4)
+            runs[reg] = rerun(dict(case, regs=regs))
+        other, first = runs[reg], orig.get('calls') or []
+        if other['error'] != orig['error'] or len(other.get('calls') or []) <= i or len(first) <= i:
+            return False
+        return other['calls'][i]['r4-r7'][reg - 4] == first[i]['r4-r7'][reg - 4]
+    return own
+
+
 OWN_PARAMS = [None]     # the prototype of the function being checked, from its own file (prototypes), set by main: passed_on reads it
 
 
-def passed_on(xs, ys):
+def passed_on(xs, ys, own_value=None):
     """Why the C takes too few arguments, or '': at a call with no mocked call before it, an argument register neither side set
     still holds what the function's own caller put there, and when the callee's code reads it for certain (orig_reads_sure) the
     function hands its argument on. Its C needs a parameter for that register. Declared with fewer, it compiled to the same code
     and the call showed the same value on both sides; callers written against it passed nothing, and on the hardware the callee
-    read a leftover (Jet Set Radio: one-line record getters written `(void)`, an address as the id their search looked for)."""
+    read a leftover (Jet Set Radio: one-line record getters written `(void)`, an address as the id their search looked for).
+    own_value(call index, register): whether the value at that call is the function's own although it equals the one the register
+    held on entry (own_value_of); such a register is not handed on."""
     own = OWN_PARAMS[0]
     if own is None or len(own) > 2:
         return ''
@@ -900,6 +923,8 @@ def passed_on(xs, ys):
             continue
         for k in range(own[0], min(4, len(chg))):
             if not chg[k] and not (k < len(mine) and mine[k]) and 4 + k in rd:
+                if own_value and own_value(i, 4 + k):
+                    continue
                 return ('arguments: r%d is handed on to %s as it came in, which reads it, and the C takes %d integer argument%s'
                         % (4 + k, READS_NAME.get(to, '%08X' % to), own[0], '' if own[0] == 1 else 's'))
     return ''
@@ -913,7 +938,7 @@ def out_compared(a, outs):
     return [r for r in outs if s.get(r, True)]
 
 
-def same(a, b, outs, back, arity=None, ind=None, indmap=None):
+def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     """The parts of two runs that must agree, and the first difference. back maps an address in
     the compiled C (one of its own functions or data) to the game's address of the same name."""
     arity = arity or {}
@@ -953,7 +978,7 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None):
                                                                   json.dumps(y[i]) if i < len(y) else 'none')
             return False, '%s: original %s / C %s' % (k, json.dumps(x)[:SHOW], json.dumps(y)[:SHOW])
         if k == 'calls':
-            why = same_bufs(xs, b.get('calls') or [], x, y) or passed_on(xs, b.get('calls') or [])
+            why = same_bufs(xs, b.get('calls') or [], x, y) or passed_on(xs, b.get('calls') or [], own_value)
             if why:
                 return False, why
     return True, ''
@@ -1316,7 +1341,8 @@ def main(argv):
             stopped = same_trap(case, orig, mine)
             trapped = stopped is not mine      # both sides stopped on the same trap number: what they did before it is compared, the trap's address is not
             mine = stopped
-            good, diff = same(apply_mask(orig, mask), apply_mask(mine, mask), rets.get(fn, ['r0', 'fr0']), back, arity, indirect_arity(cfile, fn), indirect_targets(cfile, fn, table))
+            own_value = own_value_of(case, orig, rerun_orig)      # under STACKFUZZ as well: not a check on the stack words, and the fuzzed verdict is used (stackwiden.py)
+            good, diff = same(apply_mask(orig, mask), apply_mask(mine, mask), rets.get(fn, ['r0', 'fr0']), back, arity, indirect_arity(cfile, fn), indirect_targets(cfile, fn, table), own_value)
             faults = case.get('same_fault') and orig['error'] and orig['error'] == mine['error'] and not str(orig['error']).startswith('more than')
             if faults:       # code that cannot run as written (an unaligned constant address): both sides stop with the same fault, nothing else to compare
                 good, diff = True, ''
@@ -1330,7 +1356,7 @@ def main(argv):
                     n -= 1
                     continue
                 both = merge_masks(mask, regmask)
-                good, diff = same(apply_mask(orig, both), apply_mask(mine, both), rets.get(fn, ['r0', 'fr0']), back, arity, indirect_arity(cfile, fn), indirect_targets(cfile, fn, table))
+                good, diff = same(apply_mask(orig, both), apply_mask(mine, both), rets.get(fn, ['r0', 'fr0']), back, arity, indirect_arity(cfile, fn), indirect_targets(cfile, fn, table), own_value)
                 regs_masked += good
             seen.update(orig.get('covered', []))
             srs.add(orig.get('sr'))
