@@ -82,6 +82,12 @@ def code(r, a, sz):
     return M.words(r['exe'], a - r['base'], sz // 2)
 
 
+def pool_of(r, a, sz):
+    """{instruction index: the long it loads} for the function of sz bytes at address a: its own instructions only, each
+    load read from where its address puts it"""
+    return M.pool_longs(r['exe'], a - r['base'], sz // 2, a)
+
+
 def strip_comments(t):
     return re.sub(r'/\*.*?\*/|//[^\n]*', ' ', t, flags=re.S)
 
@@ -198,8 +204,8 @@ def main(argv):
     amap, conflict = {}, set()
     for n, (a, b, how) in pairs.items():
         sa, sb = src['funcs'][n][1], dst['byaddr'][b][0]
-        pa = M.pool_longs(src['exe'], a - src['base'], sa)
-        pb = M.pool_longs(dst['exe'], b - dst['base'], sb)
+        pa = pool_of(src, a, sa)
+        pb = pool_of(dst, b, sb)
         for i, sv in pa.items():
             dv = pb.get(i)
             if dv is None:
@@ -213,7 +219,7 @@ def main(argv):
     for sv in conflict:
         amap.pop(sv, None)
     drop = {n for n, (a, b, how) in pairs.items()
-            if any(sv in conflict for sv in M.pool_longs(src['exe'], a - src['base'], src['funcs'][n][1]).values())}
+            if any(sv in conflict for sv in pool_of(src, a, src['funcs'][n][1]).values())}
     for n in drop:
         pairs.pop(n)
         report.append((n, 'pool words map two ways'))

@@ -110,11 +110,15 @@ def mask(ws):
     return tuple(out)
 
 
-def pool_longs(buf, off, n):
+def pool_longs(buf, off, n, at=None):
+    """{instruction index: the long it loads} for the n instruction words at buf[off:]. at: the address of buf[off]; a
+    load's target is rounded down to a multiple of 4 of the address, so a function that starts 2 past one reads its
+    pool 2 bytes further on than one that starts on one. Without at, off is taken to be on one."""
     out = {}
+    skew = (at or 0) & 2
     for i, w in enumerate(words(buf, off, n)):
         if w >> 12 == 0xD:
-            t = ((2 * i + 4) & ~3) + 4 * (w & 0xFF)
+            t = ((2 * i + 4 + skew) & ~3) - skew + 4 * (w & 0xFF)
             if off + t + 4 <= len(buf):
                 out[i] = struct.unpack_from('<I', buf, off + t)[0]
     return out
@@ -215,7 +219,7 @@ def one_round(exe, base, funcs, inside, extra, libs, index, order):
             continue
         n = sz // 2
         g = mask(words(exe, a - base, n))
-        gp = pool_longs(exe, a - base, n)
+        gp = pool_longs(exe, a - base, n, a)
         cands = {}
         for i in index.get(g[:4], ()):
             t, l, lname, buf, off, avail, lsyms = libs[i]
