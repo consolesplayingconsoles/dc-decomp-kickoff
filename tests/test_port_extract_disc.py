@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The disc's files into the folder the native game reads (scripts/tools/10-port/extract_disc.py). The disc is a stand-in
+"""The disc's files into the folder the native game reads (scripts/tools/A-port/extract_disc.py). The disc is a stand-in
 for tools/1-2-baseline/gdi_read.py's reader (its files and their bytes). No game data, no compiler. Stdlib only.
 
     extract     every file is written under the folder, subfolders kept, with its bytes
@@ -34,7 +34,7 @@ class FakeDisc:
 
 
 def load():
-    spec = importlib.util.spec_from_file_location('extract_disc_under_test', os.path.join(TOOLS, '10-port', 'extract_disc.py'))
+    spec = importlib.util.spec_from_file_location('extract_disc_under_test', os.path.join(TOOLS, 'A-port', 'extract_disc.py'))
     mod = importlib.util.module_from_spec(spec)
     saved = list(sys.path)
     try:

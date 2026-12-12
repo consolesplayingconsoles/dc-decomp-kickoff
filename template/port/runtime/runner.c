@@ -365,7 +365,7 @@ static void wd_write(const char *s, int n)
         _exit(3);
 }
 
-/* SIGUSR1 from the watchdog: the game thread says where it is (its host rip and frame chain; tools/10-port/where.sh
+/* SIGUSR1 from the watchdog: the game thread says where it is (its host rip and frame chain; tools/A-port/where.sh
    turns the addresses into functions and lines) */
 static void on_watchdog(int sig, siginfo_t *si, void *ctx)
 {

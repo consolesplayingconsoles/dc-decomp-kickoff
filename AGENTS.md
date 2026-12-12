@@ -90,3 +90,22 @@ assertions. New tests are written that way from the start.
 2. `python3 -m unittest discover -s tests` passes, and for a change to `template/port/runtime/`,
    `make -C tests/c` passes too.
 3. The test and the change belong together: one change carries both.
+
+## Checking a generator or checker change on a game
+
+The unit tests use made-up code. To see a change on real functions, in a game repo:
+
+- `python3 tools/5-generated/gen_equiv --known` is the check of the generator itself: it writes C for functions already
+  proven Equivalent and tests it, restoring `tests/equivalent.txt` and `docs/equivalent.md` afterwards.
+- `python3 tools/5-generated/gen_equiv --recheck [--rebuild]` checks again, in seconds and with no new draw, everything that
+  reached the check and did not pass (`state/kept/`): what a fix to the checker or the C writer gained.
+
+## Files that are kept in sync
+
+`SKILL.md` and `template/AGENTS.md` are the two files an agent always has loaded, one running the kickoff and one working in a
+game repo, so the rules both need are written in both on purpose. A change to such a rule in one is made in the other in the same
+change, in the same words (the tool paths differ: `scripts/tools/` in the skill, `tools/` in a game). The same holds for the step
+tables and the decomp-based projects tables: `README.md`, `SKILL.md`, `template/AGENTS.md` and `template/README.md` list the same
+steps and the same decomp-based projects, under the same numbers, letters and titles.
+
+`docs/` and the step READMEs are the other way round: a thing is explained once there, and the others link to it.

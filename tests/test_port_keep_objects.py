@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""--keep-objects: the port build does not recompile a file only because its own scripts changed (scripts/tools/10-port/native_build.py).
+"""--keep-objects: the port build does not recompile a file only because its own scripts changed (scripts/tools/A-port/native_build.py).
 No game data, no compiler. Stdlib only.
 
     default   a compiled file older than the build's scripts is compiled again: a change to them may change what any file
@@ -35,7 +35,7 @@ class KeepObjects(unittest.TestCase):
         shutil.copy(os.path.join(TOOLS, 'common', 'layout.py'), os.path.join(self.tmp, 'tools', 'common'))
         os.makedirs(os.path.join(self.tmp, 'tools', '5-generated'))
         shutil.copy(os.path.join(TOOLS, '5-generated', 'sdk_place.py'), os.path.join(self.tmp, 'tools', '5-generated'))   # the function reader
-        shutil.copytree(os.path.join(TOOLS, '10-port'), os.path.join(self.tmp, 'tools', '10-port'),
+        shutil.copytree(os.path.join(TOOLS, 'A-port'), os.path.join(self.tmp, 'tools', 'A-port'),
                         ignore=shutil.ignore_patterns('__pycache__'))
         saved_path, saved_env = list(sys.path), dict(os.environ)
         saved = {k: sys.modules.get(k) for k in ('sh4abi', 'toolpath', 'forwarded', 'frame_reads', 'layout', 'sdk_place')}
@@ -52,7 +52,7 @@ class KeepObjects(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_keep_objects',
-                                                      os.path.join(self.tmp, 'tools', '10-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
 

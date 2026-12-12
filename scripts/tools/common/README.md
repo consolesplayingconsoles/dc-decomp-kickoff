@@ -2,6 +2,8 @@
 
 Used by three steps or more, so no single step owns them.
 
+## Tools
+
 | tool | what it does |
 |---|---|
 | [layout.py](layout.py) | The executable's layout, for the tools that need it: `layout.txt` in the repo, one region per line. |
@@ -13,3 +15,8 @@ Used by three steps or more, so no single step owns them.
 | [fcmp.py](fcmp.py) | Compare a C unit with the game function by function, instruction by instruction (`--score` for the permuter). |
 | [rename.py](rename.py) | Rename functions (and globals) everywhere in the repo at once. |
 | [docker_check.sh](docker_check.sh) | Checks Docker is installed and running, and whether Ghidra steps run one at a time (sourced by build.sh) |
+
+## How they are used
+
+These tools belong to no single step: more than one step's tools, the simulator or the build scripts call them, or they are
+run by hand (`rename.py`, `fcmp.py`).

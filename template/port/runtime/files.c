@@ -1,4 +1,4 @@
-/* files.c: the game's files, read from a folder of the disc's files (--data DIR, tools/10-port/extract_disc.py makes
+/* files.c: the game's files, read from a folder of the disc's files (--data DIR, tools/A-port/extract_disc.py makes
    one). The game opens files by name and the entries of AFS archives by number through CRI's ADXF (its loader
    fileLoadStart / fileLoadStartAfs / fileLoadSync); these host functions take the place of ADXF's, so neither ADXF's
    own C nor the GD-ROM file system below it runs. A read completes at once.

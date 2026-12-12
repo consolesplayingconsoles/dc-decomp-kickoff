@@ -23,8 +23,16 @@ __pycache__/
 *.orig
 # case-file backups the retest tool leaves behind
 *.json.old
-# code overlays (docs/overlays.md): generated per overlay, never committed
+# code overlays (tools/overlay/README.md): generated per overlay, never committed
 overlays/*/symbols.txt
 overlays/*/state/
 overlays/*/src/
 overlays/*/BASE
+
+# The toolset: dc-decomp-kickoff's, at the version in KICKOFF (README, Tools)
+/tools/
+# A tool written for this game alone (a gen_* file) is the repo's own: track it in place of the line above, e.g.
+# /tools/*
+# !/tools/9-runtime/
+# /tools/9-runtime/*
+# !/tools/9-runtime/gen_dbg_patch.py

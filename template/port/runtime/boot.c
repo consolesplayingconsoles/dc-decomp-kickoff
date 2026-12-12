@@ -3,7 +3,7 @@
 
    PORT_BOOT_LOG set: each change of the game's main mode (GAME_MAIN_MODE in game.h) or of its sub-mode (GAME_SUB_MODE)
    is printed with the frame, "<name>: boot: frame N, main mode M, sub-mode S". A watcher can follow that line in the
-   program's output and act when the game reaches the mode it needs (tools/10-port/capture.sh). A game with no such words
+   program's output and act when the game reaches the mode it needs (tools/A-port/capture.sh). A game with no such words
    leaves both at 0, and nothing is printed. */
 #include <stdio.h>
 #include <stdlib.h>

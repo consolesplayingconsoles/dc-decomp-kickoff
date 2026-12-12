@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The port build falls back to the SDK's own source for a function the repo has no C for, and leaves out hardware only
-(scripts/tools/10-port/native_build.py). No game data, no compiler: the units' text, in a temp repo. Stdlib only.
+(scripts/tools/A-port/native_build.py). No game data, no compiler: the units' text, in a temp repo. Stdlib only.
 
     fallback   a function with no C in src/ or sdk/ that sdk-verified.txt lists gets a unit from its SDK source file: the
                file's includes, types, data and static helpers, with that function only
@@ -62,7 +62,7 @@ class LeakFallback(unittest.TestCase):
         shutil.copy(os.path.join(TOOLS, 'toolpath.py'), os.path.join(self.tmp, 'tools'))
         os.makedirs(os.path.join(self.tmp, 'tools', 'common'))
         shutil.copy(os.path.join(TOOLS, 'common', 'layout.py'), os.path.join(self.tmp, 'tools', 'common'))
-        for d in ('10-port', '5-generated'):
+        for d in ('A-port', '5-generated'):
             shutil.copytree(os.path.join(TOOLS, d), os.path.join(self.tmp, 'tools', d), ignore=shutil.ignore_patterns('__pycache__', 'gen_equiv'))
         saved_path, saved_env = list(sys.path), dict(os.environ)
         saved = {k: sys.modules.get(k) for k in ('sh4abi', 'toolpath', 'forwarded', 'frame_reads', 'layout', 'sdk_place')}
@@ -79,7 +79,7 @@ class LeakFallback(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_leak_fallback',
-                                                      os.path.join(self.tmp, 'tools', '10-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
         self.units = self.nb.sdk_source_units(self.tmp)

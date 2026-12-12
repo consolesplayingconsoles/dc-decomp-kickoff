@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the native build does to the game's C and IR before the host compiler sees them (scripts/tools/10-port/native_build.py).
+"""What the native build does to the game's C and IR before the host compiler sees them (scripts/tools/A-port/native_build.py).
 No game data, no compiler: the text passes only, in a temp repo (the tool reads src/ and port/runtime/ when it is imported).
 Stdlib only.
 
@@ -61,14 +61,14 @@ class NativeBuild(unittest.TestCase):
         shutil.copy(os.path.join(TOOLS, 'common', 'layout.py'), os.path.join(cls.tmp, 'tools', 'common'))                  # the build asks it where the C lives
         os.makedirs(os.path.join(cls.tmp, 'tools', '5-generated'))
         shutil.copy(os.path.join(TOOLS, '5-generated', 'sdk_place.py'), os.path.join(cls.tmp, 'tools', '5-generated'))   # the function reader
-        shutil.copytree(os.path.join(TOOLS, '10-port'), os.path.join(cls.tmp, 'tools', '10-port'),
+        shutil.copytree(os.path.join(TOOLS, 'A-port'), os.path.join(cls.tmp, 'tools', 'A-port'),
                         ignore=shutil.ignore_patterns('__pycache__'))
         cls.saved_path, cls.saved_env = list(sys.path), dict(os.environ)
         cls.saved_modules = {k: sys.modules.get(k) for k in ('sh4abi', 'toolpath', 'forwarded', 'frame_reads', 'layout', 'sdk_place')}
         for k in cls.saved_modules:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_under_test',
-                                                      os.path.join(cls.tmp, 'tools', '10-port', 'native_build.py'))
+                                                      os.path.join(cls.tmp, 'tools', 'A-port', 'native_build.py'))
         cls.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.nb)
 
@@ -99,7 +99,7 @@ class NativeBuild(unittest.TestCase):
         out = self.nb.fixed_src()
         with open(os.path.join(out, 'a.c')) as f:
             self.assertEqual(f.read(), 'int f(void) { return 0; }\n', 'src/ compiled as it is, the patch ignored')
-        self.assertFalse(os.path.exists(os.path.join(TOOLS, '10-port', 'mkpatch.sh')), 'no tool writes a source patch')
+        self.assertFalse(os.path.exists(os.path.join(TOOLS, 'A-port', 'mkpatch.sh')), 'no tool writes a source patch')
 
     def test_functions_come_from_functions_txt_only(self):
         # a function the game calls is listed in functions.txt, never in a port-side list (port/extra_functions.txt)

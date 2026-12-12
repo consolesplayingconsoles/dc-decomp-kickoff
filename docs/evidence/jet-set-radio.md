@@ -358,9 +358,9 @@ Movable build from C, a debug Flycast, no input.
   sdMidiGetStat, 124 of 141 instructions. Regenerated with both fixes (`src/gen_np.c`, 2026-12-03): the call, then the read of its status.
   The build with it is the one of 2026-12-03 (step 8); not yet tried on the console.
 
-## Step 10: Native port
+## Decomp-based project A: Native port
 
-### Step 10: from a crash in the sound start-up to the drive that reads nothing (2026-12-04)
+### Decomp-based project A: from a crash in the sound start-up to the drive that reads nothing (2026-12-04)
 - First run, in the container (headless, `--network none`): a fault in `syG2DmaOpen`, which read 0 at 8C2AF408. The table there is set by
   `syG2SysInit`, which the game's `syHwInit2` calls on the console; the port's host `syHwInit2` (`port/runtime/game.c`) did not. It now
   calls `syChainInit` and then `syG2SysInit` (JSR's `game.c` only).
@@ -395,7 +395,7 @@ Movable build from C, a debug Flycast, no input.
   (a script file with `-x` works); Docker Desktop does not share the scratch folder under `/private/tmp`, so the script went under
   `build/`.
 
-### Step 10: a black screen from the runtime drawing an empty polygon buffer (2026-12-04)
+### Decomp-based project A: a black screen from the runtime drawing an empty polygon buffer (2026-12-04)
 - The game ran with a black screen. With `PORT_DEBUG_PVR=1` every render reported 0 polygons, while the list inits named two buffers in
   turn (`14C180`, `54C180`). From gdb on the running port (`bufs[]` and the registers printed, then detached): those two held 3 polygons
   each; two more buffers from the game's start-up (`0C0000`, `4C0000`, one list init each) were still kept, empty; `PARAM_BASE` was 0.
@@ -410,7 +410,7 @@ Movable build from C, a debug Flycast, no input.
 - Method, what cost runs: runs were reported by their frame counts while the screenshots were black. A stall later in the run (no frame
   ended, the game still running its tasks) was looked at first; the render log would have shown the 0 polygons from the first frame.
 
-### Step 10: the logos' textures on every surface, then a fault at the first animated model (2026-12-05)
+### Decomp-based project A: the logos' textures on every surface, then a fault at the first animated model (2026-12-05)
 - After the logo screens the port drew the attract demo with the SEGA and CRI logo images on every surface. In a whole run the game
   made 9 texture transfers, all for the logo screens, and the runtime decoded 7 textures, none after the first minute, while the
   game went on reading the disc: the demo's textures were never loaded.

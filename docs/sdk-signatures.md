@@ -13,7 +13,7 @@ Any decomp whose build reproduces its game's executable is a names source: a nam
 executable go through `ExportSigs.java` the same way. Games from the same developer share
 libraries no SDK has (a middleware or engine library): one such decomp named a sister game's
 rendering-library functions that no SDK table could. Apply it with `fill`, after the SDK tables.
-This is step 4 (boosts), and a sibling decomp is an offer: the user names the repo (it can be one of their own); nothing else is read.
+This is step 4 (boosts).
 
 ## From the SDK's own libraries
 

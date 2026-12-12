@@ -7,7 +7,7 @@
 /* the picture's shape: PORT_WIDESCREEN in the repo's .env, 1 or 0, which native_build.py passes as two numbers, 16:9 or the
    console's 4:3. PORT_WIDE: the view's width over the console's 4:3 width, 1 for 4:3, 4/3 for 16:9 */
 #if !defined(PORT_ASPECT_W) || !defined(PORT_ASPECT_H)
-#error "PORT_ASPECT_W and PORT_ASPECT_H: the build passes them from PORT_WIDESCREEN in the repo's .env (tools/10-port/native_build.py)"
+#error "PORT_ASPECT_W and PORT_ASPECT_H: the build passes them from PORT_WIDESCREEN in the repo's .env (tools/A-port/native_build.py)"
 #endif
 #define PORT_WIDE ((float)(PORT_ASPECT_W) * 3.0f / ((float)(PORT_ASPECT_H) * 4.0f))
 
@@ -29,7 +29,7 @@ const struct port_entry *port_nearest(uint32_t addr);
 /* a function the port has no C for yet: reports it (once per name, with a count at exit) and lets the caller go on */
 void port_unimplemented(const char *name, uint32_t addr);
 
-/* registers the game reads through inline assembly (tools/10-port/native_build.py ASM_BODIES) */
+/* registers the game reads through inline assembly (tools/A-port/native_build.py ASM_BODIES) */
 extern int port_sr, port_fr15;
 /* interrupts masked: the status register's BL bit, or an interrupt mask of 15 */
 static inline int port_masked(void) { return (port_sr & 0x10000000) || ((port_sr >> 4) & 15) == 15; }
@@ -37,7 +37,7 @@ static inline int port_masked(void) { return (port_sr & 0x10000000) || ((port_sr
 /* the console's memory, as the game sees it (port/runtime/runner.c) */
 /* the program's name and title: native_build.py passes them (-DPORT_NAME, -DPORT_TITLE), from the game's name */
 #if !defined(PORT_NAME) || !defined(PORT_TITLE)
-#error "PORT_NAME and PORT_TITLE come from tools/10-port/native_build.py: build with it"
+#error "PORT_NAME and PORT_TITLE come from tools/A-port/native_build.py: build with it"
 #endif
 
 #define PORT_RAM 0x0C000000u

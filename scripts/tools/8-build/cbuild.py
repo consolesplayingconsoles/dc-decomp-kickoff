@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """A build of the game from the proven C: the game code region is the compiled C, everything else is the original. Run in the repo.
 
-The steps, in the order `make c` runs them:
+The steps, in order (`make c` runs mbuild.py, not these):
     prep       copies of the C (build/cbuild/src/), each function only in the file that proves it; pieces for what has no C
     compile    compile the copies, assemble the pieces (one container, two at a time)
     prelim     link the game block alone to measure every object
     unity      merge generated files into units (shared literal pools, short calls), compile them
     layout     place the objects in the fill block and the old game code (and say what does not fit)
     link       compile each part into its section, link the whole executable at its base (build/cbuild/game.bin)
-    fit        layout and link, then read from the linked map whether every part lies in its place (what `make c` runs)
+    fit        layout and link, then read from the linked map whether every part lies in its place (all of the above, until it fits)
 
 With OPTIMIZE set, the C is compiled with -goptimize and linked with Hitachi's inter-module optimizer (optlnksh, SDK r10.1)
 instead of lnk: prelim links both ways to measure what it saves, layout fills each part by that ratio, and fit checks the result.

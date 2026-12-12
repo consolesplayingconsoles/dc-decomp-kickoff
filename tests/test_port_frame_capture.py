@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The native game's frame, read from its memory (scripts/tools/10-port/frame_capture.py): the renderer's records laid out as
+"""The native game's frame, read from its memory (scripts/tools/A-port/frame_capture.py): the renderer's records laid out as
 pvr.c lays them (struct tabuf, struct poly, struct rvert), built here in a fake memory. No game, no compiler. Stdlib only.
 
     last       of the four buffers, the one before the newest is read (the newest may still be filling)
@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOL = os.path.join(os.path.dirname(HERE), 'scripts', 'tools', '10-port', 'frame_capture.py')
+TOOL = os.path.join(os.path.dirname(HERE), 'scripts', 'tools', 'A-port', 'frame_capture.py')
 
 
 def load():

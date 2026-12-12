@@ -1,4 +1,4 @@
-/* test_boot.c: template/port/runtime/boot.c, the debug log a watcher follows (tools/10-port/capture.sh waits for its
+/* test_boot.c: template/port/runtime/boot.c, the debug log a watcher follows (tools/A-port/capture.sh waits for its
    "main mode M, sub-mode S" line). Run with the other C tests: make -C tests/c.
 
     first      the first frame prints the game's mode and sub-mode, with the frame

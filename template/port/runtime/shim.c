@@ -104,7 +104,7 @@ void port_fsca(uint32_t angle, uint32_t sinv, uint32_t cosv)
 }
 
 
-/* inline assembly the port has no host body for (tools/10-port/native_build.py) */
+/* inline assembly the port has no host body for (tools/A-port/native_build.py) */
 void port_asm_unimplemented(const char *name)
 {
     port_unimplemented(name, 0);
