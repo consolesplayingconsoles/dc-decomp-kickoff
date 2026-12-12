@@ -17,9 +17,6 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
   sector and length at 0x8C04B704), KAOGRA.PAC, STORYGRA.PAC; textures: 887 decoded, 222 not
 - Missed functions: 860 candidates, plus 9 merged functions reached through tables
 - C units: none yet
-- Proof beyond the build: rewriting STORY.PAC's table let the story script grow past its slot
-  (moved into the filler track, 10 KB bigger, a scene at 1.7x its budget); played through in
-  Flycast and on GDEMU. The game's Catalan translation went from about 40% to 99% this way.
 - What broke or surprised -> what changed:
   - The scene table was found by `file_tables.py`; tested blind on 6 other games: no false hits
     and no hits, so a missing row proves nothing
@@ -32,3 +29,10 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
     this Oct 2000 game: Sofdec `MPS_`/`MPV_`, `mwRnv2`...) and 33 only from the R1.42J sample
     programs, whose Sofdec builds matched where no library did. Crazy Taxi: +7. More releases
     keep paying, each game by the one nearest its build date, and sample programs count
+
+## Decomp-based project D: Language translation
+
+### Decomp-based project D: the story script grown past its slot (2026-10-05)
+- Proof beyond the build: rewriting STORY.PAC's table let the story script grow past its slot
+  (moved into the filler track, 10 KB bigger, a scene at 1.7x its budget); played through in
+  Flycast and on GDEMU. The game's Catalan translation went from about 40% to 99% this way.

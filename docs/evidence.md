@@ -154,6 +154,11 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - Crazy Taxi: [Decomp-based project A: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#decomp-based-project-a-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
 - Crazy Taxi: [Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#decomp-based-project-a-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
 
+**Decomp-based project D: Language translation**
+
+- Boku Doraemon: [Decomp-based project D: the story script grown past its slot (2026-10-05)](evidence/boku-doraemon.md#decomp-based-project-d-the-story-script-grown-past-its-slot-2026-10-05)
+- Illbleed: [Decomp-based project D: a Spanish translation target and the four jobs it needs (2026-10-13)](evidence/illbleed.md#decomp-based-project-d-a-spanish-translation-target-and-the-four-jobs-it-needs-2026-10-13)
+
 Entries that belong to no game are under `Not tied to one game`, below.
 
 ## Crazy Taxi
@@ -200,6 +205,7 @@ File: [docs/evidence/zombie-revenge.md](evidence/zombie-revenge.md)
 File: [docs/evidence/boku-doraemon.md](evidence/boku-doraemon.md)
 
 - [Japan, T-41802M V1.003: the run and what it showed (2026-10-05)](evidence/boku-doraemon.md#japan-t-41802m-v1003-the-run-and-what-it-showed-2026-10-05)
+- [Decomp-based project D: the story script grown past its slot (2026-10-05)](evidence/boku-doraemon.md#decomp-based-project-d-the-story-script-grown-past-its-slot-2026-10-05)
 
 ## Virtua Fighter 3tb
 
@@ -218,6 +224,7 @@ File: [docs/evidence/phantasy-star-online-ver-2.md](evidence/phantasy-star-onlin
 File: [docs/evidence/illbleed.md](evidence/illbleed.md)
 
 - [Japan (Crazy Games), T45601M V1.003: the run and what it showed (2026-10-13)](evidence/illbleed.md#japan-crazy-games-t45601m-v1003-the-run-and-what-it-showed-2026-10-13)
+- [Decomp-based project D: a Spanish translation target and the four jobs it needs (2026-10-13)](evidence/illbleed.md#decomp-based-project-d-a-spanish-translation-target-and-the-four-jobs-it-needs-2026-10-13)
 
 ## Sonic Adventure
 
