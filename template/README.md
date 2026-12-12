@@ -46,7 +46,7 @@ Updated on every commit by [`tools/hooks/pre-commit`](tools/hooks/pre-commit) (e
 
 ## The steps
 
-This decomp follows the steps of the dc-decomp-kickoff skill: six from the disc to checked C for every function, then three to build, run and stabilise the game from that C, then the native port. [`AGENTS.md`](AGENTS.md) has the detail.
+This decomp follows the steps of the dc-decomp-kickoff skill: six from the disc to checked C for every function, then three to build, run and stabilise the game from that C. [`AGENTS.md`](AGENTS.md) has the detail.
 
 | #             | Step                                    | You provide                           | What it does                                                                                                                                                                                                                                                                                 |
 |---------------|-----------------------------------------|---------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -59,7 +59,26 @@ This decomp follows the steps of the dc-decomp-kickoff skill: six from the disc 
 | 7             | **Code size reduction**                 |                                       | Shrinks the compiled C to the size of the original game code; a smaller function replaces the old one only if it still passes the check.                                                                                                                                                     |
 | 8             | **Build from C**                        | The disc as a `.gdi`                  | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                              |
 | 9             | **Runtime repairs**                     | Flycast GDB, coder's cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. After a tools update, a read-only survey lists the generated functions worth generating again. |
-| 10 (optional) | **Native port**                         | Docker, your disc (`.gdi`)            | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers.                                                                                         |
+
+## Decomp-based projects
+
+What this decomp makes possible. None of them is a step: A, B and C can start once enough C is proven, D as soon as the maps of step 3 exist.
+
+|   | Decomp-based project     | What it is |
+|---|--------------------------|------------|
+| A | **Native port**          | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers. |
+| B | **Game mods**            | A layer of source changes over the decomp, built by the decomp's own build into a copy of your disc. The decomp itself stays untouched. [`examples/sample-mod/`](examples/sample-mod/README.md) is the starting point. |
+| C | **Optimizations**        | Changes to the game's own code for speed, as a mod. |
+| D | **Language translation** | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is. Text in the executable is changed in `asm/` and rebuilt with [build.sh](build.sh); changed disc files go under `disc/`; [disc.sh](disc.sh) writes both into a copy of your disc. |
+
+## Tools
+
+The necessary toolset for this decomp is [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff)'s, at the version in [`KICKOFF`](KICKOFF). Get it once:
+
+```
+git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff
+cp -R dc-decomp-kickoff/scripts/tools tools
+```
 
 ## Build
 
@@ -99,6 +118,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | path           | what                                                                                                                                               |
 |----------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
 | [AGENTS.md](AGENTS.md)    | The steps this decomp follows, and the per-function loop: Equivalent first, Matching as the bonus. The tools to try at step 6 are listed there |
+| [CLAUDE.md](CLAUDE.md) | Points Claude Code at `AGENTS.md` |
 | [KICKOFF](KICKOFF)      | The version of dc-decomp-kickoff this repo follows                                                                                                 |
 | [.recomp.json](.recomp.json) | The project's metadata (game, version, status, approach) in the recomp.fyi format                                                                  |
 
@@ -148,7 +168,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | [build.sh](build.sh) | Assemble, link, convert, compare with your original |
 | [disc.sh](disc.sh) | Build a playable disc image of your version (files you put under `disc/`) |
 | [textures.sh](textures.sh) | Optional: every standard texture on one page, to look through |
-| [tools/](tools/README.md) | The tools several steps use: the Equivalent check (`equiv.py`), the SH-4 disassembler and simulator, progress and status reports, renaming |
+| [tools/](tools/README.md) | Every tool, step by step; each folder's README says how its step works |
 | [tools/1-2-baseline/](tools/1-2-baseline/README.md) | Steps 1-2: splitting the executable, the C-unit layout, SDK naming |
 | [tools/3-assets/](tools/3-assets/README.md) | Step 3: text map, model map, textures |
 | [tools/4-boosts/](tools/4-boosts/README.md) | Step 4: names and C from a sibling decomp, checks against the running game |
@@ -156,6 +176,12 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | [tools/6-agentic/](tools/6-agentic/README.md) | Step 6: cases written by hand, literal pools, code addresses |
 | [tools/7-reduction/](tools/7-reduction/README.md) | Step 7: smaller C that still passes the check |
 | [tools/8-build/](tools/8-build/README.md) | Step 8: the build from C and the disc image |
+| [tools/9-runtime/](tools/9-runtime/README.md) | Step 9: tracing where the built game stops, on an emulator and on the console |
+| [tools/A-port/](tools/A-port/README.md) | Decomp-based project A: the native port's build and its checks |
+| [examples/](examples/sample-mod/README.md) | Decomp-based projects B and C: mods of this game, each a layer over the decomp; `sample-mod` builds the base game |
+| [tools/sim/](tools/sim/README.md) | The SH-4 simulator, the Equivalent check (`equiv.py`) and the disassembler |
+| [tools/common/](tools/common/README.md) | Tools many steps share: comparing a file function by function, renaming, the layout |
+| [tools/overlay/](tools/overlay/README.md) | Code overlays: the disc's other code files, built and checked like the main executable |
 
 **Local only (git-ignored)**
 
@@ -194,13 +220,13 @@ that stays local). Regenerate it with `python3 tools/3-assets/model_map.py 1ST_R
 How strong an Equivalent function is depends on its test cases, so [`tools/sim/equiv.py`](tools/sim/equiv.py) reports how many of the original's instructions they
 run. The original's code is kept as one assembly file per function, the baseline the build keeps checking. C written by [`tools/5-generated/gen_equiv`](tools/5-generated/gen_equiv) is
 script-generated: it is checked on generated cases, which are then widened (`gen_equiv --direct` and `--retest`, and cases by hand for the branches
-nobody ran). There is no pass mark: a function that passes is done, and the total test coverage on the badge says how strong the evidence is. [`AGENTS.md`](AGENTS.md) lists the steps this decomp follows.
+nobody ran). A function that passes is done, and the total test coverage on the badge says how strong the evidence is. [`AGENTS.md`](AGENTS.md) lists the steps this decomp follows.
 
 `src/<file>.c` with no `@unit` header is C checked for behaviour only: `python3 tools/sim/equiv.py src/<file>.c`
 runs each function in an SH-4 interpreter twice per test case, the original bytes and your compiled C,
-and they must agree on calls, memory writes and the result. Passing functions are listed in
+and they must agree on calls, memory writes, hardware accesses and the result ([`tools/sim/README.md`](tools/sim/README.md) has the full list). Passing functions are listed in
 [`tests/equivalent.txt`](tests/equivalent.txt) and counted as done. The loop, and how to write many of them quickly, is in
-[`AGENTS.md`](AGENTS.md) and the kickoff skill's `docs/equivalent-pipeline.md`.
+[`AGENTS.md`](AGENTS.md); the method behind it is the kickoff skill's [Equivalent pipeline](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/equivalent-pipeline.md).
 
 ## Matching C units (the build tier)
 
@@ -217,7 +243,7 @@ original source file: all its functions share literal pools, so it goes in only 
 matches. A unit can sit in a folder of [`src/`](src/) (`src/<dir>/<file>.c`) and name pieces of its own (`@ddata`, `@bdata`); options starting with `+` in the header
 (`+pool32`, `+synth16`, `+r04`, ...) are opt-in layouts and compilers for the files that need them; a unit that asks for none gets the default layout.
 [`tools/common/fcmp.py`](tools/common/fcmp.py) and [`tools/7-reduction/permute.py`](tools/7-reduction/permute.py) compare and rewrite a unit function by function. A game with code overlays builds them with
-`bash build_overlays.sh`. The options and overlays are described in the kickoff skill's `docs/matching-units.md` and `docs/overlays.md`.
+`bash build_overlays.sh`. The options and overlays are described in [`tools/1-2-baseline/README.md`](tools/1-2-baseline/README.md) and [`tools/overlay/README.md`](tools/overlay/README.md).
 `python3 tools/progress.py` reports the state,
 each function in one bucket: done (equivalent C; matching C and SDK source part of it), named only (a name is
 not done work), unnamed; plus documented functions and named globals. [`docs/equivalent.md`](docs/equivalent.md) holds

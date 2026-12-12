@@ -9,7 +9,7 @@ address with every outside name it uses defined at the game's address (functions
 globals.txt, symbols.txt), and runs each of its functions in tools/sim/sh4sim.py twice per case:
 the original bytes at the original address, then the compiled C. The two runs must agree on
 every call out (target and arguments, in order), the memory they leave behind (the final value at
-every address either one wrote), the cache operations (ocbi, ocbp, ocbwb and their lines, in order), the return register (the prototype's; where int and
+every address either one wrote), the accesses outside RAM (hardware registers and store queues: each one, in order), the cache operations (ocbi, ocbp, ocbwb and their lines, in order), the registers handed back as they came (r8 to r15), the return register (the prototype's; where int and
 float are mixed up, the one the original returns in; a void whose value another file uses does not pass) and the final SR without its M, Q, S, T flags (a case may set the starting SR: "sr"). The cases
 are tests/<file>/<function>.json: a list of sh4sim cases without exe/entry/end (filled in
 here), or {"dev": [...], "holdout": [...]} (holdout: cases written after the C passed the dev ones,

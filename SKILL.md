@@ -1,11 +1,11 @@
 ---
 name: dc-decomp-kickoff
-description: "Kick off and run the decompilation of a Sega Dreamcast (Katana) game (a byte-identical build; functions done when their C is equivalent to the original or matches its bytes). Use when someone has a Dreamcast disc and wants a decomp project: names applied from SDK signatures, the executable split into one assembly file per function, a build that reproduces the original byte for byte, asset maps, and the C proven function by function, then built into the game, in ten steps."
+description: "Kick off and run the decompilation of a Sega Dreamcast (Katana) game (a byte-identical build; functions done when their C is equivalent to the original or matches its bytes). Use when someone has a Dreamcast disc and wants a decomp project: names applied from SDK signatures, the executable split into one assembly file per function, a build that reproduces the original byte for byte, asset maps, and the C proven function by function, then built into the game, in nine steps."
 ---
 
 # Kicking off a Dreamcast decomp
 
-The goal is a decomp that goes from the disc to proven C for every function, and then to the game built from that C, in ten steps: it rebuilds the original executable
+The goal is a decomp that goes from the disc to proven C for every function, and then to the game built from that C, in nine steps: it rebuilds the original executable
 byte for byte, every function is its own file, the names come from the SDK, and the C is proven function by function.
 A function is done when its C is **Equivalent** (`tools/sim/equiv.py` runs both
 in an SH-4 interpreter on test cases and compares calls, writes and result) or **Matching** (its C rebuilds the original
@@ -13,8 +13,8 @@ bytes, one source file at a time). The repo's `MODE` in `status.txt` says which.
 
 ## The steps (hard rules)
 
-Every run follows these ten steps, in this order, under these exact titles: six to proven C for every function, then three to build,
-run and stabilise the game from it, then the native port. They are the milestones of the run, and the README table lists the same ten. The user can stop after any step or fork into their own strategy; you never skip a step, reorder them or merge them.
+Every run follows these nine steps, in this order, under these exact titles: six to proven C for every function, then three to build,
+run and stabilise the game from it. They are the milestones of the run, and the README table lists the same nine. What a decomp makes possible after them (the native port, mods, translations, optimizations) is not a step: [Decomp-based projects](#decomp-based-projects). The user can stop after any step or fork into their own strategy; you never skip a step, reorder them or merge them.
 
 | # | Title                               | What it covers                                                                                          | Where                                                 |
 |---|-------------------------------------|---------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
@@ -27,12 +27,11 @@ run and stabilise the game from it, then the native port. They are the milestone
 | 7 | Code size reduction                 | the proven C made small enough to fit where the original code was, still proven                         | [Step 7](#step-7-code-size-reduction)                 |
 | 8 | Build from C                        | the executable built from the C, the image checks, a disc to play                                       | [Step 8](#step-8-build-from-c)                        |
 | 9 | Runtime repairs                     | the disc run on the console or an emulator, each stop traced to its function and its step, `status.txt`; after a tools update, the survey of generated C worth writing again | [Step 9](#step-9-runtime-repairs)                     |
-| 10 (optional) | Native port                        | tooling to run the game on a host from the proven C                          | [Step 10](#step-10-native-port)                       |
 
 How a step is run:
 1. **List the steps to the user, with their titles, before anything starts.**
-2. **Delimit every step.** Print `=== Step N of 10: <title> ===` and one line on what it will do before it, and
-   `=== Step N of 10 done: <title> ===` after it.
+2. **Delimit every step.** Print `=== Step N of 9: <title> ===` and one line on what it will do before it, and
+   `=== Step N of 9 done: <title> ===` after it.
 3. **Report results at the end of every step**, with the numbers from `python3 tools/progress.py` (Equivalent C with generated and
    hand-written C apart, matching C, named, and the instruction coverage `equiv.py` reports). A step with nothing to count says so.
 4. **The user decides** at each boundary whether to go on. Interrupting is their risk; you repair nothing and keep no rollback state.
@@ -83,6 +82,13 @@ that machine (ask for the folder); the repo is built there, so offer to hand it 
   by default: keep the work folder, the repo and the SDK under your home folder, or mounts arrive
   empty (a build that "can't find" files it plainly has is this).
 - About 4 GB free (Docker images ~1.5 GB, the SDK, the disc copy for the game image).
+
+**Containers:**
+- Ghidra steps run one at a time when Docker has under 3.5 GB of memory (`docker_low_memory` in
+  `docker_check.sh` reads it from `docker info`). The compiler loop runs in its own container either way.
+- Mount only folders under your home directory into containers (`/private/tmp` arrives empty).
+- The compiler's temp folder (`SHC_TMP`) must exist inside the container.
+- `SHC_LIB`, `SHC_INC` and `SHC_TMP` are Windows paths for `wibo`: `Z:\` is the container's `/`.
 
 **The user brings the SDK and the game image, each as a folder they pick.**
 Ask for the game image's folder and then for the SDK's: a path to a directory on the machine
@@ -170,15 +176,17 @@ committed: the repo shares as much as is safe.
 
 Before anything else, ask the user one question: start a new decomp, or upgrade one this skill
 started? Ask it as a real multiple-choice question (the client's question tool, `AskUserQuestion` in Claude Code) with two options, "New decomp" (recommended, first) and "Upgrade an existing decomp"; plain text only when
-there is no such tool. For an upgrade, ask for the repo's folder, then follow `docs/upgrade.md` (it asks for
+there is no such tool. For an upgrade, ask for the repo's folder, then follow `UPGRADE.md` (it asks for
 the target version: the latest tag recommended, `main` offered as the dev version, never recommended) and skip the
 procedure below.
 
 ## Procedure
 
-The ten steps, in order. Each one is announced and closed as the section above says.
+The nine steps, in order. Each one is announced and closed as the section above says.
 
 ### Step 1: Decomp project setup
+
+**Before starting this step, read `scripts/tools/1-2-baseline/README.md`**: how the step's tools work and fit together.
 
 - **Name the conversation after the game.** As soon as IP.BIN gives the title (step 1), rename
    the session if your client lets you (e.g. "Dreamcast decomp kick-off: <title>"), so a user
@@ -192,7 +200,7 @@ The ten steps, in order. Each one is announced and closed as the section above s
    loads the game's code at runtime from other files (relocatable modules): this skill handles one
    executable at a fixed address, so stop and say so (`docs/evidence.md` has an example).
 - **Base and fingerprint**: `scripts/tools/1-2-baseline/setup/linkbase.py`, `scripts/tools/1-2-baseline/setup/banners.py`. Note the SDK version the game used.
-   **Which SDK to ask for:** `python3 scripts/tools/1-2-baseline/setup/sdk_scan.py docs/sdk-banners.tsv <1ST_READ.BIN>`
+   **Which SDK to ask for:** `python3 scripts/tools/1-2-baseline/setup/sdk_scan.py scripts/tools/1-2-baseline/setup/sdk-banners.tsv <1ST_READ.BIN>`
    (`docs/sdk-releases.md` lists every release with the file names it has been seen under, as
    search terms for the user)
    ranks the publicly preserved Katana releases by how many of the game's library builds they
@@ -215,6 +223,8 @@ The ten steps, in order. Each one is announced and closed as the section above s
    you show (commands, summaries, the final report) is absolute: never `cd <name>` alone.
 
 ### Step 2: Signature-driven baseline
+
+**Before starting this step, read `scripts/tools/1-2-baseline/README.md`**: how the step's tools work and fit together.
 
 - **Ghidra** (Docker; no Linux machine needed, the image builds on first use), with the
    executable in `<work>`:
@@ -261,7 +271,7 @@ The ten steps, in order. Each one is announced and closed as the section above s
    data words, exported labels, `objects.txt` in link order.
 - **Make the repo publishable and build it.** A pushed repo holds no game bytes, so it must be
    able to regenerate them from each user's own disc. Into the repo:
-   - copy `template/` (`build.sh`, `setup.sh`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `KICKOFF`, `status.txt`, `port/` (the native port's runtime, experimental: its README)),
+   - copy `template/` (`build.sh`, `setup.sh`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `KICKOFF`, `status.txt`, `port/` (the native port's runtime, experimental: its README), `examples/` (a starting mod that builds the base game: its README)),
      and `template/gitignore` as **`.gitignore`**, `template/env.sample` as **`.env.sample`** (shipped without the dot: some installs drop
      dotfiles);
    - copy `scripts/tools/` whole as **`tools/`** (without `__pycache__` and without `1-2-baseline/setup/`, the kickoff's own
@@ -269,7 +279,10 @@ The ten steps, in order. Each one is announced and closed as the section above s
      each with a README of its tools), `sim/` (the simulator, its checker and the disassembler), `common/` (the tools many
      steps share), and at the top `progress.py` and `toolpath.py` (every folder on the import
      path), `hooks/` and `tools-image/` (so a cloned repo builds its own tools image, nothing pulled from anyone else).
-     The repo's `tools/` and this folder stay identical: a tool changes here first;
+     The repo's `tools/` and this folder stay identical: a tool changes here first. The repo does not commit it: `.gitignore`
+     has `/tools/`, `KICKOFF` names the version, and the repo's README ("Tools") and `AGENTS.md` ("Get the tools first") give
+     the two commands that download it into a fresh clone. A tool written for this game alone (a `gen_*` file) is the repo's
+     own and is tracked, by the exception `.gitignore` shows;
    - write `sdk.txt`: `scripts/tools/1-2-baseline/sdk_txt.py <repo>/functions.txt <base> <1ST_READ.BIN>
      <SDK ApplySigs output>`. It marks the boot block
      and the SDK library block;
@@ -281,7 +294,7 @@ The ten steps, in order. Each one is announced and closed as the section above s
      `v0.5+1a2b3c4` for a dev version, the commit `1a2b3c4` after tag `v0.5`; in a git checkout it is
      `git describe --tags --exact-match` if that succeeds, otherwise the last tag + `+` + the short commit;
      without git, the content of this skill's `VERSION` file (the last release); also in
-     `KICKOFF`, the version an upgrade starts from: `docs/upgrade.md`), and `@PROGRESS@` (after the first `MATCH`: the
+     `KICKOFF`, the version an upgrade starts from: `UPGRADE.md`), and `@PROGRESS@` (after the first `MATCH`: the
      output of `python3 tools/progress.py` in a ``` fence). No `@...@` may remain in those files
      (`grep -n '@[A-Z_]*@' README.md setup.sh disc.sh Makefile KICKOFF`; `tools/` has its own `@N@` tokens, ignore).
      In `README.md` keep the `<!-- MODE: ... -->` block for the repo's mode (`status.txt`'s `MODE` line; none: equivalent) and
@@ -333,6 +346,8 @@ The ten steps, in order. Each one is announced and closed as the section above s
 
 ### Step 3: Asset mapping
 
+**Before starting this step, read `scripts/tools/3-assets/README.md`**: how the step's tools work and fit together.
+
 - **Asset maps**: all of them, with no question to answer. **Text map** (for translators, English included: any language can be a source as well as a
    target): `scripts/tools/3-assets/text_map.py <1ST_READ.BIN> <base> <repo>/text-map <disc.gdi> [tier]`.
    - `exe_strings.tsv`: every executable string: address, offset, encoding, length and text.
@@ -375,6 +390,8 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 
 ### Step 4: Opportunity-driven optional boosts
 
+**Before starting this step, read `scripts/tools/4-boosts/README.md`**: how the step's tools work and fit together.
+
 - **Extra material: ask the user, one short form.** Open with: "These are optional; the
    kick-off works without them, but each one saves work in every step after it, the earlier the better. Not all games have a later
    port or a prototype, but where they do, providing them is encouraged, as they can be the strongest source of information
@@ -396,9 +413,7 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
       linker's `.ELF` or `.MAP`, or a build log inside a data file, with every name; a studio's
       dev kit dump can hold the project folder with its link maps, ELFs with debug info
       (`scripts/tools/4-boosts/elf_debug_names.py`) and source. Whether one exists for the game:
-      https://www.sega-dreamcast-info.com/en/releases-prototypes-sega-dreamcast-iso (about 300
-      Dreamcast prototypes and the published dev kit dumps, with what each one holds) and Hidden
-      Palace's Dreamcast list (https://hiddenpalace.org/Prototypes_by_system/Dreamcast). With no ELF or map, still diff
+      the two catalogues in `docs/sdk-releases.md` ("Prototypes and dev kit dumps as material"). With no ELF or map, still diff
       its strings against the release: debug readouts and menus left in early builds carry their
       own labels (`printf("Act    = %d", ...)` names the field it prints).
    7. **A sibling decomp** (same team: games that link the same in-house library, an engine or maths layer no SDK table knows).
@@ -419,12 +434,19 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
      before applying it. `cheat_leads.py fetch <title>` takes the list from libretro-database.
    - **Sibling decomp** (when the user gave a path): `python3 scripts/tools/4-boosts/sibling_names.py <sibling repo> <repo>` proposes its names for exact
      masked matches that are unique both ways and lists the twins; `--apply`, then `split_asm.py` and `bash build.sh` (`MATCH`).
+   - **The C of a sibling decomp** (when the user gave a path): `python3 scripts/tools/4-boosts/port_equiv.py <source repo> <destination repo>`
+     carries the sibling's Equivalent C and cases for the shared library code, and the destination's own `equiv.py` decides
+     (`docs/equivalent-pipeline.md`, step 4). Port one way only, from the richer decomp to the other. After every port, run `build.sh` and
+     the full `equiv.py` sweep, then `tools/5-generated/remaining.py --table` and `tools/progress.py`, so what is left and the progress
+     figures show what the port moved. The user names the repo (it can be one of their own), and nothing else is read.
    - **A later port, a prototype**: as above (`docs/port-symbols.md`; the symbol scan), then `split_asm.py` and `bash build.sh` (`MATCH`).
    - End the step with `python3 tools/progress.py`: the names the extras added.
 
 ### Step 5: Incremental script-generated decomp
 
-- **Matching mode.** In a project with `MODE: matching` (`status.txt`) this step is matching C, one original source file at a time: `docs/matching-c.md`, `docs/matching-units.md`. The bullets below are the Equivalent mode's.
+**Before starting this step, read `scripts/tools/5-generated/README.md`** and `scripts/tools/sim/README.md` (what the check compares): how the step's tools work and fit together.
+
+- **Matching mode.** In a project with `MODE: matching` (`status.txt`) this step is matching C, one original source file at a time: `docs/matching-c.md` (the `@unit` header and its options: `scripts/tools/1-2-baseline/README.md`). The bullets below are the Equivalent mode's.
 - **Library sources (optional).** Ask the user for the Shinobi or Kamui library source dump (a path, or "no"). With it:
   `python3 tools/5-generated/sdk_source.py <source folder>...` in the repo. It
    compiles them with the SDK's own shc and keeps every function whose bytes they reproduce: the exact C goes to
@@ -437,6 +459,14 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
   can need minutes. The first pass keeps the short limit, so one function that really hangs cannot hold a run; the run ends by printing the
   second pass for the functions that timed out, and only those: `GEN_TIME_FACTOR=8 python3 tools/5-generated/gen_equiv --jobs 1 <size> <names>`,
   smallest first, alone on the machine (`tools/5-generated/gen_equiv/secondpass.py`, `tests/test_gen_secondpass.py`).
+- **The first run is a try run.** The run is long on a big game and the machine stays busy: run it detached and keep working, and do not
+  start a whole-game run while other work needs the machine. The first time, tell the user: "we'll do a short try run to be able to
+  estimate bigger runs better", and run it on the smallest functions only (a small max size), detached. Then report what it measured
+  (seconds per function, how many passed) and offer options based on that data. Each option says its gain and its wait as ranges, not
+  exact numbers (for example "5 to 10% more of the functions", "1 to 2 hours"; the real values come from the try run on the user's
+  machine): a range is enough to plan, and it says the machine stays busy meanwhile, so the user can plan around it. Run the chosen
+  option detached. Later runs reuse the measured seconds per function. People accept waiting when the work is done for them and they
+  know in advance how long it takes.
 - **Polish.** `python3 tools/5-generated/gen_equiv --direct` / `--retest` widen the cases, guided by how much of the original they run, and list functions whose C fails on them.
 - **Do not lose work.** `state/kept` and `gen_equiv --recheck` keep and re-check what failed; `tools/common/consistency.py --fix` after overlapping runs; run in byte batches (`GEN_BATCH`); `tools/5-generated/remaining.py --table` shows where every function stands.
 - **The SDK's C in its own folder.** `src/` is the game's own code. A function inside a library block of `sdk.txt` is the SDK's: its C belongs in `sdk/<library>/` (`sdk/shinobi/`, `sdk/kamui/`, `sdk/naomi/`, `sdk/sofdec/`, `sdk/runtime/`, `sdk/boot/`), committed, the C a port builds the libraries from. The generator and `handcase.py` write it there themselves, making the folder as they make `src/`. C a hand or an older run left in `src/` refuses the commit (the pre-commit hook runs `sdk_place.py --check`); `python3 tools/5-generated/sdk_place.py --fix` moves each file (or splits a file that mixes libraries, its cases following each function). `sdk/` is the decomp's C, never the SDK's own source: that stays in the git-ignored `sdk-source/`, and a function whose text is the source's refuses the commit (`sdk_place.py --leaks`).
@@ -446,6 +476,8 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 - End the step with `python3 tools/progress.py` and the instruction coverage `equiv.py` reports.
 
 ### Step 6: Experience-driven agentic decomp
+
+**Before starting this step, read `scripts/tools/6-agentic/README.md`** and `scripts/tools/sim/README.md` (what the check compares): how the step's tools work and fit together.
 
 - **Matching C.** Matching C, one source file at a time, is also written here (`docs/matching-c.md`).
 - **An outlier function is done in parts, never in one long run.** A function far larger than the rest (several KB, over every band's
@@ -480,6 +512,8 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 
 ### Step 7: Code size reduction
 
+**Before starting this step, read `scripts/tools/7-reduction/README.md`**: how the step's tools work and fit together.
+
 Starts when every function that can have C is proven. The goal: the code compiled from that C fits the space the original game
 code had, so the build of step 8 leaves every other address of the executable where it was.
 
@@ -498,9 +532,9 @@ code had, so the build of step 8 leaves every other address of the executable wh
   first used word (`rebase`), a stack array nothing reads dropped with its stores (`deadframe`); the sign sequence of a signed remainder by a power of two as `% 0x40` (`smod`); `gen_equiv/rewrites.py`), and keeps each
   function that compiles smaller and is still proven. No regeneration, so it is fast: run it before the regenerating shrink.
   Zombie Revenge, 80 random units: 28-38% less excess, 50% with `narrow`; on the medium units 25-41%; `rebase` ~4 bytes and `hoist` ~14 and `deadframe` ~17 per function they change.
-  `tools/7-reduction/residue.py` lists the C shapes the bloated functions share and the fine ones lack: where the next pass comes from. The generator now ends every function with the same
-  rewrites (`rewrites.py`: self-copies, struct access, global base, switch, copies, hoist, deadframe, rebase; `narrow_unit` on each unit it writes), so new C is born as
-  small as the passes make old C. What only a person rewrites: an unrolled software-pipelined loop, flat
+  `tools/7-reduction/residue.py` lists the C shapes the bloated functions share and the fine ones lack: where the next pass comes from. The generator ends every function it writes with fourteen of the passes
+  (`rewrites.LAST_PASSES`: selfcopy, smod, imask, struct, globase, switch, copies, earlyret, deadframe, hoist, unused, pushstores, regorder, rebase; `narrow_unit` on each unit it writes).
+  The other passes run only in `shrink.py --passes`, also on freshly generated C. What only a person rewrites: an unrolled software-pipelined loop, flat
   register-level C, a join the structured form copied with renamed temporaries, switch cases differing only in constants.
 - **One pass at a time**, and never edit the generator, the checker or the simulator while one runs: a pass stamps what it keeps
   with their hashes, and every later re-proof fails.
@@ -511,6 +545,8 @@ code had, so the build of step 8 leaves every other address of the executable wh
 - **Coverage bar for any rewrite**: a rewrite of a proven function (a shrink pass, a regeneration or C written by hand) is accepted only when `equiv.py` proves it on cases that cover at least 70-80% of the function's instructions (the `N of M instructions` of its line; aim far higher), and the instructions left uncovered are not a whole branch; below that the old C stays. `equiv.py` calls a function Equivalent whatever its coverage, and `shrink.py` does not enforce the bar. Power Stone 2: a hand version passed at 12% with two bugs in it (an inverted compare, a pool float read as -6.0 for -24.0) and was caught only at 98%; a function's old C had passed with 0 of 574 instructions run. Raise coverage with `tools/6-agentic/fuzzcases.py`, `casesearch.py` or hand-written case JSON.
 
 ### Step 8: Build from C
+
+**Before starting this step, read `scripts/tools/8-build/README.md`**: how the step's tools work and fit together.
 
 - **Layout**: write `layout.txt` in the repo (`tools/common/layout.py`): `game` (the game's own code, required), `fill` (spare room in
   the file before it), `code` (what the cases may not write to), `spare` (unused RAM, test builds only). Read it off the RAM map:
@@ -523,9 +559,11 @@ code had, so the build of step 8 leaves every other address of the executable wh
   region (it stays at its address; the words in it that point at moved game code are followed); a block at the end is where
   `game` ends. Before any shrinking, put the layout beside the one of a game that fits (Crazy Taxi: `game` 342 KB of game code,
   `fill` 49 KB, libraries outside) and account for every difference.
-- **Build**: `make c` builds `build/cbuild/game.bin` from the C (`tools/8-build/cbuild.py`: copies of the C, pieces for what has
-  no C, units of generated files compiled together, then `fit`: layout and link with Hitachi's inter-module optimizer, repeated
-  with each part's measured ratio until the map shows every part inside its place). `asm-functions.txt` (one name a line) makes
+- **Build**: `make c` builds `build/mbuild/game.bin` from the C, on the movable split: `tools/8-build/retcheck.py`, `tools/1-2-baseline/pointers.py`, `tools/1-2-baseline/symbolize.py`, `tools/1-2-baseline/movecheck.py`, then `tools/8-build/mbuild.py`
+  (copies of the C, every address in them a symbol, the split's pieces with each C file's object in place of the pieces it covers,
+  two links, then its check: no undefined name, no branch out of reach, the image and its BSS below `fixed`).
+  `tools/8-build/cbuild.py` is the build in place, run by hand step by step (`prep`, `compile`, `prelim`, `unity`, `layout`, `link`,
+  `fit`): it keeps every address outside the game code and writes `build/cbuild/game.bin`. `asm-functions.txt` (one name a line) makes
   the build take those functions from the original asm although their C is proven: a test aid, empty in a real build. The image must have the original size; outside the game
   code only the pointer words to game functions may differ, each pointing at its function's new address. `make disc GDI="..."`
   writes a copy of the disc with it.
@@ -540,11 +578,14 @@ code had, so the build of step 8 leaves every other address of the executable wh
      regenerate them and their callers (`gen_equiv --regen`), fix by hand a caller that still drops them. An entry
      `"pass-through"` is a trampoline whose target is read from memory (a table jump): its arity is unknown, not zero, so
      list those too, regenerate their callers, and check each caller against the registers the original sets before the call.
-  3. Undefined names: `cbuild.py` stops on them (the linker alone sends every such call to address 0).
-  4. Stale references: after the link that fits, `cbuild.py` runs `tools/8-build/audit.py` and stops before the disc when a C
-     number, a copied word or a table piece still points into the old game code, or a table piece holds code.
+  3. Undefined names: the build stops on them (`mbuild.py`'s check; `cbuild.py` too). The linker alone sends every such call to address 0.
+  4. Stale references: `cbuild.py fit` runs `tools/8-build/audit.py` after the link that fits and stops when a C number, a
+     copied word or a table piece still points into the old game code, or a table piece holds code. In the movable build those
+     addresses are symbols, so they follow the code.
 
 ### Step 9: Runtime repairs
+
+**Before starting this step, read `scripts/tools/9-runtime/README.md`**: how the step's tools work and fit together.
 
 - **Run**: the user runs the disc on the console or an emulator and reports where it stops or what is wrong. Each stop is traced to
   one function and to the step whose output caused it (a function cut wrong in `functions.txt` from step 2, generated C or a
@@ -568,11 +609,67 @@ code had, so the build of step 8 leaves every other address of the executable wh
   refuses it); a result type declared on the wrong register (`tools/8-build/retcheck.py` refuses it).
 - **Badge**: one badge, `badges/progress.svg`. The main metrics are large: covered functions and covered bytes; the secondary ones are small: test coverage and the matching percentage. Below them, a grid of four checks (BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE) in three columns, Flycast, Dreamcast and Native. `status.txt` in the repo lists the statuses in order: `[x] [x] [ ] BUILDS FROM C`, `[x] [ ] [ ] BOOTS TO MENU`, `[ ] [ ] [?] PLAYABLE`, `[?] [?] [?] STABLE`. A line with three marks is Flycast, Dreamcast, then Native and is on the badge (two marks, the older form, are Dreamcast and Native, Flycast not tested); a line with one mark is not. A column shows once its BUILDS FROM C is ticked: a target the game does not build for yet has none. `[x]` reached, `[ ]` tested and not reached, `[?]` not tested yet, shown as a question mark. Each needs the ones above it in its own column, and progress.py stops on a tick under an
   untick. The badge shows the grid from the first day.
-  `status.txt` also says the repo's mode on a line of its own, `MODE: equivalent` (the default, also when the line is missing) or `MODE: matching`: in a matching project a function is done only when its C rebuilds byte for byte, `progress.py` reports "done: matching C" without test coverage, and the repo's `AGENTS.md` says which of its sections apply to each mode. Every layout or build option beyond the default is opt-in (a `+` option in a unit's header, `--overlay` on `build.sh`, the overlay report only when `overlays.tsv` exists): a repo that uses none of them builds and reports as it always did, and `tests/fillopts`, `tests/units` and `tests/progress_mode` guard that. `docs/matching-units.md` and `docs/overlays.md` describe them.
+  `status.txt` also says the repo's mode on a line of its own, `MODE: equivalent` (the default, also when the line is missing) or `MODE: matching`: in a matching project a function is done only when its C rebuilds byte for byte, `progress.py` reports "done: matching C" without test coverage, and the repo's `AGENTS.md` says which of its sections apply to each mode. Every layout or build option beyond the default is opt-in (a `+` option in a unit's header, `--overlay` on `build.sh`, the overlay report only when `overlays.tsv` exists): a repo that uses none of them builds and reports as it always did, and `tests/fillopts`, `tests/units` and `tests/progress_mode` guard that. `scripts/tools/1-2-baseline/README.md` and `scripts/tools/overlay/README.md` describe them.
 
-### Step 10: Native port
+## Decomp-based projects
 
-Runs the game on a host from the proven C, as an x86-64 Linux program (experimental). Step 10 is three tasks, done in this order, each a task of its own with one prompt given to an agent as it is: **setup** (`scripts/tools/10-port/PROMPT_setup.md`: `game.h`, `game.c`, `nlib.c` right for this game), **build** (`scripts/tools/10-port/PROMPT_build.md`: the program links, and what the build left out is read and explained), **boot** (`scripts/tools/10-port/PROMPT_boot.md`: from a program that links to a game that reaches its first screens with a picture). A task starts only when the one before it reached its end; one that finds the earlier state wrong stops and says so. The repo's `port/` is the runtime: `python3 tools/10-port/game_h.py --write` fills in `port/runtime/game.h` from the game's code (each value with the instruction it came from; a NAOMI library game's list pointers, and any value it cannot find, by hand), `port/runtime/game.c` loses the functions the game's own C defines, and a game without the NAOMI library removes `port/runtime/nlib.c`; build the container from `port/Dockerfile`, then build, extract the disc's files and run as `port/README.md` lists. The game on the console does not need the SDK decompiled: it stays the original bytes in the build, and the decomp is complete without it. For a port every SDK function needs C, except the hardware drivers (`sdk.txt`'s `hardware` lines), which the runtime replaces (the `SDK` rows of `progress.py` show how many functions have C). It needs nothing from steps 7 to 9, so it can start once enough functions are proven; what it finds goes back to steps 2, 5 and 6. It is reached when `status.txt`'s Native column ticks PLAYABLE: the game plays on the host.
+What a decomp makes possible. None of them is a step: A, B and C can start once enough C is proven and D as soon as the maps of step 3 exist; the user decides whether and when,
+and each is announced by its letter and title (`=== Decomp-based project A: Native port ===`). The README lists the same four.
+
+|   | Decomp-based project | What it is                                                                      | Where |
+|---|----------------------|---------------------------------------------------------------------------------|-------|
+| A | Native port          | tooling to run the game on a host from the proven C                             | [A: Native port](#decomp-based-project-a-native-port) |
+| B | Game mods            | a layer of source changes over the decomp, built into a copy of the user's disc | [B and C](#decomp-based-projects-b-and-c-game-mods-and-optimizations) |
+| C | Optimizations        | changes to the game's own code for speed, as a mod                              | [B and C](#decomp-based-projects-b-and-c-game-mods-and-optimizations) |
+| D | Language translation | the game's text in another language; it is built like the game and needs no C   | [D](#decomp-based-project-d-language-translation) |
+
+### Decomp-based project A: Native port
+
+**Before starting it, read `scripts/tools/A-port/README.md`**: how its tools work and fit together.
+
+Runs the game on a host from the proven C, as an x86-64 Linux program (experimental). The port is three tasks, done in this order, each a task of its own with one prompt given to an agent as it is: **setup** (`scripts/tools/A-port/PROMPT_setup.md`: `game.h`, `game.c`, `nlib.c` right for this game), **build** (`scripts/tools/A-port/PROMPT_build.md`: the program links, and what the build left out is read and explained), **boot** (`scripts/tools/A-port/PROMPT_boot.md`: from a program that links to a game that reaches its first screens with a picture). A task starts only when the one before it reached its end; one that finds the earlier state wrong stops and says so. The repo's `port/` is the runtime: `python3 tools/A-port/game_h.py --write` fills in `port/runtime/game.h` from the game's code (each value with the instruction it came from; a NAOMI library game's list pointers, and any value it cannot find, by hand), `port/runtime/game.c` loses the functions the game's own C defines, and a game without the NAOMI library removes `port/runtime/nlib.c`; build the container from `port/Dockerfile`, then build, extract the disc's files and run as `port/README.md` lists. The game on the console does not need the SDK decompiled: it stays the original bytes in the build, and the decomp is complete without it. For a port every SDK function needs C, except the hardware drivers (`sdk.txt`'s `hardware` lines), which the runtime replaces (the `SDK` rows of `progress.py` show how many functions have C). It needs nothing from steps 7 to 9, so it can start once enough functions are proven; what it finds goes back to steps 2, 5 and 6. It is reached when `status.txt`'s Native column ticks PLAYABLE: the game plays on the host.
+
+### Decomp-based projects B and C: game mods and optimizations
+
+Both are mods, and a mod is the decomp plus a layer: `layer.patch`, a diff of source changes, applied to a copy of the
+decomp and built by the decomp's own `make` and `make disc`. The decomp itself is never edited for a mod, so it stays a decomp.
+
+- **The starting point** is `examples/sample-mod/` in the repo (from `template/examples/`): an empty layer that builds the base
+  game as a disc named after the mod. Its `README.md` says how a mod is made from it; its `build.sh` is the whole build, with
+  each step commented. A mod is a copy of that folder under its own name; the skill ships no mod tools beyond it.
+- **After a change to the decomp** (a rename, a regenerated file) every mod is built again: a layer that no longer applies
+  stops its build and is written again (`build.sh --layer`).
+
+### Decomp-based project D: Language translation
+
+A translation needs no C, since the build takes the assembly for whatever has no C yet, so it can start as soon as step 3 is done. It starts from the text map
+(`text-map/`: every string of the executable with its address and encoding, the text density of every disc file) and the text
+dump (`text-dump/`: the game's own text files, as they are).
+
+**The analysis is the agent's.** The maps say where text is; what it takes to change it is worked out per game, by reading the
+files and the code that uses them:
+
+- **Where the text lives.** `text-map/exe_strings.tsv` has the executable's strings with every pointer to them; `files.tsv` has
+  the text density of each disc file. A game may keep nearly all its text in its own message files, one set per language. List
+  those in `models.txt` (`text <disc path>`) so `text-dump/` holds them.
+- **The format of those files.** Work out their layout from the bytes and from the function that reads them: the encoding, how a
+  line ends, the tables of offsets or lengths in front of the text.
+- **The font.** Find where the glyphs are and whether the target language's characters have one; add the missing ones.
+- **Length.** A translated line is longer. Find the buffers and slots with a fixed size (a field, a file's slot in a table on the
+  disc) and test with a deliberately long text. A file that grows is moved to free sectors of the disc by
+  `tools/8-build/disc_patch.py`; a table in the executable that records its position and size is changed in `asm/`.
+- **Text in images.** `bash textures.sh <disc.gdi>` puts every texture on one page; a person looks through it for drawn text.
+
+The text is the user's or the translator's to write. The agent's part is finding, format, font, limits and the rebuild.
+
+**The rebuild:**
+
+- **Text in the executable** is changed in the data words of `asm/` (`tools/1-2-baseline/apply_bin.py` writes a modified
+  executable's changes into them) and rebuilt with `DC_EXPECT_CHANGES=1 bash build.sh`: the build no longer matches the
+  original, and that switch lets a changed game through.
+- **Text in disc files** goes under `disc/` in the repo, at the same path as on the disc.
+- **The disc**: `bash disc.sh <disc.gdi>` writes the rebuilt executable and the files under `disc/` into a copy of the user's
+  disc.
 
 ## Rules
 
@@ -592,14 +689,14 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/1-2-baseline/setup/linkbase.py`                | pick the import base from self-pointer counts                                                                                                                                                                                                                                                    |
 | `scripts/tools/1-2-baseline/setup/banners.py`                 | SDK module banners: name, version, build date                                                                                                                                                                                                                                                    |
 | `scripts/tools/1-2-baseline/setup/sdk_from_iso.py`            | SDK 1.55J folder from its Vol.1 + Vol.2 disc images, checked against Redump                                                                                                                                                                                                                      |
-| `scripts/tools/1-2-baseline/setup/sdk_scan.py`                | which SDK release built the game: its library banners against `docs/sdk-banners.tsv` or a folder of SDKs                                                                                                                                                                                   |
+| `scripts/tools/1-2-baseline/setup/sdk_scan.py`                | which SDK release built the game: its library banners against `scripts/tools/1-2-baseline/setup/sdk-banners.tsv` or a folder of SDKs                                                                                                                                                                                   |
 | `scripts/tools/1-2-baseline/setup/is3_extract.py`             | InstallShield 3 installers (SETUP.EXE / .Z) as plain files: directory + PKWARE implode, stdlib                                                                                                                                                                                                   |
 | `scripts/tools/1-2-baseline/setup/sdk_unpack.sh`              | any SDK image or zip as plain files, InstallShield cabinets unpacked (`unshield-image/`)                                                                                                                                                                                                         |
 | `scripts/tools/1-2-baseline/setup/iso_extract.py`             | copy every file out of a disc image or zip (Joliet or ISO9660, no mounting)                                                                                                                                                                                                                      |
 | `scripts/tools/common/docker_check.sh`            | Docker installed vs running vs low memory, and the tools image on first use                                                                                                                                                                                                                      |
 | `scripts/tools/tools-image/Dockerfile`     | the `dc-tools` image: small Linux + pinned, checksum-verified wibo                                                                                                                                                                                                                               |
 | `scripts/tools/1-2-baseline/overlay_scan.py`            | classifies every file of an extracted disc (SH-4 code, ARM code, sound bank, texture, data) and proves whether it holds SH-4 code (`python3 tools/1-2-baseline/overlay_scan.py <dir> [--md]`) |
-| `docs/sdk-banners.tsv`         | library banners (module, version, build date) of every preserved Katana release                                                                                                                                                                                                                  |
+| `scripts/tools/1-2-baseline/setup/sdk-banners.tsv`         | library banners (module, version, build date) of every preserved Katana release                                                                                                                                                                                                                  |
 | `docs/sdk-releases.md`         | every Katana release: date, the file names it circulates under (search terms), what it gave; prototypes and dev kit dumps as material                                                                                                                                                            |
 
 ### Tools for step 2: Signature-driven baseline
@@ -614,10 +711,10 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/1-2-baseline/apply_bin.py`               | write a modified executable's changes into the repo's asm data words                                                                                                                                                                                                                             |
 | `scripts/tools/1-2-baseline/split_asm.py`               | split an executable into per-function asmsh sources + link order                                                                                                                                                                                                                                 |
 | `scripts/tools/1-2-baseline/units.py`                   | in the repo: the link order with C units in place of the asm files they replace                                                                                                                                                                                                                  |
-| `scripts/tools/1-2-baseline/fill.py`                    | in the repo: lay a C unit out like the original (nop alignment, 0xEE fill, exact size; every other layout is an opt-in `+` option of the unit's header, `docs/matching-units.md`) |
+| `scripts/tools/1-2-baseline/fill.py`                    | in the repo: lay a C unit out like the original (nop alignment, 0xEE fill, exact size; every other layout is an opt-in `+` option of the unit's header, `scripts/tools/1-2-baseline/README.md`) |
 | `scripts/tools/1-2-baseline/shc_flags.txt`              | in the repo: the `shc` flags of every C unit, read by `build.sh` and `fcmp.py` (a unit adds its own in its header; `+<x>flags` picks `shc_flags.<x>.txt`) |
 | `scripts/tools/common/fcmp.py`, `scripts/tools/7-reduction/permute.py`     | in the repo: compare a C unit with the original function by function, instruction by instruction; try meaning-preserving rewrites of one function (matching) |
-| `scripts/tools/overlay/`                                | in the repo: code overlays loaded from the disc (only a game with `overlays.tsv` uses them): survey, decompress and split, function lists, carry a unit to every copy, build and report (`docs/overlays.md`) |
+| `scripts/tools/overlay/`                                | in the repo: code overlays loaded from the disc (only a game with `overlays.tsv` uses them): survey, decompress and split, function lists, carry a unit to every copy, build and report (`scripts/tools/overlay/README.md`) |
 | `scripts/tools/1-2-baseline/sdk_txt.py`                 | mark the SDK's code (boot block, library block, single matches) as `sdk.txt`                                                                                                                                                                                                                     |
 | `scripts/tools/1-2-baseline/sdk_masked.py`              | after the tables: name more SDK functions by masked instructions, library layout and source listings (statics), link order as the check (stdlib)                                                                                                                                                 |
 | `scripts/tools/1-2-baseline/missed_funcs.py`            | list code the analysis did not make into functions                                                                                                                                                                                                                                               |
@@ -657,7 +754,6 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/sim/equiv.py`                   | in the repo: compiles a C file and checks each function against the original on its test cases (`tests/<file>/<function>.json`); the Equivalent tier, written to `tests/equivalent.txt`; each result also says how many of the original's instructions the cases ran (coverage)                  |
 | `scripts/tools/5-generated/gen_equiv/`                 | in the repo as `tools/5-generated/gen_equiv`: writes Equivalent C for functions that need no thinking (script-generated: report it apart from hand C); `--regen <name> ...` writes generated functions again after a generator fix, keeping the old C unless the new is proven; `--retest` draws the cases again, guided by the original's instruction coverage, and lists functions whose C fails on them; `--draw src/<file>.c` draws coverage-guided cases for C you wrote by hand (arguments from the prototype, memory behind pointers, answers for calls) |
 | `scripts/tools/5-generated/sdk_source.py`              | in the repo: compiles the library sources the user supplied with the SDK's shc; the functions whose bytes they reproduce go to `sdk-source/` (exact C, git-ignored) and `sdk-verified.txt` (names, counted by `progress.py`)                                                                     |
-| `scripts/tools/5-generated/sdk_dups.py`                | in the repo: one C per function: lists the C in `src/` for functions the SDK's own source already reproduces; `--fix` removes the second C, its cases and its record                                                                                                                              |
 | `scripts/tools/5-generated/sdk_place.py`               | in the repo: the SDK's C out of the game's `src/` into its library's folder, `sdk/<library>/`; prints the plan, `--fix` moves or splits the files, their cases following each function; `where()` names the folder the generator and `handcase.py` write a new file to; `--check` and `--leaks` (the pre-commit hook) fail on SDK C in `src/` and on the SDK's own source in the repo's C |
 | `scripts/tools/5-generated/audit_equivalent.py`        | in the repo: every function in `tests/equivalent.txt` has C behind it (or is SDK-verified); `--fix` removes the rest (the pre-commit hook runs it)                                                                                                                                               |
 | `scripts/tools/4-boosts/port_equiv.py`              | in the repo: carries Equivalent C for shared library code from a sibling decomp into this one (masked-code match, pool-word mapping, ported cases), every function re-checked by this repo's `equiv.py`                                                                                          |
@@ -665,9 +761,8 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/5-generated/diverge.py`                 | in the repo: why one function's generated C differs from the original: the first mismatching call and where each argument came from |
 | `scripts/tools/5-generated/overreads.py`               | in the repo: reruns the cases with junk in unused RAM, on the original and on the C, and lists the Equivalent C that reads memory the original does not (a report; it records nothing) |
 | `scripts/tools/5-generated/rawcalls.py`               | in the repo: C that calls original code by a raw address no function in `functions.txt` starts at (`equiv.py` passes it, a build from C has nothing to call): a new one fails, `tests/rawcalls_allowed.txt` is a ratchet that only shrinks; `--update` drops the fixed, `--allow` rewrites the list, `--list` shows every one |
-| `docs/matching-units.md`        | matching C units: the `@unit` header (`@data`, `@ddata`, `@bdata`, units in folders), the opt-in `+` options (`+pool32`, `+synth16`, `+<x>flags`, `+r04`, ...), `fcmp.py` and `permute.py`; what changes between the two modes |
-| `docs/overlays.md`             | games with code overlays: `overlays.tsv`, `overlays/<name>/`, `build.sh --overlay`, `build_overlays.sh`, `in.sh`, carrying a unit to every copy |
-| `docs/equivalent-pipeline.md`  | writing Equivalent C at scale: the three checks, what the check compares, the lock for parallel workers, the worker brief                                                                                                                                                                        |
+| `scripts/tools/overlay/README.md`             | games with code overlays: `overlays.tsv`, `overlays/<name>/`, `build.sh --overlay`, `build_overlays.sh`, `in.sh`, carrying a unit to every copy |
+| `docs/equivalent-pipeline.md`  | Equivalent C at scale, explained: what the check compares, coverage, what the generator writes, how the cases are drawn                                                                                                                                                                        |
 
 ### Tools for step 6: Experience-driven agentic decomp
 
@@ -684,14 +779,14 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `scripts/tools/9-runtime/PROMPT_serial_debug.md` | a prompt to hand an agent: write `gen_dbg_patch.py` for this game (the RAM it uses, the two functions it is polled from, the build's hook) |
 | `scripts/tools/9-runtime/flycast_gdb.py` | in the repo, step 9: the running game over Flycast's GDB server: wait for it, sample, the states before a reset, which code ran first and last, calls counted, memory (stdlib) |
 | `scripts/tools/6-agentic/live.py`                    | in the repo, optional: read, watch and write the running game by address or name, screenshots, pad input (RetroArch + Flycast core over its network ports, stdlib)                                                                                                                               |
-| `scripts/tools/6-agentic/gdbsnap.py` | in the repo, optional: RAM snapshots of the running game over Flycast's GDB server (a build with `ENABLE_GDB_SERVER`), timelines, and what changed between two snapshots with the nearest global names; live data in `docs/agentic-decomp.md` (stdlib)                                              |
+| `scripts/tools/6-agentic/gdbsnap.py` | in the repo, optional: RAM snapshots of the running game over Flycast's GDB server (a build with `ENABLE_GDB_SERVER`), timelines, and what changed between two snapshots with the nearest global names; live data in the repo's `AGENTS.md` (stdlib)                                              |
 | `scripts/tools/6-agentic/parts.py`                     | in the repo, step 6: an outlier function in parts: `map` cuts it along its dominator tree (`state/parts/<name>/parts.txt`), `read` has the generator read each part in a scratch copy (`<part>.c`, the material for the join by hand) |
 | `scripts/tools/6-agentic/handcase.py`                  | in the repo: prove a function on cases written by hand, with the C the generator writes |
 | `scripts/tools/6-agentic/PROMPT_prove.md`              | a prompt to hand an agent: prove one function, raising its coverage with the tools above |
 | `scripts/tools/6-agentic/poolconst.py`                 | in the repo: the C's reads of the original's literal pools become constants (or the function's name) |
 | `scripts/tools/6-agentic/codeaddr.py`                  | in the repo: a game function's address written as a number becomes its name; numbers inside a function are listed |
 | `scripts/tools/6-agentic/unpoke_code.py`               | in the repo: takes the code out of what a test case may change (`layout.txt` `code`) |
-| `docs/matching-c.md`           | getting a source file to match: units, flags, fill, idioms, compare loop                                                                                                                                                                                                                         |
+| `docs/matching-c.md`           | getting a source file to match: units, flags, fill, idioms, the compare loop with `fcmp.py` and `permute.py`                                                                                                                                                                                                                         |
 
 ### Tools for step 7: Code size reduction
 
@@ -733,9 +828,10 @@ Grouped by the step that first needs them (scripts, then templates, then docs wi
 | `template/setup.sh`                  | in the repo: extract + verify the user's executable, regenerate `asm/` and `text-map/`                                                                                                                                                                                                           |
 | `template/README.md`                 | the repo's README, with `@PLACEHOLDERS@` to fill                                                                                                                                                                                                                                                 |
 | `template/AGENTS.md`                 | the decompilation loop for whoever works in the repo                                                                                                                                                                                                                                             |
+| `template/CLAUDE.md`                 | two lines for Claude Code: read `AGENTS.md`, and its import |
 | `template/env.sample`                | the repo's `.env.sample`: each key of `.env` with a comment line and no real data (`SDK_PATH`, `SERIAL_DEBUG`) |
 | `template/gitignore`                 | the repo's `.gitignore`: keeps game and SDK material out of git (asm, executable, disc, build, text map)                                                                                                                                                                                         |
 | `docs/evidence.md`             | each game the skill was run on: numbers, what broke, what changed                                                                                                                                                                                                                                |
 | `docs/memory-map.md`           | Dreamcast addresses worth labelling on sight                                                                                                                                                                                                                                                     |
-| `docs/upgrade.md`              | bringing a repo this skill started to a newer skill version: versions, `KICKOFF`, the steps                                                                                                                                                                                                      |
+| `UPGRADE.md`              | bringing a repo this skill started to a newer skill version: versions, `KICKOFF`, the steps                                                                                                                                                                                                      |
 

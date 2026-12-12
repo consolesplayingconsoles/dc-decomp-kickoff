@@ -515,9 +515,9 @@ Mistakes worth not repeating:
   boot stub (kept as original bytes, every PC-relative target inside it), the 48 KB of C placed in the executable's 0xFFFD filler
   (the original never writes there up to attract mode), stack depth (within 16 bytes at the first frame).
 
-## Step 10: Native port
+## Decomp-based project A: Native port
 
-### Step 10: a native port whose play frames lacked the world (2026-11-18)
+### Decomp-based project A: a native port whose play frames lacked the world (2026-11-18)
 - The port: the game's C built for x32 through LLVM IR, RAM mapped at the console's addresses, an SH-4 interpreter for the 157
   functions with no C, the disc read from the .gdi, and the PowerVR emulated on the host (the polygon stream and the textures in
   video memory) and drawn with OpenGL. Title, menus and driver select drew correctly; play showed the HUD and some terrain, and the
@@ -561,7 +561,7 @@ Mistakes worth not repeating:
   established. The play camera looks down more steeply than the real game, and nothing presses the accelerator in the hands-free
   test, so movement is untested.
 
-### Step 10: the port built the Virtua Tennis way, from boot to play (2026-11-19)
+### Decomp-based project A: the port built the Virtua Tennis way, from boot to play (2026-11-19)
 - The port: Virtua Tennis's runtime (`port/runtime/`), its addresses moved to Crazy Taxi's, the SDK's C placed in `sdk/<library>/`,
   the hardware drivers marked in `sdk.txt` (`hardware` lines) and left to the runtime. 1,588 files compile, 50 console functions are
   stubbed (47 hardware), no function without C is called. It runs on an x86-64 Linux host (SDL 3, Mesa) and in the build container.
@@ -658,7 +658,7 @@ Mistakes worth not repeating:
   - **Every runtime change comes with a test**, C for the runtime's C (`tests/c/`, one `test_<file>.c` per file, built
     against the template's file and run in the port image), as Python tests cover the tools.
 
-### Step 10: stalls, the save file, the pause screen and the street objects (2026-11-20)
+### Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)
 - Stalls in the race (frames given up again and again, more than half the play time): the list-end mask of each stalled frame
   lacked the translucent list. The opaque modifier list (the cars' shadows) went 32 bytes out of step and its end was read as
   data. The NAOMI library closes a shadow volume by flushing both store queues again at the next address without storing to

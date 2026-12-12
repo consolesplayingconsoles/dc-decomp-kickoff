@@ -148,11 +148,11 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - Jet Set Radio: [Step 9: loading screen that never ends on the console, found through the serial payload (2026-12-01)](evidence/jet-set-radio.md#step-9-loading-screen-that-never-ends-on-the-console-found-through-the-serial-payload-2026-12-01)
 - Jet Set Radio: [Step 9: a sound slot taken twice, from a call moved past a read of its buffer (2026-12-02)](evidence/jet-set-radio.md#step-9-a-sound-slot-taken-twice-from-a-call-moved-past-a-read-of-its-buffer-2026-12-02)
 
-**Step 10: Native port**
+**Decomp-based project A: Native port**
 
-- Crazy Taxi: [Step 10: a native port whose play frames lacked the world (2026-11-18)](evidence/crazy-taxi.md#step-10-a-native-port-whose-play-frames-lacked-the-world-2026-11-18)
-- Crazy Taxi: [Step 10: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#step-10-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
-- Crazy Taxi: [Step 10: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#step-10-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
+- Crazy Taxi: [Decomp-based project A: a native port whose play frames lacked the world (2026-11-18)](evidence/crazy-taxi.md#decomp-based-project-a-a-native-port-whose-play-frames-lacked-the-world-2026-11-18)
+- Crazy Taxi: [Decomp-based project A: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#decomp-based-project-a-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
+- Crazy Taxi: [Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#decomp-based-project-a-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
 
 Entries that belong to no game are under `Not tied to one game`, below.
 
@@ -172,9 +172,9 @@ File: [docs/evidence/crazy-taxi.md](evidence/crazy-taxi.md)
 - [From proven C to a build from C (2026-10-22 to 2026-10-23)](evidence/crazy-taxi.md#from-proven-c-to-a-build-from-c-2026-10-22-to-2026-10-23)
 - [Step 9: from a disc that fits to one that plays (2026-10-24)](evidence/crazy-taxi.md#step-9-from-a-disc-that-fits-to-one-that-plays-2026-10-24)
 - [Step 9: plays in the emulator, black screen on the console (2026-10-25)](evidence/crazy-taxi.md#step-9-plays-in-the-emulator-black-screen-on-the-console-2026-10-25)
-- [Step 10: a native port whose play frames lacked the world (2026-11-18)](evidence/crazy-taxi.md#step-10-a-native-port-whose-play-frames-lacked-the-world-2026-11-18)
-- [Step 10: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#step-10-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
-- [Step 10: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#step-10-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
+- [Decomp-based project A: a native port whose play frames lacked the world (2026-11-18)](evidence/crazy-taxi.md#decomp-based-project-a-a-native-port-whose-play-frames-lacked-the-world-2026-11-18)
+- [Decomp-based project A: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#decomp-based-project-a-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
+- [Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#decomp-based-project-a-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
 
 ## Virtua Tennis
 
@@ -462,7 +462,7 @@ that a game was affected.
   routines were not observed). The simulator records them and the checker compares each operation and its 32-byte line, in order among
   themselves, not against device or memory accesses (`tests/test_cacheops`). Made-up code only; the routines of that entry were not
   checked again.
-- A generator fix reaches no function already written (the Step 10 entry on Crazy Taxi's `nlFloor`: generated before the fix, never
+- A generator fix reaches no function already written (the Decomp-based project A entry on Crazy Taxi's `nlFloor`: generated before the fix, never
   written again). `tools/9-runtime/survey.py` lists what the generator writes otherwise, read-only (`tests/test_survey`); it takes the
   place of `regenone.py`, which also wrote the text into the file. Made-up code and a stand-in compiler only: not run with the compiler
   or on a game, its time not measured, and it cannot tell a generator change from a size pass or an edit.

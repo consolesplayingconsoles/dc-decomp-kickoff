@@ -2,7 +2,7 @@
 """libc_names.py: the game functions named like a function of the host's C library. Run in the repo, in the port's build
 container (the host's library is read there), at the port's setup:
 
-    python3 tools/10-port/libc_names.py
+    python3 tools/A-port/libc_names.py
 
 The native program links the game's C with the host's C library, and a name can belong to one of the two only: with a game
 `free` or `rand` under its own name the game's calls and the runtime's would land in the same routine, whichever the linker took

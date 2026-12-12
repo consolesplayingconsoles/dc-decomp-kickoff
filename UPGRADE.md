@@ -1,16 +1,17 @@
 # Upgrading a decomp to a newer skill version
 
 A repo this skill started works with the skill's tools and template files at one version. Its `tools/` is a copy of the
-skill's `scripts/tools/`: committed in the repo, or downloaded and kept out of git (the README's "Tools" says which). An upgrade
+skill's `scripts/tools/`, downloaded at the version in `KICKOFF` and kept out of git (the README's "Tools"); a repo whose
+`.gitignore` has no `/tools/` line has it committed. An upgrade
 brings a repo from the skill version it is at to a newer one. The decomp's own work is never touched:
 `src/`, `tests/` cases, names in `functions.txt`, `globals.txt`, `symbols.txt`, the rules in
 `models.txt`, `docs/`, the engine notes.
 Files a decomp adds beside the tools are its own too: `tools/1-2-baseline/shc_flags.<x>.txt` (flag sets that `+<x>flags` units use), `overlays.tsv`
-and `overlays/` (`docs/overlays.md`), and every `gen_*` file: a tool's output for this game, which the skill never ships. Copying the skill's `scripts/tools/` over a repo's `tools/` leaves them.
-A `gen_*` copy of a template is rewritten from the new template after the copy (`python3 tools/9-runtime/dbg_patch_template.py --gen`
-for `gen_dbg_patch.py`): it keeps its `GAME` block and takes everything else. A repo from before the template whose
-`tools/9-runtime/dbg_patch.py` has a filled `GAME` block: `--gen tools/9-runtime/dbg_patch.py` first, then that file is removed with the other
-tools the target no longer has.
+and `overlays/` (`tools/overlay/README.md`), and every `gen_*` file: a tool's output for this game, which the skill never ships. Copying the skill's `scripts/tools/` over a repo's `tools/` leaves them.
+A `gen_*` copy of a template is rewritten from the new template after the copy. The serial debugger's patcher is one:
+`tools/9-runtime/PROMPT_serial_debug.md` writes `gen_dbg_patch.py` once per game, with the game's values in its `GAME` block, and
+`python3 tools/9-runtime/dbg_patch_template.py --gen` rewrites it after an upgrade: it keeps the `GAME` block and takes everything
+else from the new template. A repo with no `gen_dbg_patch.py` yet runs the prompt.
 
 ## Versions
 
@@ -49,21 +50,26 @@ or an upgrade never does, and a missing or unreadable `KICKOFF` is never taken t
    the working copy of the skill.
 4. **Tools.** The target's `scripts/tools/` tree goes into the repo's `tools/`, without `1-2-baseline/setup/` (the kickoff's own
    scripts stay in the skill) (from v2 the whole tree: step folders, `toolpath.py`, `hooks/`, `tools-image/`; before v2 a list in
-   SKILL.md step 2). A tool the target no longer has is removed from `tools/`; one it adds is copied in. From a version before v2,
+   SKILL.md step 2). A tool the target no longer has is removed from `tools/`; one it adds is copied in. In a repo that still has `tools/10-port/`, that is one such folder: the port's tools are `tools/A-port/` (the native port is project A, no longer step 10), and the repo's own files that name the old path (its `README.md`, `AGENTS.md`, `port/`, mod layers) are changed to the new one. From a version before v2,
    the repo's flat `tools/*.py` are removed after the tree is in (each one now lives in its step folder), and every script, hook and
    document of the repo that names a tool by path is updated to the new path.
    A tool edited in this repo (it differs from the from-version's copy) is merged with the new one
    (`git merge-file tools/<file> <tmp>/from/scripts/tools/<file> <tmp>/to/scripts/tools/<file>`); where they conflict, the
    conflict is left in the file for the developer to resolve. The repo is theirs: nothing is asked first and no edit is dropped.
+   **Steps that changed.** Compare the step tables of the two versions (`git diff <from> <to> -- SKILL.md README.md`): a step
+   renamed, changed, removed or added, or moved out of the steps (the native port became decomp-based project A, and
+   `tools/10-port/` became `tools/A-port/`). The repo's own step tables (`README.md`, `AGENTS.md`), its banners and any text of
+   its own that names a step by number or a tool by its old path are edited to match, also where the template patch below did
+   not reach because the repo had rewritten that part.
 5. **Template files** (the repo has filled their placeholders and may have edited them): `build.sh`,
-   `setup.sh`, `disc.sh`, `textures.sh`, `Makefile` (from v2), `README.md`, `AGENTS.md`, `models.txt` (header comments only:
+   `setup.sh`, `disc.sh`, `textures.sh`, `Makefile` (from v2), `README.md`, `AGENTS.md`, `CLAUDE.md`, `examples/` (the starting mod only: a decomp's own mods are its own), `models.txt` (header comments only:
    the rules are the repo's), `template/gitignore` as `.gitignore` and `template/env.sample` as `.env.sample`. Apply the skill's own change
    between the two versions as a patch: `git diff <from> <to> -- template/<file>`, applied to the
    repo's file (`git apply --3way` or `patch`). A new template file is copied in and its placeholders
    filled as at kickoff. A hunk that does not apply is shown to the user with the repo's lines
    around it; never guess a merge of the repo's own wording.
 6. **What else changed.** Read the skill's history between the two versions
-   (`git log <from>..<to>` and `git diff <from> <to> -- SKILL.md docs/`) and work out what the
+   (`git log <from>..<to>` and `git diff <from> <to> -- SKILL.md UPGRADE.md docs/`) and work out what the
    target's procedure produces that this repo lacks: a new generated file, a new committed file, a
    pass that names more functions, a changed file format. Do each, keeping the repo's own work (its
    names win over any the pass would add).

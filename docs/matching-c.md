@@ -1,7 +1,7 @@
 # Getting a source file to match
 
 Used in step 6 (Experience-driven agentic decomp), for matching C, and as the whole of step 5 in a project
-with `MODE: matching` (`status.txt`). The header and its options: `matching-units.md`; code overlays: `overlays.md`.
+with `MODE: matching` (`status.txt`). The `@unit` header and its options: [`tools/1-2-baseline/README.md`](../scripts/tools/1-2-baseline/README.md); code overlays: [`tools/overlay/README.md`](../scripts/tools/overlay/README.md).
 
 What the C side of a Katana decomp needs (where it was learned: `evidence.md`). The repo's `AGENTS.md`
 has the short version; this is the detail.
@@ -75,6 +75,13 @@ landed, and ignore the displacement byte of `mov.l/mov.w @(disp,pc)` and of `bsr
 layout before it matches (those only change because something moved). Fix functions in address
 order: when an earlier one matches, later ones often follow.
 
+The tools for it:
+
+- `python3 tools/common/fcmp.py src/<file>.c [function ...] -v`: compiles the file with the build's flags and compares each function with the
+  original instruction by instruction. `--score` prints the number the permuter uses.
+- `python3 tools/7-reduction/permute.py src/<file>.c <function>`: tries rewrites that keep the meaning, kept when the score gets no worse.
+- `shc` flags live in one file, `tools/1-2-baseline/shc_flags.txt`; `build.sh` and `fcmp.py` read it.
+
 ## Idioms that changed register allocation
 
 | the original had | written as |
@@ -98,7 +105,7 @@ explicit casts on null pointers.
 ## The SDK's own source
 
 The Shinobi (system, GD-ROM, controllers, sound) and Kamui (3D) libraries exist as source
-(sega-dreamcast-info.com's archive). Once a game's SDK functions are named by signature, their C is
+(where they have been seen: `sdk-releases.md`). Once a game's SDK functions are named by signature, their C is
 already written: the SDK part of the game can be matched from that source with the game's compiler
 flags, and it shows the structs and conventions the game code around it uses. Versions differ
 between the source drop and a given game's libraries (compare the banners), so expect to adjust.
@@ -111,11 +118,3 @@ others. They are hand-written assembly, typed as data in the library's link map;
 `sdk_sigs.sh` hashes them too (code-section data symbols). In `functions.txt` they carry one
 underscore less (`_modls`): `split_asm.py` exports `_<name>`, so the label is the compiler's own
 name and a C unit calling them links without `symbols.txt` entries.
-
-## Pitfalls
-
-- Ghidra steps run one at a time when Docker has under 3.5 GB of memory (`docker_low_memory` in
-  `docker_check.sh` reads it from `docker info`). The compiler loop runs in its own container either way.
-- Mount only folders under your home directory into containers (`/private/tmp` arrives empty).
-- The compiler's temp folder (`SHC_TMP`) must exist inside the container.
-- `SHC_LIB`, `SHC_INC` and `SHC_TMP` are Windows paths for `wibo`: `Z:\` is the container's `/`.

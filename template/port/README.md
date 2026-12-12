@@ -3,7 +3,7 @@
 **Experimental.** A native port: the game's own C ([src/](../src/), [sdk/<library>/](../sdk/)) built into an x86-64 Linux program that runs
 without an emulator. The console's RAM is mapped at its addresses, the game's C is compiled for the host with the SH-4's
 sizes, and this runtime stands in for the hardware and the boot ROM. The tools that build and check it are in
-[tools/10-port/](../tools/10-port/README.md).
+[tools/A-port/](../tools/A-port/README.md).
 
 ## What is here
 
@@ -27,9 +27,9 @@ sizes, and this runtime stands in for the hardware and the boot ROM. The tools t
 
 ## To bring up a game
 
-Three tasks, in this order, each given to an agent as its own task: [setup](../tools/10-port/PROMPT_setup.md) (`game.h`: the
-addresses, and `GAME_BOOT`, the file it runs; `game.c` pruned; `nlib.c` kept or removed), then [build](../tools/10-port/PROMPT_build.md)
-(the program links, its summary read), then [boot](../tools/10-port/PROMPT_boot.md) (from a program that links to its first screens).
+Three tasks, in this order, each given to an agent as its own task: [setup](../tools/A-port/PROMPT_setup.md) (`game.h`: the
+addresses, and `GAME_BOOT`, the file it runs; `game.c` pruned; `nlib.c` kept or removed), then [build](../tools/A-port/PROMPT_build.md)
+(the program links, its summary read), then [boot](../tools/A-port/PROMPT_boot.md) (from a program that links to its first screens).
 The commands:
 
 - **The build container**, once: [Dockerfile](Dockerfile) (clang 16, LLVM 16, SDL 3, Mesa, Xvfb, gdb). Its name goes in the repo's
@@ -44,13 +44,13 @@ The commands:
   `--keep-objects` compiles again only the files whose text changed:
 
   ```
-  docker run --rm -v "$PWD":/work -w /work "$PORT_IMAGE" python3 tools/10-port/native_build.py
+  docker run --rm -v "$PWD":/work -w /work "$PORT_IMAGE" python3 tools/A-port/native_build.py
   ```
 
 - **The disc's files**, once, into the folder the program reads:
 
   ```
-  python3 tools/10-port/extract_disc.py "$GDI"
+  python3 tools/A-port/extract_disc.py "$GDI"
   ```
 
 - **Run** it. On x86-64 Linux with SDL 3, directly:
@@ -68,5 +68,5 @@ The commands:
       --screenshot-every 300 build/native/shot
   ```
 
-  A crash prints where it stopped as host addresses (`rip=...`, `callers ...`); [tools/10-port/where.sh](../tools/10-port/where.sh),
+  A crash prints where it stopped as host addresses (`rip=...`, `callers ...`); [tools/A-port/where.sh](../tools/A-port/where.sh),
   run in the container, turns them into function names and source lines.

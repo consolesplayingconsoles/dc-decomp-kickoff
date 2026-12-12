@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The native build wraps an address above 2 GB on every line of a macro, not only the `#define` line: a macro's body ends up
-inside the functions that use it, and its second line is body too (scripts/tools/10-port/native_build.py, high_literals).
+inside the functions that use it, and its second line is body too (scripts/tools/A-port/native_build.py, high_literals).
 From Jet Set Radio FUN_8c03a63c, native port: `*(int *)0x8C108F60` on the second line of a two-line macro was left as it
 was, sign-extended on x86-64, and the port faulted; 22 hand-written files had such a line.
 No game data, no compiler: the text pass only, loaded as tests/test_port_native_build.py loads it. Stdlib only.

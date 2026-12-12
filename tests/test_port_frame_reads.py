@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Functions whose C reads past its own local frame (scripts/tools/10-port/frame_reads.py).
+"""Functions whose C reads past its own local frame (scripts/tools/A-port/frame_reads.py).
 No game data, no compiler. Stdlib only.
 
     offsets    the constant offsets a body takes from its frame: `(int)stk + 8`, `((int)stk) + 0x10`, `4 + (int)stk`,
@@ -44,7 +44,7 @@ int noframe(int a4)
 def load(src_dir):
     """frame_reads.py reads PORT_SRC when it is imported: a fresh module for each folder"""
     with mock.patch.dict(os.environ, {'PORT_SRC': src_dir}):
-        spec = importlib.util.spec_from_file_location('frame_reads_under_test', os.path.join(TOOLS, '10-port', 'frame_reads.py'))
+        spec = importlib.util.spec_from_file_location('frame_reads_under_test', os.path.join(TOOLS, 'A-port', 'frame_reads.py'))
         mod = importlib.util.module_from_spec(spec)
         saved = list(sys.path)
         try:

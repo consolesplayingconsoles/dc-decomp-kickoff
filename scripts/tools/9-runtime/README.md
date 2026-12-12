@@ -1,5 +1,11 @@
 # Step 9: runtime repairs
 
+Step 9 runs the built disc on an emulator or the console and traces each stop to its function and its step, until the game is stable.
+
+## Tools
+
+### Scripts
+
 | tool | what it does |
 |---|---|
 | [survey.py](survey.py) | Which generated functions today's generator would write otherwise, calls first. Read-only: the report is `build/survey/report.txt`. |
@@ -8,7 +14,7 @@
 | [dbg_patch_template.py](dbg_patch_template.py) | The template of the patcher that puts the debug payload into the build's executable when `.env` says `SERIAL_DEBUG=1`. Two values are the game's; the prompt below fills them. |
 | [serial_payload/](serial_payload) | The payload itself (SH-4 assembly and C): the same for every game. The patcher appends it to the executable and fills in three addresses. |
 
-## Prompts
+### Prompts
 
 Work to hand to an agent, with its placeholders filled in; each carries the rules it needs.
 
@@ -16,12 +22,26 @@ Work to hand to an agent, with its placeholders filled in; each carries the rule
 |---|---|
 | [PROMPT_serial_debug.md](PROMPT_serial_debug.md) | Write `gen_dbg_patch.py`, the game's copy of [dbg_patch_template.py](dbg_patch_template.py): the 8 KB of RAM the payload takes, the two functions it is polled from, the build's hook. The cable and the console stay the user's. |
 
-## Flycast (flycast_gdb.py)
+## How the step works
+
+The built disc is run on an emulator or the console, and each place it stops or goes wrong is traced to one function and to
+the step whose output caused it: a function cut wrong in step 2, generated C or a declaration from step 5. It is fixed there,
+proven again and built again. The tracing goes from cheap to costly:
+
+1. **Reading.** The frame the game stops in, its call graph from the original, and the built image against the original.
+2. **After a tools update** or when a stop is traced to generated C, [survey.py](survey.py) lists the functions today's
+   generator would write otherwise.
+3. **The emulator's debugger** ([flycast_gdb.py](flycast_gdb.py)), when reading does not settle it.
+4. **The console's serial port** ([serial_debug.py](serial_debug.py)), when the console stops and the emulator does not.
+
+`status.txt` records how far the game gets on each target, and the badge shows it.
+
+### Flycast (flycast_gdb.py)
 
 [flycast_gdb.py](flycast_gdb.py) watches the game run in the [Flycast](https://github.com/flyinghead/flycast) emulator through Flycast's GDB server. It can wait for the game, sample it, read and write its memory and show what ran before a reset. Its docstring lists
 every command. Use it for a stop that shows in the emulator; for one that only the console shows, use the serial debugger below.
 
-### Which Flycast
+#### Which Flycast
 
 A Flycast release has no GDB server: [flycast_gdb.py](flycast_gdb.py) needs one built with it (`-DENABLE_GDB_SERVER=ON`).
 
@@ -31,7 +51,7 @@ A Flycast release has no GDB server: [flycast_gdb.py](flycast_gdb.py) needs one 
   - `monitor limit <address> <value>` (hex) stops once, as soon as the word at the address is over the value; `monitor limit` clears
     it. The script's `limit` command uses it.
 
-### What the debugger offers
+#### What the debugger offers
 
 The script covers part of what the GDB server does: [core/debug/gdb_server.cpp](https://github.com/flyinghead/flycast/blob/master/core/debug/gdb_server.cpp), has the rest.
 
@@ -40,12 +60,12 @@ The script covers part of what the GDB server does: [core/debug/gdb_server.cpp](
   they cannot run the game to a fault.
 - A reset clears the registers and the call stack: read them before it.
 
-## Serial debugger (serial_debug.py, dbg_patch_template.py, serial_payload/)
+### Serial debugger (serial_debug.py, dbg_patch_template.py, serial_payload/)
 
 For a bug that shows on the console and not in the emulator: the build can carry a small payload that answers over the console's serial
 port, so the stuck game's RAM and registers can be read from a computer while it runs.
 
-### How it works
+#### How it works
 
 [serial_payload/](serial_payload) is SH-4 code that the patcher appends to the build's executable. The executable's first
 12 bytes (six nops) become a jump to it. At boot it copies itself to 8 KB of RAM the game does not use, sets up the console's serial port
@@ -54,12 +74,12 @@ game's functions, one every drawing loop reaches and one the vertical blank reac
 asked since the last time, with the registers of the code it interrupted, and the game goes on. [serial_debug.py](serial_debug.py) is the
 computer's side, the same for every game.
 
-### What it needs
+#### What it needs
 
 - The coder's cable and a USB-serial board on the computer.
 - The decomp's build: `build/mbuild/game.bin` and `build/mbuild/game.map` give the names `where` and `regs` print.
 
-### How it is used
+#### How it is used
 
 The payload goes into the executable when `.env` has `SERIAL_DEBUG=1` ([.env.sample](../../.env.sample) documents it; `0` or no
 line builds without it); the executable keeps its name. [dbg_patch_template.py](dbg_patch_template.py) is a template and is never edited in a
@@ -71,7 +91,7 @@ the game's: the skill ships none. Until the copy exists `SERIAL_DEBUG=1` stops t
 With the cable plugged in, `serial_debug.py hello` waits for the payload's first message after the console is switched on, for up to two
 minutes. The port is the one USB-serial adapter found, or `--port`. The other commands are below.
 
-### Commands
+#### Commands
 
 Addresses and lengths are hex.
 
@@ -87,7 +107,7 @@ Addresses and lengths are hex.
 | `write ADDR HEXBYTES` | Memory written. Not tried on a console (see Limits). |
 | `stop`, `cont` | Hold the game, release it. |
 
-### Limits
+#### Limits
 
 - Only RAM is read.
 - A dump goes at about 5 KB a second.
@@ -96,7 +116,7 @@ Addresses and lengths are hex.
 - Run on one console so far: boot, `ping`, `where`, `regs`, `read`, `dump`. `write` has not been tried there, and a write into code is
   not safe: the payload does not clear the instruction cache.
 
-### Reading memory
+#### Reading memory
 
 - A build moves the game's data: an address in the original's code is not where the build keeps it. Addresses come from the built
   executable and from `build/mbuild/game.map`, where `ENT` is compiled C and `DAT` is the original's code, moved.
@@ -104,3 +124,9 @@ Addresses and lengths are hex.
   RAM under the cache, which differs while the cache holds a change not yet written back.
 
 The steps an agent follows, with Flycast and with the console, are in the repo's [AGENTS.md](../../AGENTS.md), "Runtime repairs".
+
+## Files it reads and writes
+
+- Reads `build/mbuild/game.bin` and its map (addresses are the build's, not the original's) and `.env` (`SERIAL_DEBUG`).
+- Writes `build/survey/` (the survey's report), `gen_dbg_patch.py` (the game's copy of the patcher template: its `GAME` block
+  is written once, the rest is rewritten by `--gen`), `build/dbg/`, and the payload into `build/mbuild/game.bin`.

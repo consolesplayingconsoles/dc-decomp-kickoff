@@ -1,6 +1,6 @@
 /* hw.c: the Dreamcast's hardware below the library's C, as far as the game's C reaches it.
 
-   The native build (tools/10-port/native_build.py) turns each load and store the game's C makes at a constant hardware
+   The native build (tools/A-port/native_build.py) turns each load and store the game's C makes at a constant hardware
    register address into a call to port_mmio_r* / port_mmio_w* here; Kamui's kmiReadRegister / kmiWriteRegister (the
    PowerVR's registers by offset) come here too. Registers without a model act as memory: the windows runner.c maps at
    their P2 addresses hold their values.
@@ -381,7 +381,7 @@ void hw_bus_write(uint32_t a, const void *src, uint32_t n) { bus_write(a, src, n
    which may hold stores not yet flushed); only the pages the game touches take memory.
 
    PORT_DEBUG_SQ: a flush into the opaque modifier list whose first word is a parameter kind no game writes there (types 2,
-   3 and 6) is logged with its destination, its words and the host call stack (tools/10-port/where.sh names them) */
+   3 and 6) is logged with its destination, its words and the host call stack (tools/A-port/where.sh names them) */
 #include <execinfo.h>
 #define SQ_MARK 0x7FA5C3E1u
 #define SQ_BASE 0xE0000000u

@@ -5,7 +5,7 @@
     POISON=<word hex> ...                            fill the stack below the entry SP: a caller that does not push a word leaves it
     SHOW=<function> ...                              list the memory bytes that differ for that function
 
-Runs the root function deep in the SH-4 simulator on the snapshot (<prefix>.ram, <prefix>.json from gdbsnap.py: the original at a
+Runs the root function deep in the SH-4 simulator on the snapshot (<prefix>.ram, <prefix>.json from tools/9-runtime/flycast_gdb.py snap: the original at a
 function's entry, say a screen's per-frame function), records every function it enters with its registers and stack words, then for each
 one that has C compiles its file as equiv.py does and runs the original's code and the C on that same state: the final memory, the device
 writes (the display lists), the result registers and the number of steps are compared. Writes to the simulator's stack are not compared.

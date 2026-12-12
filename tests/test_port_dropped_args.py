@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Functions whose C takes fewer arguments than their callers pass (scripts/tools/10-port/dropped_args.py). On the SH-4 a
+"""Functions whose C takes fewer arguments than their callers pass (scripts/tools/A-port/dropped_args.py). On the SH-4 a
 dropped argument still reaches the next call in its register; on the host it is lost. No game data, no compiler. Stdlib only.
 
     counts     a parameter list's int and float arguments: void and () take none, a float pointer is an int, `...` is
@@ -26,7 +26,7 @@ TOOLS = os.path.join(os.path.dirname(HERE), 'scripts', 'tools')
 def load(src_dir):
     """dropped_args.py reads PORT_SRC when it is imported: a fresh module for each folder"""
     with mock.patch.dict(os.environ, {'PORT_SRC': src_dir}):
-        spec = importlib.util.spec_from_file_location('dropped_args_under_test', os.path.join(TOOLS, '10-port', 'dropped_args.py'))
+        spec = importlib.util.spec_from_file_location('dropped_args_under_test', os.path.join(TOOLS, 'A-port', 'dropped_args.py'))
         mod = importlib.util.module_from_spec(spec)
         saved = list(sys.path)
         try:

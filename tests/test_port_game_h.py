@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The game's addresses the port's runtime needs, read from its code (scripts/tools/10-port/game_h.py) instead of by hand. No
+"""The game's addresses the port's runtime needs, read from its code (scripts/tools/A-port/game_h.py) instead of by hand. No
 game data, no compiler: a few functions of synthetic SH-4 code, a functions.txt naming them, the template's game.h. Stdlib only.
 
 Each value comes from the instruction that shows it, and the tool prints that instruction's address; one it cannot find stays 0
@@ -34,7 +34,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
-TOOL = os.path.join(SKILL, 'scripts', 'tools', '10-port', 'game_h.py')
+TOOL = os.path.join(SKILL, 'scripts', 'tools', 'A-port', 'game_h.py')
 TEMPLATE_GAME_H = os.path.join(SKILL, 'template', 'port', 'runtime', 'game.h')
 
 BASE = 0x8C010000

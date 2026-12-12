@@ -1,6 +1,6 @@
 /* game.c: host versions of this game's console-only library functions that the other runtime files do not cover (here:
    the ones Crazy Taxi needed; a game whose C covers one drops it). A function defined here wins over the interpreter's
-   wrapper (tools/10-port/native_build.py). The addresses come from game.h. */
+   wrapper (tools/A-port/native_build.py). The addresses come from game.h. */
 #include <stdint.h>
 #include <time.h>
 #include "port.h"

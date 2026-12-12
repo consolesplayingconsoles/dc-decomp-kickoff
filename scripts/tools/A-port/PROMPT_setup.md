@@ -1,6 +1,6 @@
-# Prompt: setting up the native port for this game (step 10, task 1 of 3: setup)
+# Prompt: setting up the native port for this game (decomp-based project A, task 1 of 3: setup)
 
-Give this to an agent as it is. It is self-contained; the agent needs no other briefing. Step 10 is three tasks in order, each a
+Give this to an agent as it is. It is self-contained; the agent needs no other briefing. The native port is three tasks in order, each a
 task of its own: setup (this one), build ([PROMPT_build.md](PROMPT_build.md)), boot ([PROMPT_boot.md](PROMPT_boot.md)).
 
 ---
@@ -8,27 +8,27 @@ task of its own: setup (this one), build ([PROMPT_build.md](PROMPT_build.md)), b
 **Starts from:** the game's proven C and a `port/` as the kickoff copied it. **Ends at:** `port/runtime/game.h`, `game.c` and
 `nlib.c` right for this game. Building and running are the next tasks, not this one.
 
-Read first what other ports found: every "Step 10" entry of the evidence, whatever the game
+Read first what other ports found: every "Decomp-based project A" entry of the evidence, whatever the game
 (<https://github.com/consolesplayingconsoles/dc-decomp-kickoff/tree/main/docs/evidence>).
 
 Set up `port/` so that this game's proven C (`src/`, `sdk/<library>/`) can be built into the native program. The runtime in
 `port/runtime/` is the skill's, the same for every game, except two files that are this game's: `game.h` (its addresses and the
 file it runs) and `game.c` (host versions of its console-only library functions). Everything you decide lands in those two files,
-or in removing `nlib.c`. The tools in `tools/10-port/` are not edited here: a thing they get wrong is reported, and fixed in the skill
+or in removing `nlib.c`. The tools in `tools/A-port/` are not edited here: a thing they get wrong is reported, and fixed in the skill
 with a test.
 
-Read too: `port/README.md` (what each runtime file is, the commands) and `tools/10-port/README.md`. Run from the repo root.
+Read too: `port/README.md` (what each runtime file is, the commands) and `tools/A-port/README.md`. Run from the repo root.
 
 1. **The names shared with the host's C library.** The native program links the game's C with the host's C library, so a
    game function named like one of the host's (`free`, `memcpy`, `rand`, `sprintf`) gets the name `game_<name>` first. In the
-   build container (the image from `port/Dockerfile`, see `port/README.md`): `python3 tools/10-port/libc_names.py` prints them
+   build container (the image from `port/Dockerfile`, see `port/README.md`): `python3 tools/A-port/libc_names.py` prints them
    with their addresses. Rename each one yourself, as a whole word, in the game's own files only: its C (`src/`,
    `sdk/<library>/`), `functions.txt` and the other name lists (`sdk.txt`, `sdk-verified.txt`, `missed.txt`,
    `tests/equivalent.txt`, `docs/equivalent.md`), and the case files in `tests/` (their contents, and a file named after the
    function). Not in `port/`, not in `tools/`: there the name is the host's. Read what changed: a use that is not the function
    (a word in a comment, a local variable) is put back. Then the split (`tools/1-2-baseline/split_asm.py`, as `setup.sh` runs
    it) and `bash build.sh`: the build still matches. `setjmp` and `longjmp` are not listed: they stay the host's.
-2. **game.h, the addresses.** `python3 tools/10-port/game_h.py --write`. It reads them from the code once steps 1-2 named the SDK
+2. **game.h, the addresses.** `python3 tools/A-port/game_h.py --write`. It reads them from the code once steps 1-2 named the SDK
    (`_INITSCT`, `syHwInit`, `syIntInit`, `kmiInterruptHandlerSH`, the division helpers), and prints each with the instruction it
    came from. Check every one against `functions.txt` and the code (`python3 tools/sim/shdis.py <start> <end>`):
    - `GAME_START`: the start code, the function that calls `_INITSCT` (it fills the system stack area with `SEGA`, then calls
@@ -45,7 +45,7 @@ Read too: `port/README.md` (what each runtime file is, the commands) and `tools/
 3. **game.h, the file it runs.** `GAME_BOOT` is the disc file the runner loads as the game's executable; the default is the disc's
    boot file, `1ST_READ.BIN`. The project decompiled one file of the disc: the repo's `1ST_READ.BIN`, which `setup.sh` extracted (its
    `BOOT` line) and checked. When that is not the disc's boot file, because the boot file only loads it (a menu or a loader that
-   starts the game), name it: `python3 tools/10-port/game_h.py --write --boot <file>`. Check by bytes: the disc file you name equals
+   starts the game), name it: `python3 tools/A-port/game_h.py --write --boot <file>`. Check by bytes: the disc file you name equals
    the repo's `1ST_READ.BIN`.
 4. **game.c.** The build links the library's C in `sdk/` weak, so a function in `game.c` wins over it: keep it. A function the
    game's own C in `src/` defines is defined twice and the link fails: remove that one from `game.c`, and list what you removed.

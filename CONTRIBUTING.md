@@ -47,7 +47,7 @@ Everything in `scripts/tools/` is unit tested, and each tool lives in the folder
 
 A new tool:
 
-- Goes in the folder of the step that runs it (`1-2-baseline/` to `10-port/`); in `common/` when several steps run it; in
+- Goes in the folder of the step that runs it (`1-2-baseline/` to `A-port/`); in `common/` when several steps run it; in
   `sim/` when it is part of the simulator or its checker.
 - Has its tests, `tests/test_<tool>.py`, written first.
 - Is listed in its folder's `README.md`, with what it does in a line, and is named in the step's docs where the step runs it.
@@ -85,6 +85,22 @@ git config core.hooksPath .githooks
 ```
 
 The first is the new test, the second every test, and the third enables the hook that checks each commit.
+
+## Translations and optimizations
+
+Language translations and optimizations are two of the decomp-based projects the skill names, and today both have the setup
+and the build only: an optimization is made as a mod (`template/examples/sample-mod/`) and a translation by changing the
+text in the assembly and the disc's files and rebuilding (`template/build.sh`, `template/disc.sh`), both by hand. The
+specialist tools are still to be written: for text, finding and re-encoding it, fonts, text drawn into textures, strings that
+no longer fit; for speed, measuring where a frame goes. If that is your field, what you know is worth more here than a
+patch: say how you work and what a tool should do for you.
+
+## Talking it over first
+
+For an idea, a question or a tool you would like to see, before there is anything to send:
+
+- open an issue at <https://github.com/consolesplayingconsoles/dc-decomp-kickoff/issues>, or
+- join the thread about the skill on Dreamcast-Talk: <https://www.dreamcast-talk.com/forum/viewtopic.php?t=19537>.
 
 ## Sending it
 

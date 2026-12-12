@@ -1,6 +1,6 @@
-# Prompt: building the native port of this game (step 10, task 2 of 3: build)
+# Prompt: building the native port of this game (decomp-based project A, task 2 of 3: build)
 
-Give this to an agent as it is. It is self-contained; the agent needs no other briefing. Step 10 is three tasks in order, each a
+Give this to an agent as it is. It is self-contained; the agent needs no other briefing. The native port is three tasks in order, each a
 task of its own: setup ([PROMPT_setup.md](PROMPT_setup.md)), build (this one), boot ([PROMPT_boot.md](PROMPT_boot.md)).
 
 ---
@@ -9,13 +9,13 @@ task of its own: setup ([PROMPT_setup.md](PROMPT_setup.md)), build (this one), b
 that is not so, stop and say what is missing: setup is its own task. **Ends at:** the native program links, and everything the
 build left out or stood in for is read and explained. Running it is the next task, not this one.
 
-Read first what other ports found: every "Step 10" entry of the evidence, whatever the game
+Read first what other ports found: every "Decomp-based project A" entry of the evidence, whatever the game
 (<https://github.com/consolesplayingconsoles/dc-decomp-kickoff/tree/main/docs/evidence>). Committing the repo before this task is
 encouraged. Getting the build through may leave the repo dirty; what to clean afterwards is the operator's decision.
 
 ## What the build does
 
-`tools/10-port/native_build.py` compiles the game's C (`src/`) and the library's C (`sdk/<library>/`) for the host with the SH-4's
+`tools/A-port/native_build.py` compiles the game's C (`src/`) and the library's C (`sdk/<library>/`) for the host with the SH-4's
 sizes, counts what the objects define and need, writes a stub for each function nothing defines, builds the table from console
 addresses to host functions, and links with `port/runtime/`. It compiles a rewritten copy of the C (`build/native/src/`), never
 the files in `src/` or `sdk/`: the console build is not touched. `port/README.md` has the commands.
@@ -33,7 +33,7 @@ the files in `src/` or `sdk/`: the console build is not touched. `port/README.md
    - `build/native/census.txt`: what was stubbed, the data names, the names taken from the host's C library.
    - `build/native/link_errors.txt`: when the link failed.
 4. **Solve what stops it**, one kind at a time (below), and build again.
-5. **The disc's files**, once, into the folder the program reads: `python3 tools/10-port/extract_disc.py "$GDI"`.
+5. **The disc's files**, once, into the folder the program reads: `python3 tools/A-port/extract_disc.py "$GDI"`.
 6. **The argument checks**: `dropped_args.py`, `forwarded.py`, `frame_reads.py`, `thunks.py`. Each lists C that the SH-4 forgives
    and the host does not. Do not fix them here: keep the lists for the boot task, where a fault is often already on one. An empty
    list is not a proof that there is none.

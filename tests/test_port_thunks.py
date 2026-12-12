@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Short functions that end in a tail jump to another function, passing on argument registers they never write
-(scripts/tools/10-port/thunks.py): the thunk's C must take them and pass them on. No game data, no compiler. Stdlib only.
+(scripts/tools/A-port/thunks.py): the thunk's C must take them and pass them on. No game data, no compiler. Stdlib only.
 
     passes      a thunk whose C takes nothing, jumping to a function that takes two ints, is listed as passing r4 r5
     written     a register the thunk writes before the jump is its own value, not one passed on: only r5 is listed
@@ -51,7 +51,7 @@ class Thunks(unittest.TestCase):
         saved_path, saved_mod = list(sys.path), sys.modules.pop('dropped_args', None)
         try:
             with mock.patch.dict(os.environ, {'PORT_SRC': self.src}):
-                spec = importlib.util.spec_from_file_location('thunks_under_test', os.path.join(TOOLS, '10-port', 'thunks.py'))
+                spec = importlib.util.spec_from_file_location('thunks_under_test', os.path.join(TOOLS, 'A-port', 'thunks.py'))
                 mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(mod)
             out = io.StringIO()

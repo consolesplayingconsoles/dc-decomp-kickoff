@@ -1,4 +1,4 @@
-# The native port's build container: clang 16 and LLVM 16 (the game's C goes through LLVM IR, tools/10-port/native_build.py),
+# The native port's build container: clang 16 and LLVM 16 (the game's C goes through LLVM IR, tools/A-port/native_build.py),
 # SDL 3 (the window, the controller, the sound), Mesa (OpenGL, also without a screen under Xvfb) and gdb.
 #   docker build -t <name>-port port
 FROM debian:bookworm

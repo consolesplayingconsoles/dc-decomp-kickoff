@@ -10,7 +10,10 @@ Lines starting with # are skipped. Without --apply it checks the map and prints 
 Checks: every address is a function in functions.txt; the names it gives are unique and are C identifiers; no new name
 is already a global or symbol. Then every whole-word use in the repo's tracked and untracked text files changes in one
 pass (chains and swaps such as a->b, b->a come out right), and tests/<file>/<old>.json and state/kept/<old>.json move
-to the new name. Afterwards the asm pieces carry old labels: run setup.sh's split (tools/1-2-baseline/split_asm.py) and build.sh.
+to the new name. The git-ignored asm pieces follow, in the main image and in every overlay, as a new split would write them:
+asm/<address>_<old>.src moves to the new name, its header line, `.EXPORT` and label change, every other piece's use of the label
+changes, and so does the piece's line in objects.txt (the link order stays). A piece already there under the new name stops the
+rename before anything changes.
 
 --stale: no map. Every function starts as FUN_<address>; one named later in functions.txt (by hand, from a sibling decomp) leaves the C
 that already calls it, or defines it, under the placeholder, and a build from the C links nothing for it (the asm piece's label is the
@@ -44,6 +47,39 @@ def c_definitions(files):
             except (UnicodeDecodeError, IsADirectoryError):
                 pass
     return out
+
+
+def asm_plan(ren):
+    """What the rename does to the asm pieces and objects.txt of the main image and of every overlay: ({path: new text}, [(piece, its new
+    path)]). A piece's label is `_<name>`, whole words; the bare name is changed on the header line only (a name can be a mnemonic)."""
+    rx = re.compile(r'(?<![\w$])([A-Za-z_]\w*)')
+    label = lambda m: '_' + ren[m.group(1)[1:]] if m.group(1)[0] == '_' and m.group(1)[1:] in ren else m.group(1)
+    bare = lambda m: ren.get(m.group(1), m.group(1))
+    texts, moves = {}, []
+    roots = ['.'] + (sorted(os.path.join('overlays', d) for d in os.listdir('overlays')) if os.path.isdir('overlays') else [])
+    for root in roots:
+        d = os.path.join(root, 'asm')
+        if not os.path.isdir(d):
+            continue
+        renamed = {}
+        for fn in sorted(os.listdir(d)):
+            m = re.match(r'([0-9a-fA-F]{8})_(.+)\.src$', fn)
+            if not m:
+                continue
+            path = os.path.join(d, fn)
+            s = open(path, encoding='latin1').read()
+            head, nl, rest = s.partition('\n')
+            new = (rx.sub(bare, head) if head.startswith(';') else rx.sub(label, head)) + nl + rx.sub(label, rest)
+            if new != s:
+                texts[path] = new
+            if m.group(2) in ren:
+                renamed[fn] = '%s_%s.src' % (m.group(1), ren[m.group(2)])
+                moves.append((path, os.path.join(d, renamed[fn])))
+        objs = os.path.join(root, 'objects.txt')
+        if renamed and os.path.isfile(objs):
+            s = open(objs, encoding='latin1').read()
+            texts[objs] = ''.join(renamed.get(l.rstrip('\n'), l.rstrip('\n')) + l[len(l.rstrip('\n')):] for l in s.splitlines(True))
+    return texts, moves
 
 
 def main(argv):
@@ -97,6 +133,11 @@ def main(argv):
     if badc:
         sys.exit('not C identifiers: %s' % badc)
     print('renames: %d' % len(ren))
+    asm_texts, asm_moves = asm_plan(ren)
+    asm_srcs = {s for s, _ in asm_moves}
+    asm_blocked = [d for s, d in asm_moves if os.path.exists(d) and d not in asm_srcs]
+    if asm_blocked:
+        sys.exit('move targets exist: %s' % asm_blocked)
     rx = re.compile(r'(?<![\w$])([A-Za-z_]\w*)')
     files = subprocess.check_output(['git', 'ls-files']).decode().split('\n')
     files += subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard']).decode().split('\n')
@@ -130,7 +171,12 @@ def main(argv):
     if blocked:
         sys.exit('move targets exist: %s' % blocked)
     print('files changed: %d (%d uses), case files moved: %d' % (len(hits), sum(hits.values()), len(moves)))
+    if asm_texts or asm_moves:
+        print('asm pieces changed: %d, moved: %d' % (sum(1 for f in asm_texts if f.endswith('.src')), len(asm_moves)))
     if apply:
+        for f, s in asm_texts.items():
+            open(f, 'w', encoding='latin1').write(s)
+        moves += asm_moves
         for s, _ in moves:
             os.rename(s, s + '.renaming')
         for s, d in moves:

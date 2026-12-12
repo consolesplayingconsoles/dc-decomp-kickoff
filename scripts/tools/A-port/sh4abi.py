@@ -9,7 +9,7 @@ places. The host's convention does not agree (x86-64 passes small structures in 
 so the native build rewrites each such call to the definition's parameters, matching them by their SH-4 location
 (native_build.py applies abi_text to its copy of each source; src/ stays as proven).
 
-    python3 tools/10-port/sh4abi.py           the calls it would rewrite, by kind, and the ones it cannot
+    python3 tools/A-port/sh4abi.py           the calls it would rewrite, by kind, and the ones it cannot
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))

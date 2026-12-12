@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the SH-4 puts a function's arguments, as the port's call check reads a declaration (scripts/tools/10-port/sh4abi.py).
+"""Where the SH-4 puts a function's arguments, as the port's call check reads a declaration (scripts/tools/A-port/sh4abi.py).
 No game data, no compiler. Stdlib only.
 
     types      a parameter list gives its types with the names dropped: `(int a, float *p, unsigned n)`; `()` is unknown (None),
@@ -23,7 +23,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), 'scripts', 'tools')
-sys.path.insert(0, os.path.join(TOOLS, '10-port'))
+sys.path.insert(0, os.path.join(TOOLS, 'A-port'))
 sys.path.insert(0, TOOLS)
 import sh4abi  # noqa: E402
 

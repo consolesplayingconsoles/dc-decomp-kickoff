@@ -1,5 +1,5 @@
 /* game.h: the addresses of this game that the runtime needs, console addresses in the cached mirror (0x8C......).
-   `python3 tools/10-port/game_h.py --write` reads them from the game's code and fills them in, and removes the #error once
+   `python3 tools/A-port/game_h.py --write` reads them from the game's code and fills them in, and removes the #error once
    every required one is found; port/README.md says how to check each. The commented-out ones are optional: the runtime
    does without them. */
 #ifndef GAME_H

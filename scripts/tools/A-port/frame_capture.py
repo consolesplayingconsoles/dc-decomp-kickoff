@@ -4,10 +4,10 @@ finished frame (pvr.c's records: every polygon with its list, its ISP, TSP, PCW 
 W) to OUT_PREFIX.txt, and the console's RAM (16 MB at 0x0C000000) to OUT_PREFIX_ram.bin. Run in the container the game runs in
 (it needs /proc/<pid>/mem: the container is started with --cap-add=SYS_PTRACE), from the repo:
 
-    python3 tools/10-port/frame_capture.py build/native/capture/race_0
+    python3 tools/A-port/frame_capture.py build/native/capture/race_0
 
 The game is found by its command line (build/native/<your disc's name> --data: GDI in the repo's .env, as native_build.py
-names it); the records by their symbol, `bufs`, in the program (nm). Nothing is attached and no signal is sent: the game runs on. tools/10-port/capture.sh calls it at the mode it waits for.
+names it); the records by their symbol, `bufs`, in the program (nm). Nothing is attached and no signal is sent: the game runs on. tools/A-port/capture.sh calls it at the mode it waits for.
 Layouts are pvr.c's (x86-64): struct tabuf 48 bytes, struct poly 28, struct rvert 36 (render.h)."""
 import os
 import re

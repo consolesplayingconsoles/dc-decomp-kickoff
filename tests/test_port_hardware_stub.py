@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hardware a host does not have gets a stub in the port build, by sdk.txt's `hardware` lines (scripts/tools/10-port/native_build.py).
+"""Hardware a host does not have gets a stub in the port build, by sdk.txt's `hardware` lines (scripts/tools/A-port/native_build.py).
 No game data, no compiler. Stdlib only.
 
     stub      of the functions with no C, one inside a `hardware` range gets a stub that reports itself; the others are run
@@ -32,7 +32,7 @@ class HardwareStub(unittest.TestCase):
         shutil.copy(os.path.join(TOOLS, 'common', 'layout.py'), os.path.join(self.tmp, 'tools', 'common'))
         os.makedirs(os.path.join(self.tmp, 'tools', '5-generated'))
         shutil.copy(os.path.join(TOOLS, '5-generated', 'sdk_place.py'), os.path.join(self.tmp, 'tools', '5-generated'))   # the function reader
-        shutil.copytree(os.path.join(TOOLS, '10-port'), os.path.join(self.tmp, 'tools', '10-port'),
+        shutil.copytree(os.path.join(TOOLS, 'A-port'), os.path.join(self.tmp, 'tools', 'A-port'),
                         ignore=shutil.ignore_patterns('__pycache__'))
         saved_path, saved_env = list(sys.path), dict(os.environ)
         saved = {k: sys.modules.get(k) for k in ('sh4abi', 'toolpath', 'forwarded', 'frame_reads', 'layout', 'sdk_place')}
@@ -49,7 +49,7 @@ class HardwareStub(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_hardware_stub',
-                                                      os.path.join(self.tmp, 'tools', '10-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
 

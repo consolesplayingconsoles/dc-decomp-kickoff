@@ -3,11 +3,28 @@
 This repo rebuilds the game's `1ST_READ.BIN` byte for byte. Keep it that way: every change ends
 with `bash build.sh` printing `MATCH`.
 
+**Get the tools first.** If `tools/` is missing, download dc-decomp-kickoff's toolset at the version in `KICKOFF` before anything else:
+
+```
+git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff
+cp -R dc-decomp-kickoff/scripts/tools tools
+```
+
+You may edit a tool here. An edited tool differs from dc-decomp-kickoff's, so a later upgrade may bring conflicts to resolve. If a change is
+useful beyond this game, see [CONTRIBUTING.md](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/CONTRIBUTING.md).
+
 ## Before proposing a change
 
 **Read the [evidence log](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/evidence.md) first.** Read it before
 proposing an update, not after. A proposal rests on what it and the code show, never on an assumption about why a rule is there or what a game
 needs. Where neither says, say so and ask.
+
+## Where this file comes from
+
+It is the kickoff skill's [`template/AGENTS.md`](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/template/AGENTS.md), filled in for this game. `KICKOFF` holds
+the skill version this repo is at. To see what the skill has changed since, compare that version with `main`
+(`https://github.com/consolesplayingconsoles/dc-decomp-kickoff/compare/<version>...main`; for a version like `v3.1+a1dd632`, the commit after the `+`). When the changes are worth
+having, the skill's [`UPGRADE.md`](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/UPGRADE.md) is the procedure.
 
 ## First: the mode
 
@@ -25,8 +42,8 @@ If the mode is anything else, stop: `tools/progress.py` refuses it too.
 
 ## The steps of this decomp *(both)*
 
-This repo follows the steps of the dc-decomp-kickoff skill: six to proven C for every function, then three to build, run and stabilise the game from it, then the native port. They are the milestones of the run: say which step you are in, announce
-each by its title before you start it (`=== Step N of 10: <title> ===`), and end it by printing the results
+This repo follows the steps of the dc-decomp-kickoff skill: six to proven C for every function, then three to build, run and stabilise the game from it. They are the milestones of the run: say which step you are in, announce
+each by its title before you start it (`=== Step N of 9: <title> ===`), and end it by printing the results
 (`python3 tools/progress.py`, with generated and hand-written C apart). The user decides at each boundary whether to go on.
 
 In `matching` mode steps 1 to 4 are the same and the rest is one step: **5. Matching C**, the *Matching* section below (one original
@@ -41,10 +58,25 @@ byte for byte too). Say which step you are in, and end it with `python3 tools/pr
 | 4 | Opportunity-driven optional boosts | whatever the user handed over; never look into their other code for more |
 | 5 | Incremental script-generated decomp | `tools/5-generated/sdk_source.py <folder>`, `python3 tools/5-generated/gen_equiv`, `python3 tools/5-generated/gen_equiv --retest` |
 | 6 | Experience-driven agentic decomp | you: pocket by pocket (library without source, the game's own code, runtime routines and tables), writing cases for the branches `equiv.py` says no case ran; RAM dumps (`"dump"`) for what depends on run-time state |
-| 7 | Code size reduction | `tools/7-reduction/`: `shrink.py <name> ...` writes a function again and keeps the new C only when it compiles smaller and still passes its cases; `hoist.py [--loose] [--apply] <name> ...` holds a value the C reloads at every use in a local, as the original did. The target is the room the original code had: `make c` stops at `layout` while the C does not fit A rewrite of a proven function (a shrink pass, a regeneration or C written by hand) is accepted only when `equiv.py` proves it on cases that cover at least 70-80% of the function's instructions (the `N of M instructions` of its line; aim far higher) and the uncovered ones are not a whole branch; below that the old C stays. `shrink.py` does not enforce this: raise coverage with `tools/6-agentic/fuzzcases.py`, `casesearch.py` or hand-written case JSON. |
-| 8 | Build from C | The SDK and the other libraries stay the original bytes by default; building them from C as well is possible, and is work for the user. `make c` (`tools/8-build/retcheck.py` first: every function's result register against its declaration; then the executable from the C, build/cbuild/game.bin), `make disc GDI="<disc>.gdi"` (a disc image with it). The steps are `tools/8-build/cbuild.py` prep, compile, prelim, unity, layout, link; the regions come from `layout.txt` (`tools/common/layout.py`). The check: the image has the original size, and outside the game code only the pointer words to game functions differ |
+| 7 | Code size reduction | `tools/7-reduction/`: `shrink.py <name> ...` writes a function again and keeps the new C only when it compiles smaller and still passes its cases; `hoist.py [--loose] [--apply] <name> ...` holds a value the C reloads at every use in a local, as the original did. The target is the room the original code had: `make c` stops at `layout` while the C does not fit. A rewrite of a proven function (a shrink pass, a regeneration or C written by hand) is accepted only when `equiv.py` proves it on cases that cover at least 70-80% of the function's instructions (the `N of M instructions` of its line; aim far higher), and the instructions left uncovered are not a whole branch; below that the old C stays. `equiv.py` calls a function Equivalent whatever its coverage, and `shrink.py` does not enforce the bar: raise coverage with `tools/6-agentic/fuzzcases.py`, `casesearch.py` or hand-written case JSON. |
+| 8 | Build from C | The SDK and the other libraries stay the original bytes by default; building them from C as well is possible, and is work for the user. `make c` (`tools/8-build/retcheck.py` first: every function's result register against its declaration; then `pointers.py`, `symbolize.py`, `movecheck.py` and `tools/8-build/mbuild.py`: the executable from the C on the movable split, `build/mbuild/game.bin`), `make disc GDI="<disc>.gdi"` (a disc image with it). `tools/8-build/cbuild.py` is the build in place, run by hand: prep, compile, prelim, unity, layout, link, fit (`build/cbuild/game.bin`); the regions come from `layout.txt` (`tools/common/layout.py`). The check: the image has the original size, and outside the game code only the pointer words to game functions differ |
 | 9 | Runtime repairs | Traces each stop to its function and the step that caused it, fixes it there and builds again until the game is stable; Flycast GDB is the last resort when reading does not settle it, and a bug that only the console shows is read with the serial debugger (`tools/9-runtime/serial_debug.py`). After a tools update, `tools/9-runtime/survey.py` lists the generated functions today's generator would write otherwise (read-only). `status.txt` records how far it gets: `[x]` reached, `[ ]` tested and not reached, `[?]` not tested yet |
-| 10 | Native port | Runs the game on a host from the proven C (experimental). Step 10 is three tasks, done in this order, each a task of its own with one prompt given to an agent as it is: **setup** (`tools/10-port/PROMPT_setup.md`: `game.h`, `game.c`, `nlib.c` right for this game), **build** (`tools/10-port/PROMPT_build.md`: the program links, and what the build left out is read and explained), **boot** (`tools/10-port/PROMPT_boot.md`: from a program that links to a game that reaches its first screens with a picture). A task starts only when the one before it reached its end; one that finds the earlier state wrong stops and says so. `port/README.md` has the commands. The console build and the decomp are complete without the SDK as C; for a port, every SDK function needs C except the hardware drivers (`sdk.txt`'s `hardware` lines); how to debug it is in "Debugging the native port" below. It needs nothing from steps 7 to 9; what it finds goes back to steps 2, 5 and 6 |
+
+**Decomp-based projects.** What this decomp makes possible. None of them is a step: A, B and C can start once enough C is proven and D as soon as the maps of step 3 exist; the user
+decides whether and when, and each is announced by its letter and title (`=== Decomp-based project A: Native port ===`).
+
+|   | Decomp-based project | In this repo |
+|---|---|---|
+| A | Native port | Runs the game on a host from the proven C (experimental). The port is three tasks, done in this order, each a task of its own with one prompt given to an agent as it is: **setup** (`tools/A-port/PROMPT_setup.md`: `game.h`, `game.c`, `nlib.c` right for this game), **build** (`tools/A-port/PROMPT_build.md`: the program links, and what the build left out is read and explained), **boot** (`tools/A-port/PROMPT_boot.md`: from a program that links to a game that reaches its first screens with a picture). A task starts only when the one before it reached its end; one that finds the earlier state wrong stops and says so. `port/README.md` has the commands. The console build and the decomp are complete without the SDK as C; for a port, every SDK function needs C except the hardware drivers (`sdk.txt`'s `hardware` lines); how to debug it is in "Debugging the native port" below. It needs nothing from steps 7 to 9; what it finds goes back to steps 2, 5 and 6 |
+| B | Game mods | A layer of source changes over the decomp (`layer.patch`), applied to a copy of it and built by the decomp's own `make` and `make disc`. The decomp itself is never edited for a mod. Start from `examples/sample-mod/` (an empty layer that builds the base game; its `README.md` says how a mod is made from it): copy the folder under the mod's name. After a change to the decomp (a rename, a regenerated file) build every mod again: a layer that no longer applies stops its build and is written again (`build.sh --layer`) |
+| C | Optimizations | A mod whose layer changes the game's own code for speed |
+| D | Language translation | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: step 3's text map (`text-map/`) and text dump (`text-dump/`) say where the text is. The analysis is the agent's: the maps say where text is; what it takes to change it is worked out per game, by reading the files and the code that uses them. **Where the text lives**: `text-map/exe_strings.tsv` has the executable's strings with every pointer to them, `files.tsv` the text density of each disc file; a game may keep nearly all its text in its own message files, one set per language: list those in `models.txt` (`text <disc path>`) so `text-dump/` holds them. **The format of those files**: work out their layout from the bytes and from the function that reads them: the encoding, how a line ends, the tables of offsets or lengths in front of the text. **The font**: find where the glyphs are and whether the target language's characters have one; add the missing ones. **Length**: a translated line is longer; find the buffers and slots with a fixed size (a field, a file's slot in a table on the disc) and test with a deliberately long text; a file that grows is moved to free sectors of the disc by `tools/8-build/disc_patch.py`, and a table in the executable that records its position and size is changed in `asm/`. **Text in images**: `bash textures.sh <disc.gdi>` puts every texture on one page; a person looks through it for drawn text. The text is the user's or the translator's to write; the agent's part is finding, format, font, limits and the rebuild. **The rebuild**: Text in the executable is changed in the data words of `asm/` (`tools/1-2-baseline/apply_bin.py` writes a modified executable's changes into them) and rebuilt with `DC_EXPECT_CHANGES=1 bash build.sh`, which lets a changed game through; changed disc files go under `disc/`; `bash disc.sh <disc.gdi>` writes the rebuilt executable and those files into a copy of the disc |
+
+**Before starting a step, read its tools' README**: how the step's tools work and fit together.
+[1-2](tools/1-2-baseline/README.md), [3](tools/3-assets/README.md), [4](tools/4-boosts/README.md),
+[5](tools/5-generated/README.md), [6](tools/6-agentic/README.md), [7](tools/7-reduction/README.md),
+[8](tools/8-build/README.md), [9](tools/9-runtime/README.md), decomp-based project A: [the port](tools/A-port/README.md), decomp-based projects B and C: [the sample mod](examples/sample-mod/README.md); what the check of steps 5 to 7
+compares: [`tools/sim/README.md`](tools/sim/README.md); a game with code overlays: [`tools/overlay/README.md`](tools/overlay/README.md).
 
 **Step 2, a note on missed routines:** a routine that is only passed around as a pointer (a callback, a task) is called by nothing.
 Run `python3 tools/common/boundaries.py --discover` and list what it finds before step 5: left unlisted it is missing from the
@@ -53,12 +85,12 @@ progress figures, and `make c` (step 8) refuses it once the C around it replaces
 If you are the session that ran the kickoff and the user chose to continue, this file is your instructions. If you are a new session,
 you are a guided agent: read this file, run `python3 tools/progress.py` to see where the run stands, and start at the first step not done.
 
-Work you hand to another agent in steps 6 to 10 has a prompt beside that step's tools: `tools/6-agentic/PROMPT_prove.md`,
-`tools/7-reduction/PROMPT_handshrink.md`, `tools/7-reduction/PROMPT_install.md`, `tools/7-reduction/PROMPT_pass.md`, `tools/8-build/PROMPT_triage.md`, `tools/9-runtime/PROMPT_serial_debug.md`, `tools/10-port/PROMPT_setup.md`, `tools/10-port/PROMPT_build.md`, `tools/10-port/PROMPT_boot.md` (step 10's three, in that order). Fill in its
+Work you hand to another agent in steps 6 to 9 and in decomp-based project A has a prompt beside that step's tools: `tools/6-agentic/PROMPT_prove.md`,
+`tools/7-reduction/PROMPT_handshrink.md`, `tools/7-reduction/PROMPT_install.md`, `tools/7-reduction/PROMPT_pass.md`, `tools/8-build/PROMPT_triage.md`, `tools/9-runtime/PROMPT_serial_debug.md`, `tools/A-port/PROMPT_setup.md`, `tools/A-port/PROMPT_build.md`, `tools/A-port/PROMPT_boot.md` (decomp-based project A's three, in that order). Fill in its
 placeholders and give it as it is: it carries the rules (scratch copies, the coverage bar, the game region only).
 
 *(equivalent)* A function is only as proven as its cases: `equiv.py` prints how many of the original's instructions they ran. Aim for all of them; an
-instruction no case ran is a branch nobody checked. Details: the kickoff skill's `docs/equivalent-pipeline.md` and `docs/agentic-decomp.md`.
+instruction no case ran is a branch nobody checked. Background, in the kickoff skill: [the Equivalent pipeline](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/equivalent-pipeline.md).
 
 ## Layout *(both)*
 - `functions.txt`: every function (`F <addr> <size> <name>`). The source of truth for names and
@@ -117,9 +149,9 @@ written down (what differs) for later; move on.
 - Options starting with `+` in an `@unit` header go to `fill.py` or `build.sh` (the original's literal-pool layout: `+pool32`, `+pool00`,
   `+tail0900`, `+poolafter=`, `+synth16`; another `shc` flag set: `+<x>flags`; another `shc` release: `+r04`, from `SDK_R04_PATH` in `.env`;
   `@ddata`/`@bdata` pieces; a unit in a folder of `src/`), the others to `shc`. A unit that asks for none gets the default layout. What each is
-  for: the kickoff skill's `docs/matching-units.md`. `python3 tools/common/fcmp.py src/<file>.c [function ...] -v` compares a file function by
+  for: [`tools/1-2-baseline/README.md`](tools/1-2-baseline/README.md). `python3 tools/common/fcmp.py src/<file>.c [function ...] -v` compares a file function by
   function; `python3 tools/7-reduction/permute.py src/<file>.c <function>` tries rewrites that keep the meaning.
-- Code overlays (a game with `overlays.tsv`): `bash build.sh --overlay <name>`, `bash build_overlays.sh`; the kickoff skill's `docs/overlays.md`.
+- Code overlays (a game with `overlays.tsv`): `bash build.sh --overlay <name>`, `bash build_overlays.sh`; [`tools/overlay/README.md`](tools/overlay/README.md).
 - Library-style code padded with `nop`s to 16 or 32 bytes between functions and before branch
   targets was built with `-align16`: put it in the `@unit` header.
 - Gaps the compiler reserves (`.RES`) were filled with `0xEE` by the original link; padding before
@@ -129,7 +161,7 @@ written down (what differs) for later; move on.
   value re-read from memory versus the one just stored (`if ((e->prev = p->prev) == 0)`).
 - A difference that no rewording moves is worth checking against another compiler version before
   more rewording; if two versions give the same bytes, it is the C.
-- Idioms that decide matches (details in the kickoff skill's `docs/matching-c.md`):
+- Idioms that decide matches (details in the kickoff skill: [getting a source file to match](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/matching-c.md)):
   `x ? 1 : 0` for a bit field set from a call (not `!= 0`); one-bit fields rather than `& mask`
   tests on a flags byte (no `extu.b`); a whole-word field (`unsigned int f : 32`) when the original
   stores through a computed address (`mov.w off,r2; add rP,r2; mov.l rX,@r2`); globals read at
@@ -162,7 +194,7 @@ Games differ, so there is no fixed order. Try a tool on a small sample, note wha
 | `tools/1-2-baseline/sdk_identical.py` | Functions that look like the SDK's own library code | Functions byte-identical to the compiled SDK libraries |
 | `tools/6-agentic/handcase.py <function> <cases.json>` | The random draw of cases never finishes for a function (a loop over a list that finds a cycle, a wait for a flag) | The function becomes Equivalent on your hand-made cases; the instructions they ran |
 | `tools/6-agentic/fuzzcases.py <function>` | A function's cases leave instructions unrun | Instructions run before and after: a new case is kept only when it runs one no kept case ran |
-| `tools/6-agentic/frametest.py <function> <snapshot prefix>` | The cases cannot show a missing stack word or a wrong argument; needs a RAM snapshot of the original (`gdbsnap.py`) | Functions whose C differs from the original on the real game state |
+| `tools/6-agentic/frametest.py <function> <snapshot prefix>` | The cases cannot show a missing stack word or a wrong argument; needs a full snapshot of the original, RAM and registers (`tools/9-runtime/flycast_gdb.py snap`) | Functions whose C differs from the original on the real game state |
 | `tools/6-agentic/codeaddr.py` (`--apply`) | The C hands one function to another as a number (a callback, a stored function pointer), which stays put when the code moves | Numbers rewritten to function names |
 | `tools/6-agentic/poolconst.py` (`--apply`) | The C reads constants from the original's literal pools by address, which a build from C breaks | Reads turned into constants |
 | `tools/6-agentic/poollist.py <name or address>` | Writing a function by hand, to see what its literal pool holds | Pool values, and the RAM addresses `symbols.txt` is missing |
@@ -201,7 +233,7 @@ Take the functions that unlock the most others first: many callers, a family of 
    what each case covers (`about`). Split them `{"dev": [...], "holdout": [...]}`: write the dev
    cases first and iterate on them; then write holdout cases the C was never checked against (other
    values, another RAM dump) and run once more. A function counts only when both pass.
-   Before writing C, run the three checks (`docs/equivalent-pipeline.md` in the kickoff skill): the
+   Before writing C, run the three checks (the section below): the
    size is right (`python3 tools/1-2-baseline/checksizes.py <name>`: a literal pool mid-body ends a listing early), the
    function can be C (`python3 tools/5-generated/classify.py <name>`: FPU register banks, `fsrra`, control registers
    other than SR cannot) and every name it uses exists (`python3 tools/6-agentic/poollist.py <name>`; `python3 tools/sim/shdis.py --func <name>`
@@ -226,6 +258,128 @@ Cases are the evidence: one case proves little; cover each branch and edge (zero
 values the game really uses). A RAM dump from the running game (`tools/6-agentic/live.py`) gives real
 world state to start from.
 
+## Before writing any C: the three checks (step 6; a minute each, scripted) *(equivalent)*
+
+1. **The size is right.** `python3 tools/1-2-baseline/checksizes.py [name ...]`: a function with a literal pool in
+   the middle ends at its last `rts` and delay slot, not at the pool; listings made by a linear sweep stop
+   too early, and the C then "stops" or jumps to an address just past the function. Fix the `F` line
+   (`functions.txt`), re-run `split_asm.py` and `build.sh` (still `MATCH`). Read the function first:
+   `python3 tools/sim/shdis.py --func <name>`.
+   `python3 tools/1-2-baseline/checksizes.py --hidden` is the other direction: an entry listed longer than its code has
+   another function inside it, which counts as proven with the entry though no case runs it. Split it (`functions.txt`,
+   `split_asm.py`, build `MATCH`) before counting.
+2. **It can be C.** `python3 tools/5-generated/classify.py [name ...]`: the FPU register banks (`frchg`, `fschg`,
+   `ftrv`), `fsrra`/`fsca` (not in the simulator), control registers other than SR, cache and trap instructions
+   have no C. Moving SR to or from a register is fine: SHC's `get_imask`/`set_imask` (`_builtin_get_imask`,
+   `_builtin_set_imask`) write it in C. `fipr` and `fmac` are fine with values that are exact in float (they round once).
+   Classify first; do not spend a try on a function that cannot be done. Run `checksizes.py` first: the
+   classifier reads only the listed size.
+3. **Every name it uses exists.** `python3 tools/6-agentic/poollist.py <name>`: each literal-pool value, as a
+   function (or "no F line": a function the analysis missed, add it to `functions.txt`), a RAM address
+   (its name, or `MISSING`: add `<ADDR> <name>` to `symbols.txt`; a pool word that is a RAM address is the
+   *address* of a global) or a plain number.
+
+## Writing the C (step 6) *(equivalent)*
+
+The first function of a group costs a few minutes; the rest are mechanical.
+
+- Constants: take them from the pool bits, not from a decimal (`0x3f317217` and `0x3f317218` are different
+  `ln 10`s). Compare the original's value with `struct.pack('<f', ...)`.
+- 16-bit pool constants (`mov.w @(...),Rn  ; =4304 (0x10d0)`) are field offsets or counts: read the decimal
+  and the hex that `shdis.py` prints; do not treat a decimal as hex.
+- A pool word that is a RAM address is the address of a global: pass `&g`, not `g`. Whether that global holds a pointer (a
+  double dereference) is only visible in the instructions after the load.
+- Read each `tst` / `bf` polarity from the disassembly, not from what the code should do.
+- A skip path that ends in a shared `rts` or a tail call returns whatever the caller left in `r0`: declare
+  such a function `void`, or the check compares a leftover.
+- A variadic callee is fine to declare `(char *fmt, ...)`: both versions leave the same registers.
+  Only a function whose own definition is variadic cannot be written in C.
+- A function that compiles to `_divlu` or `_modlu` needs `extern void _divlu(void); extern void _modlu(void);`
+  (like `_quick_odd_mvn`) so the linker defines the helpers.
+- Duplicate function names in `functions.txt` (the linker takes the first): give the copies unique names.
+- To see what the compiler made of your C, run `tools/sim/shdis.py --func` on the compiled file: copy
+  `build/equiv/<file>.bin` into a scratch dir as `1ST_READ.BIN` beside a `BASE` holding `0E100000`.
+
+## Writing the cases (step 6) *(equivalent)*
+
+`python3 tools/5-generated/gen_equiv --draw src/<file>.c` writes the cases for C you write by hand (an existing file is kept
+unless `--force`): they are drawn from the prototype and chosen by how much of the original they run, so a small function
+gets full coverage without a hand-written JSON. Write cases by hand only for what coverage shows nobody reached.
+
+- Keep a generator script per file that writes the `tests/<file>/<function>.json` cases (helpers for pokes, floats, call
+  returns).
+- Cover every branch and edge. A case for every failure branch is what shows a wrong prototype that passed by luck.
+- Write the holdout cases *after* the C passes the development ones, with other values (a pilot worker wrote both in one pass
+  and said so: that is weaker evidence).
+- Tail calls and calls through a table check fine: `"calls": [{}]`, with the table poked in memory.
+- A callee that fills an output slot (a loop that reads a cursor it passed by pointer) is a case with
+  `"poke_arg": {"r7": "<bytes>"}` on that call: the bytes are written at the address `r7` holds.
+- Stack arguments after the fourth are set with `poke` at `0DFFFF00`, `0DFFFF04`, ... (r15 starts there).
+- Hardware registers are set with `device_reads`.
+- A loop that polls millions of times cannot be covered (the mocked calls are a finite list): leave that
+  path out of the cases and say so.
+
+Pass one name to `checksizes.py`, `classify.py` and `poollist.py` per call when scripting in zsh: an unquoted variable
+holding several names is not split there.
+
+## Running many workers at once (step 6) *(equivalent)*
+
+- Split the candidate list into groups of about 20 (smallest, named, plain C first). One worker per group,
+  its own `src/<group>.c` and `tests/<group>/`, nothing else of its own.
+- Shared files are the trap: `tools/sim/equiv.py` rewrites `tests/equivalent.txt`, `docs/equivalent.md` and
+  `build/equiv/*.log`, and `functions.txt` and `symbols.txt` are edited by everyone. Run every check and every
+  edit of those through one lock (a `mkdir`-based wrapper, `build/eqlock.sh <command>`), and append symbols
+  only after `grep -i <address> symbols.txt globals.txt` shows no name. Use `g_<address>` for unnamed globals so
+  two workers name one address the same.
+- Brief each worker with the full rules (below); no git, no `build.sh`, no editing of tools. Ask for a
+  table (function, state, note), the size fixes and symbols added, and the lessons.
+- After they finish: re-run every group yourself (`python3 tools/sim/equiv.py -q src/<group>.c`), re-run
+  `split_asm.py` and `build.sh` (sizes changed: `MATCH`), then `progress.py`. A worker's count is a claim;
+  the tool's output is the evidence.
+
+## Worker brief (fill in the batch letter, list file and repo path) *(equivalent)*
+
+> You are one of several parallel workers writing Equivalent C for small functions of a Dreamcast decomp.
+> Your list is `<file>` (address, size, name). Run commands from `<repo>`. Read `AGENTS.md` and the
+> examples `src/<example>.c` with `tests/<example>/`. Write C to `src/<group>.c` and cases to
+> `tests/<group>/<function>.json` (dev first, then holdout written after the C passes dev; every branch).
+> Run `python3 tools/1-2-baseline/checksizes.py <name>`, `classify.py` and `poollist.py` first. Always run the check
+> through the lock: `build/eqlock.sh python3 tools/sim/equiv.py -q src/<group>.c [function]`. Fix a wrong size
+> or add a symbol only through the lock / a grep first. Never touch other files, `tools/`, `docs/`,
+> `tests/equivalent.txt`, git, or `build.sh`. Blocked (the C cannot express it): say why and move on. At most
+> two attempts per function, then mark it FAILED with the first DIFFERS line. Final report, under 450 words:
+> a table function / address / state (EQUIVALENT n cases, BLOCKED reason, FAILED diff) / note, the size fixes
+> and symbols you made, and the lessons. Report only what `equiv.py` printed.
+
+`build/eqlock.sh`:
+```sh
+#!/usr/bin/env bash
+cd "$(dirname "$0")/.." || exit 1
+n=0; while ! mkdir build/.eqlock 2>/dev/null; do n=$((n+1)); [ $n -gt 600 ] && exit 1; sleep 2; done
+trap 'rmdir build/.eqlock' EXIT
+"$@"
+```
+
+## Live data (step 6) *(equivalent)*
+
+Static reading runs dry where a function depends on run-time state: what a loop sees, which branch a
+dispatcher takes, how a struct fills in. RAM is dynamic, so one dump is a single frozen moment; a
+timeline of snapshots shows which bytes change together.
+
+1. The user starts a Flycast built with the GDB server (release builds have none; see `tools/6-agentic/gdbsnap.py`),
+   with `-config config:Debug.GDBEnabled=yes`. The agent never starts or drives the emulator.
+2. `gdbsnap.py timeline REGIONS --every S --count N` while the user plays the scene in question; label
+   each run after the scene.
+3. `gdbsnap.py diff A.json B.json` in the decomp repo: the changed words, each with the nearest global.
+   Words that change together are a struct; a word that steps by one is a counter.
+4. A snapshot is also an `equiv.py` case: a `"dump"` case runs the original and the C from that RAM.
+
+Each snapshot pauses the game for the read (about 580 KB/s, so a 1.5 MB region takes under 3 s); keep the
+regions to what the question needs. The port listens on every interface while that Flycast runs.
+
+Only live data needs the user: to start the GDB build and to play the scene. Ask for the scene, not for a
+dump: the agent takes the snapshots itself.
+
 ## Building from C (step 8) *(equivalent)*
 The libraries are not game code, so they are not built from C: before the first build, `keep` in `layout.txt` must cover the
 NAOMI library and C runtime (`nl*`, sprites, textures, the `nl_objasm_*` renderer) as well as the Katana libraries. Their functions then
@@ -241,7 +395,7 @@ callee reads leftovers on the console. Before the first build, list the trampoli
 integer arguments than `state/arity_scan.json` gives for the original, regenerate them and their callers
 (`python3 tools/5-generated/gen_equiv --regen <name> ...`), and fix by hand (`/* manual: */`) a caller
 that still passes fewer than the original sets before its `jsr` (delay slot included). An entry `"pass-through"` in the scan is
-a trampoline that jumps through a table (its target is read from memory): its arity is unknown, not zero, so list those too and
+a trampoline that jumps through a table (its target is read from memory): its arity is unknown, not zero, so list those too, regenerate their callers, and
 check each caller against the registers the original sets before the call.
 
 ## Runtime repairs (step 9) *(equivalent)*
@@ -305,7 +459,7 @@ of the game), and keep a ring of one-byte ids written at each step of the failin
 photo of such a readout found a hang that days of emulator comparison had not
 ([the Virtua Tennis entry of the evidence log](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/evidence.md)).
 
-## Debugging the native port (step 10) *(equivalent)*
+## Debugging the native port (decomp-based project A) *(equivalent)*
 The port is an ordinary host program with symbols. Ask the running program; do not rebuild to ask.
 
 For a port, the SDK code at 100% is required: nothing on the host runs the original SDK, so every SDK function without C is a gap, except the hardware ones below. The `SDK` rows of `tools/progress.py` show how many have C. Two rules go with it:
@@ -333,7 +487,7 @@ For a port, the SDK code at 100% is required: nothing on the host runs the origi
 - **List what the game calls by address.** Have the port report each address it is called at that `functions.txt` does not
   list, once, with a count at exit: the list is short, and it names the unlisted functions and the jumps into the middle of
   one that the C makes.
-- **Read a crash by name.** A fault report's host addresses (`rip=...`, `callers ...`) go through `tools/10-port/where.sh`,
+- **Read a crash by name.** A fault report's host addresses (`rip=...`, `callers ...`) go through `tools/A-port/where.sh`,
   which gives the functions and source lines.
 - **Run it unattended.** `--keys FRAME:BUTTON,...` presses buttons at given frames, and `--screenshot-every N FILE` saves the
   screen, so a path through the menus runs with no one at the keyboard.
