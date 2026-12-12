@@ -1,8 +1,6 @@
 # dc-decomp-kickoff
 
-Give Claude your Dreamcast game disc and a Katana SDK, and it starts the decompilation of your game and guides your AI agent to completion.
-
-dc-decomp-kickoff is a **full decomp toolset**, from the disc to a game that plays on real hardware and beyond (mods, translations, native ports...).
+dc-decomp-kickoff is a **full decomp toolset** for Dreamcast games, from your disc and a Katana SDK to a game that plays on real hardware and beyond (mods, translations, native ports...). Its tools name the functions, write the C, prove it against the original on an SH-4 simulator and build the game from it. Documentation and tested prompt files guide your AI agent through each game's own quirks, such as unusual assembly, edge cases and runtime bugs.
 
 **Welcome to 1998!**
 
