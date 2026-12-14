@@ -105,7 +105,6 @@ Game name links to the author's repository. A game is listed as complete if:
 
 | Started | Game | Status | Notes | Evidence |
 |---|---|---|---|---|
-| 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | ![Sonic Adventure progress](https://raw.githubusercontent.com/consolesplayingconsoles/sonic-adventure-decomp/main/badges/progress.svg) | A matching decomp. | [Evidence](docs/evidence.md#sonic-adventure) |
 | 2026-12-07 | [Rayman 2: The Great Escape](https://github.com/Subarasheese/ray2dc-decomp) | ![Rayman 2 progress](https://raw.githubusercontent.com/Subarasheese/ray2dc-decomp/main/badges/progress.svg) |  |  |
 
 ### Experiments
@@ -116,6 +115,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-10-07 | [Virtua Fighter 3tb](https://github.com/celsowm/vf3-decomp) | SDK function names for an existing decomp ([the merged PR](https://github.com/celsowm/vf3-decomp/pull/1)). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
 | 2026-10-07 | Phantasy Star Online Ver. 2 | **Not compatible**. Its code loads from over 600 files at runtime, so the kickoff stops at step 1. | [Evidence](docs/evidence.md#phantasy-star-online-ver-2) |
 | 2026-10-13 | [Illbleed](https://github.com/consolesplayingconsoles/illbleed-decomp) | A second translation POC. Translation being done by corrigo. | [Evidence](docs/evidence.md#illbleed) |
+| 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | An experiment in matching decompilation. | [Evidence](docs/evidence.md#sonic-adventure) |
 
 See the [list of games tested in Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer/blob/main/GAMES.md) for its worked examples.
 
