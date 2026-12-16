@@ -109,6 +109,23 @@ def needs_assembly(src, text, obj):
             or os.path.getmtime(obj) < os.path.getmtime(src))
 
 
+def link_file(d, tag, text):
+    """Write a link's command file in `d` as <tag>_<n>.sub and return its path: n is one past the highest any <tag> file there has,
+    so no link reads a name an earlier one used, and the earlier files (a <tag>.sub from before this too) are removed. The folder
+    shared with the container has given the linker a rewritten command file at the size it had before: a mod that gained a C file
+    had its next link stop 34 bytes short, the length of the new `input` line, in the middle of a `define`."""
+    old = [f for f in os.listdir(d) if re.fullmatch(re.escape(tag) + r'(_\d+)?\.sub', f)]
+    n = max([int(f[len(tag) + 1:-4]) for f in old if f != tag + '.sub'], default=-1) + 1
+    path = os.path.join(d, '%s_%d.sub' % (tag, n))
+    with open(path, 'w') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for f in old:
+        os.remove(os.path.join(d, f))
+    return path
+
+
 def _ends_flow(w):
     """True for an instruction after whose delay slot nothing runs on: rts, rte, jmp @rN, braf rN, bra."""
     return w in (0x000B, 0x002B) or (w & 0xF0FF) in (0x402B, 0x0023) or (w & 0xF000) == 0xA000
@@ -1117,13 +1134,13 @@ def main():
         sub = ['elf', 'start P,C,D,B(%s)' % base_txt, 'output %s' % winpath('%s/%s.elf' % (OUT, tag)), 'print %s' % winpath('%s/%s.map' % (OUT, tag))]
         sub += ['input %s' % winpath(o) for _, o in objects()]
         sub += ['define %s(%s)' % (n, lnk_hex(v)) for n, v in sorted(defs.items())] + ['exit']
-        open('%s/%s.sub' % (OUT, tag), 'w').write('\n'.join(sub) + '\n')
+        subfile = link_file(OUT, tag, '\n'.join(sub) + '\n')
         for x in ('.elf', '.map', '.bin'):
             if os.path.exists('%s/%s%s' % (OUT, tag, x)):
                 os.remove('%s/%s%s' % (OUT, tag, x))
         rc, out = movecheck.docker('L="$(find "$T" -maxdepth 1 -iname lnk.exe -print -quit)"; E="$(find "$T" -maxdepth 1 -iname elf2bin.exe -print -quit)"; '
                                    '( wibo "$L" -subcommand=%s > %s/%s.lnk.log 2>&1 ); ( wibo "$E" -s %s %s %s > %s/%s.e2b.log 2>&1 ); echo done'
-                                   % (q('%s/%s.sub' % (OUT, tag)), OUT, tag, base_txt, q('%s/%s.elf' % (OUT, tag)), q('%s/%s.bin' % (OUT, tag)), OUT, tag))
+                                   % (q(subfile), OUT, tag, base_txt, q('%s/%s.elf' % (OUT, tag)), q('%s/%s.bin' % (OUT, tag)), OUT, tag))
         log = open('%s/%s.lnk.log' % (OUT, tag), errors='replace').read().replace('\r', '')
         bad = [l for l in log.split('\n') if re.search(r'OVERFLOW|UNDEFINED|DUPLICATE|CANNOT FIND|ABORT|ATTRIBUTE MISMATCH', l)
                and 'CANNOT FIND SECTION' not in l]     # the start line names D for C's initialised data: none is no error
