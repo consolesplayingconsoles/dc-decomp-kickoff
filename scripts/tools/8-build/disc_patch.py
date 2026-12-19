@@ -114,11 +114,11 @@ def grow(gdi, path, data, force_move=False):
     used = []
     pvd = disc.sector(45016)
     root = pvd[156:190]
-    dirs = [(struct.unpack_from("<I", root, 2)[0], struct.unpack_from("<I", root, 10)[0])]
+    dirs = [(struct.unpack_from("<I", root, 2)[0], struct.unpack_from("<I", root, 10)[0], "")]
     target = None
     i = 0
     while i < len(dirs):
-        dlba, dsize = dirs[i]
+        dlba, dsize, prefix = dirs[i]
         i += 1
         used.append((dlba, (dsize + 2047) // 2048))
         raw = disc.read(dlba, dsize)
@@ -132,11 +132,12 @@ def grow(gdi, path, data, force_move=False):
             name = rec[33:33 + rec[32]]
             elba, esize = struct.unpack_from("<I", rec, 2)[0], struct.unpack_from("<I", rec, 10)[0]
             if name not in (b"\0", b"\1"):
+                full = prefix + "/" + name.split(b";")[0].decode("latin-1").upper()
                 if rec[25] & 2:
-                    dirs.append((elba, esize))
+                    dirs.append((elba, esize, full))
                 else:
                     used.append((elba, (esize + 2047) // 2048))
-                    if name.split(b";")[0].decode("latin-1").upper() == path.strip("/").split("/")[-1].upper():
+                    if full == "/" + path.strip("/").upper():
                         target = (dlba + o // 2048, o % 2048, elba, esize)
             o += n
     if target is None:
