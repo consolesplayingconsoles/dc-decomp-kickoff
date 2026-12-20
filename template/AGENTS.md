@@ -7,7 +7,7 @@ with `bash build.sh` printing `MATCH`.
 
 ```
 git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff
-cp -R dc-decomp-kickoff/scripts/tools tools
+mkdir -p tools && cp -R dc-decomp-kickoff/scripts/tools/. tools/
 ```
 
 You may edit a tool here. An edited tool differs from dc-decomp-kickoff's, so a later upgrade may bring conflicts to resolve. If a change is
@@ -91,6 +91,20 @@ placeholders and give it as it is: it carries the rules (scratch copies, the cov
 
 *(equivalent)* A function is only as proven as its cases: `equiv.py` prints how many of the original's instructions they ran. Aim for all of them; an
 instruction no case ran is a branch nobody checked. Background, in the kickoff skill: [the Equivalent pipeline](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/equivalent-pipeline.md).
+
+## When the decomp is complete *(both)*
+
+A decomp is complete when the build from C boots, plays and is stable (`status.txt`) and `python3 tools/progress.py` has nothing left. A complete repo is read by people who
+want to play it, mod it or port it, not by someone starting a decompilation, so in one commit:
+
+1. Ask the user to confirm before touching `README.md`: they may have edited it, and what they wrote is theirs. Then merge, never overwrite. The complete shape is
+   `template/README-complete.md` of dc-decomp-kickoff at the version in `KICKOFF`. Fill its `@TOKENS@` from the old README, keep the block of the repo's mode
+   (delete the other and every marker), delete each section marked "delete if" that does not apply, and keep the `progress` block as it is (the pre-commit hook updates it).
+   Where the old README has text of the user's own (a section, a wording, a table, a link) keep it in its place; take the template's order and sections for the rest. Show the user
+   what changed before committing.
+2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK.
+3. Do not commit `tools/`: it stays git-ignored and the README says where to get it.
+4. Commit all of it together, through the pre-commit hook.
 
 ## Layout *(both)*
 - `functions.txt`: every function (`F <addr> <size> <name>`). The source of truth for names and
@@ -176,6 +190,9 @@ written down (what differs) for later; move on.
 ## Tools to try (steps 5 and 6) *(equivalent)*
 
 Games differ, so there is no fixed order. Try a tool on a small sample, note what it gained and what it cost, keep it if it pays and drop it for this game if it doesn't. Write the result in `state/` (gitignored project state) so the next session does not repeat the experiment.
+
+**For a library function, look before writing it.** [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) points to what is already known about the SDK code: follow its
+`AGENTS.md`. What it finds is reference, proven here like any other C.
 
 | Tool | Try it when | What to measure |
 |---|---|---|

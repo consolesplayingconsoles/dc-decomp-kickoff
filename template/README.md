@@ -71,16 +71,14 @@ What this decomp makes possible. None of them is a step: A, B and C can start on
 | C | **Optimizations**        | Changes to the game's own code for speed, as a mod. |
 | D | **Language translation** | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is. Text in the executable is changed in `asm/` and rebuilt with [build.sh](build.sh); changed disc files go under `disc/`; [disc.sh](disc.sh) writes both into a copy of your disc. |
 
-## Tools
+## Build
 
 The necessary toolset for this decomp is [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff)'s, at the version in [`KICKOFF`](KICKOFF). Get it once:
 
 ```
 git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff
-cp -R dc-decomp-kickoff/scripts/tools tools
+mkdir -p tools && cp -R dc-decomp-kickoff/scripts/tools/. tools/
 ```
-
-## Build
 
 You need: your own copy of the disc as a `.gdi` with its track files, Python 3, Docker, and a Katana SDK (its Hitachi
 assembler and linker do the build; any folder layout works).
@@ -146,8 +144,9 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 
 | path | what |
 |---|---|
-| [src/](src/) | C: Equivalent files (checked by [tools/sim/equiv.py](tools/sim/equiv.py), not built; the `gen_*.c` files were written by [tools/5-generated/gen_equiv](tools/5-generated/gen_equiv)) and matching C units (built, see below) |
-| [partial/](partial/) | C that was written but did not pass the check: drafts, counted apart from done |
+| [src/](src/) | The game's C: Equivalent files (checked by [tools/sim/equiv.py](tools/sim/equiv.py) and built by `make c`, not by `make`; the `gen_*.c` files were written by [tools/5-generated/gen_equiv](tools/5-generated/gen_equiv)) and matching C units (built by both, see below) |
+| [sdk/](sdk/) | The library functions' C, one folder per library |
+| `partial/` | Optional, only while there are drafts: C that was written but did not pass the check, counted apart from done |
 | [sdk-verified.txt](sdk-verified.txt) | Library functions whose bytes the SDK source you supplied reproduces (written by [tools/5-generated/sdk_source.py](tools/5-generated/sdk_source.py)) |
 | [sdk-headers/](sdk-headers/), [sdk-patches.txt](sdk-patches.txt) | The SDK headers and the changes to the supplied sources that [tools/5-generated/sdk_source.py](tools/5-generated/sdk_source.py) needs |
 
@@ -194,26 +193,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 
 ## Model map
 
-[`setup.sh`](setup.sh) also builds [`model-map/game.dcgs`](model-map/game.dcgs) (with [`tools/3-assets/model_map.py`](tools/3-assets/model_map.py)): every model it recognises in the disc files, the
-table in the executable that holds it, the texture lists, every sound it recognises (CRI ADX and AHX streams, and the sound
-banks), and, where a skeleton is known, characters assembled from their parts. It is plain tab-separated text in sections (`[models]`, `[assemblies]`, `[rigs]`, `[bones]`, `[audio]`, `[textures]`) and it is
-**committed**: it holds addresses, offsets, sizes and names only, no game bytes or text (the text map is the one
-that stays local). Regenerate it with `python3 tools/3-assets/model_map.py 1ST_READ.BIN "$(cat BASE)" functions.txt "<your disc>.gdi" model-map`.
-
-- **No setup needed to start.** With no rules the map still lists every model it recognises, grouped by the table that holds it.
-- **[`models.txt`](models.txt) is what is known about the game's models**, one rule per line: `chars` and `structs` (tables whose
-  layout is understood), `rig` / `bone` / `assemble` (a skeleton posed from a motion record), `nodes` / `nodelayout` (linked node structs in
-  the executable, each character placed in its bind pose), `textures` (pairs a
-  model file with a texture file of another name; matching names are found by themselves), `note`, and the two a
-  person adds by naming things: `name <file> <offset> <text>` (one model), `sound <file> <entry> <text>` (one sound), `image <file> <offset> <text>` (one picture) and `table <address> <group> <label>`
-  (a whole table). The syntax is in the header of [`tools/3-assets/model_map.py`](tools/3-assets/model_map.py).
-- **Naming convention.** A row shows the name first and the id beside it, and only the id when there is no name.
-  Names are tidied the same way everywhere: words separated by single spaces (underscores and camelCase become
-  spaces), each word starting with a capital, no parentheses. Ids (hex offsets, table addresses, the game's own
-  identifiers) are never changed.
-- **Naming things.** Edit [`models.txt`](models.txt) and rerun the tool, or use a model viewer that opens this folder and writes
-  the `name` and `table` lines for you, into two sorted blocks at the end of the file, so a naming session is a small
-  `git diff`. Commit the diff.
+[`setup.sh`](setup.sh) also builds [`model-map/game.dcgs`](model-map/game.dcgs): every model, sound and picture the tools recognise in the disc files, by name and address. It is committed: addresses, offsets, sizes and names only, no game bytes. [`models.txt`](models.txt) holds what is known about the game's models; the rules and the naming convention are in `tools/3-assets/README.md`.
 
 ## Equivalent C and shared library code
 
@@ -227,6 +207,8 @@ runs each function in an SH-4 interpreter twice per test case, the original byte
 and they must agree on calls, memory writes, hardware accesses and the result ([`tools/sim/README.md`](tools/sim/README.md) has the full list). Passing functions are listed in
 [`tests/equivalent.txt`](tests/equivalent.txt) and counted as done. The loop, and how to write many of them quickly, is in
 [`AGENTS.md`](AGENTS.md); the method behind it is the kickoff skill's [Equivalent pipeline](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/equivalent-pipeline.md).
+
+For the SDK's library functions, the sibling project [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) points to what is already known about them.
 
 ## Matching C units (the build tier)
 
@@ -249,11 +231,6 @@ each function in one bucket: done (equivalent C; matching C and SDK source part 
 not done work), unnamed; plus documented functions and named globals. [`docs/equivalent.md`](docs/equivalent.md) holds
 the evidence for each equivalent function.
 
-## Names
-
-Names come from signature matching against the Katana SDK's own libraries (only unique matches are applied);
-small wrappers inherit the name of the function they call.
-
 ## How this was started
 
 This repo was autogenerated using
@@ -261,24 +238,18 @@ This repo was autogenerated using
 
 ## Legal
 
-This is a fan exercise: taking @TITLE@ apart, function by function, to understand how a game we love works. It is
-written down as readable equivalent C and notes for anyone who wants to look inside too.
+A fan project: @TITLE@ taken apart, function by function, to understand how a much loved game works.
 
-- **No game data here.** This repository holds no executable, disc image, models, textures, sounds or text from the
-  game. `setup.sh` reads what the build needs from your own disc, and that stays on your machine. Without a copy of the
-  game, nothing here builds or runs.
-- **Your own copy.** Use a backup of a disc you own. A mod made with what you learn is applied by each player to their
-  own copy, within the game's licence and the law where you live.
-- **Share your work, not the game.** Patches and code that hold none of the game's data are yours to share. Disc images,
-  game files and builds that contain them are not, so please don't post or ask for them here. Such requests will be
-  closed.
-- **Not the original source.** The C was reverse engineered from the executable. It is not the developer's source code
-  and contains none of it.
-- **The SDK is not here either.** The build needs a Katana SDK, which you bring yourself. Repositories that hold such
-  material (for example `Kochise/dreamcast-docs`) are named solely as examples of the type of material required. This
-  project has no affiliation with, and makes no representation regarding, those repositories, their contents, or their
-  licensing. You are solely responsible for determining whether you are entitled to obtain and use any such material.
+<!-- the owner's own terms for reuse (these three bullets): keep, change or delete -->
+- **What was made here.** The tools, the test cases that check the C, and the documentation are the work of this repository's author.
+- **Credit, never profit.** If you use this decomp, please say where it came from and link to this repository and to [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff), whose tools it was made with, and don't make money from
+  it or from anything built on it.
+- **Your own decomps are yours to share.** Made one of another game with
+  [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff)? Share it, as long as it holds none of the game's data.
+- **The game is not here.** No executable, disc image or assets: the build reads them from your own disc. Please don't post or ask for them.
+- **Not the original source.** The C was reverse engineered from the executable and contains none of the developer's code.
+- **No SDK is in this repository.** The build needs a Katana SDK, which you bring yourself.
 
-All credit for the game goes to the team that made it. @TITLE@ and its publisher's trademarks belong to their owners,
-and this project is not affiliated with or endorsed by them. Studying their work this closely only deepens the
-admiration for it.
+All credit for the game goes to the team that made it. @TITLE@ and its publisher's trademarks belong to their owners, and this project
+is not affiliated with or endorsed by them.
+

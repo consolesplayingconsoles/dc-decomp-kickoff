@@ -226,6 +226,10 @@ The nine steps, in order. Each one is announced and closed as the section above 
 
 **Before starting this step, read `scripts/tools/1-2-baseline/README.md`**: how the step's tools work and fit together.
 
+**The SDK's code: look before doing it alone.** [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) points to what is already known about the libraries games
+link. Follow its `AGENTS.md` once the functions are split and named (this step), and again for library functions in steps 5 and 6. It reads
+other projects, so it asks the user before each one; without it, go on as below.
+
 - **Ghidra** (Docker; no Linux machine needed, the image builds on first use), with the
    executable in `<work>`:
    ```
@@ -271,7 +275,7 @@ The nine steps, in order. Each one is announced and closed as the section above 
    data words, exported labels, `objects.txt` in link order.
 - **Make the repo publishable and build it.** A pushed repo holds no game bytes, so it must be
    able to regenerate them from each user's own disc. Into the repo:
-   - copy `template/` (`build.sh`, `setup.sh`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `KICKOFF`, `status.txt`, `port/` (the native port's runtime, experimental: its README), `examples/` (a starting mod that builds the base game: its README)),
+   - copy `template/` (`build.sh`, `setup.sh`, `get_compilers.py`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `KICKOFF`, `status.txt`, `port/` (the native port's runtime, experimental: its README), `examples/` (a starting mod that builds the base game: its README)),
      and `template/gitignore` as **`.gitignore`**, `template/env.sample` as **`.env.sample`** (shipped without the dot: some installs drop
      dotfiles);
    - copy `scripts/tools/` whole as **`tools/`** (without `__pycache__` and without `1-2-baseline/setup/`, the kickoff's own
@@ -446,6 +450,8 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 
 **Before starting this step, read `scripts/tools/5-generated/README.md`** and `scripts/tools/sim/README.md` (what the check compares): how the step's tools work and fit together.
 
+**Library functions:** check [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) first (step 2).
+
 - **Matching mode.** In a project with `MODE: matching` (`status.txt`) this step is matching C, one original source file at a time: `docs/matching-c.md` (the `@unit` header and its options: `scripts/tools/1-2-baseline/README.md`). The bullets below are the Equivalent mode's.
 - **Library sources (optional).** Ask the user for the Shinobi or Kamui library source dump (a path, or "no"). With it:
   `python3 tools/5-generated/sdk_source.py <source folder>...` in the repo. It
@@ -478,6 +484,8 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 ### Step 6: Experience-driven agentic decomp
 
 **Before starting this step, read `scripts/tools/6-agentic/README.md`** and `scripts/tools/sim/README.md` (what the check compares): how the step's tools work and fit together.
+
+**Library functions:** check [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) first (step 2).
 
 - **Matching C.** Matching C, one source file at a time, is also written here (`docs/matching-c.md`).
 - **An outlier function is done in parts, never in one long run.** A function far larger than the rest (several KB, over every band's
@@ -610,6 +618,20 @@ code had, so the build of step 8 leaves every other address of the executable wh
 - **Badge**: one badge, `badges/progress.svg`. The main metrics are large: covered functions and covered bytes; the secondary ones are small: test coverage and the matching percentage. Below them, a grid of four checks (BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE) in three columns, Flycast, Dreamcast and Native. `status.txt` in the repo lists the statuses in order: `[x] [x] [ ] BUILDS FROM C`, `[x] [ ] [ ] BOOTS TO MENU`, `[ ] [ ] [?] PLAYABLE`, `[?] [?] [?] STABLE`. A line with three marks is Flycast, Dreamcast, then Native and is on the badge (two marks, the older form, are Dreamcast and Native, Flycast not tested); a line with one mark is not. A column shows once its BUILDS FROM C is ticked: a target the game does not build for yet has none. `[x]` reached, `[ ]` tested and not reached, `[?]` not tested yet, shown as a question mark. Each needs the ones above it in its own column, and progress.py stops on a tick under an
   untick. The badge shows the grid from the first day.
   `status.txt` also says the repo's mode on a line of its own, `MODE: equivalent` (the default, also when the line is missing) or `MODE: matching`: in a matching project a function is done only when its C rebuilds byte for byte, `progress.py` reports "done: matching C" without test coverage, and the repo's `AGENTS.md` says which of its sections apply to each mode. Every layout or build option beyond the default is opt-in (a `+` option in a unit's header, `--overlay` on `build.sh`, the overlay report only when `overlays.tsv` exists): a repo that uses none of them builds and reports as it always did, and `tests/fillopts`, `tests/units` and `tests/progress_mode` guard that. `scripts/tools/1-2-baseline/README.md` and `scripts/tools/overlay/README.md` describe them.
+
+### When the decomp is complete
+
+A decomp is complete when the build from C boots, plays and is stable (`status.txt`) and `python3 tools/progress.py` has nothing left. A complete repo is read by people who
+want to play it, mod it or port it, not by someone starting a decompilation, so in one commit:
+
+1. Ask the user to confirm before touching `README.md`: they may have edited it, and what they wrote is theirs. Then merge, never overwrite. The complete shape is
+   `template/README-complete.md` of dc-decomp-kickoff at the version in `KICKOFF`. Fill its `@TOKENS@` from the old README, keep the block of the repo's mode
+   (delete the other and every marker), delete each section marked "delete if" that does not apply, and keep the `progress` block as it is (the pre-commit hook updates it).
+   Where the old README has text of the user's own (a section, a wording, a table, a link) keep it in its place; take the template's order and sections for the rest. Show the user
+   what changed before committing.
+2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK.
+3. Do not commit `tools/`: it stays git-ignored and the README says where to get it.
+4. Commit all of it together, through the pre-commit hook.
 
 ## Decomp-based projects
 

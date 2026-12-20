@@ -8,6 +8,7 @@ What you get, in short (every tool, step by step, is in the [tools tables](docs/
 
 * **Byte-identical rebuild**, one assembly file per function
 * **Functions named** from SDK signatures and your optional sources
+* **SDK code** looked up in what other decomps have done, with [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide)
 * **Text, model, texture and audio maps**, browsable in [Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer)
   * Visualizations of model skeletons and animations
   * Custom per-game plugin support for models, text, textures and audio
@@ -84,6 +85,9 @@ What a decomp makes possible. They are not steps, so they have letters and no or
 
 ## Worked examples
 
+Made a decomp with it? [Open an issue](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/issues) to have your project added, or to say it is now
+complete.
+
 ### Complete
 
 Game name links to the author's repository. A game is listed as complete if:
@@ -100,6 +104,8 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-11-12 | [Power Stone](https://github.com/Subarasheese/powerstone-decomp) | ![Power Stone progress](https://raw.githubusercontent.com/Subarasheese/powerstone-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone) |
 | 2026-11-16 | [Power Stone 2](https://github.com/Subarasheese/powerstone2-decomp) | ![Power Stone 2 progress](https://raw.githubusercontent.com/Subarasheese/powerstone2-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#power-stone-2) |
 | 2026-11-24 | [Jet Set Radio](https://github.com/consolesplayingconsoles/jet-set-radio-decomp) | ![Jet Set Radio progress](https://raw.githubusercontent.com/consolesplayingconsoles/jet-set-radio-decomp/main/badges/progress.svg) |  | [Evidence](docs/evidence.md#jet-set-radio) |
+| 2026-12-08 | [Crazy Taxi (NAOMI)](https://github.com/consolesplayingconsoles/crazy-taxi-naomi-decomp) | ![Crazy Taxi NAOMI progress](https://raw.githubusercontent.com/consolesplayingconsoles/crazy-taxi-naomi-decomp/main/badges/progress.svg) | NAOMI. |  |
+| 2026-12-13 | [Power Stone 2](https://github.com/FrescoFlacko/power-stone-2) |  | Matching C, by FrescoFlacko. |  |
 
 ### In progress 
 
@@ -107,6 +113,7 @@ Game name links to the author's repository. A game is listed as complete if:
 |---|---|---|---|---|
 | 2026-12-07 | [Rayman 2: The Great Escape](https://github.com/Subarasheese/ray2dc-decomp) | ![Rayman 2 progress](https://raw.githubusercontent.com/Subarasheese/ray2dc-decomp/main/badges/progress.svg) |  |  |
 | 2026-12-12 | [Donald Duck: Goin' Quackers](https://github.com/Subarasheese/donald_dc-decomp) | ![Donald Duck progress](https://raw.githubusercontent.com/Subarasheese/donald_dc-decomp/main/badges/progress.svg) |  |  |
+| 2026-12-20 | [Crazy Taxi (NAOMI) for MiSTer](https://gitlab.com/catallo/crazy-taxi-naomi-port) |  | NAOMI, by catallo. Runs natively on the MiSTer. |  |
 
 ### Experiments
 
@@ -173,10 +180,15 @@ determining whether you are entitled to obtain and use any such material.
 
 ## Acknowledgements
 
-| | |
+| Who | For |
 |---|---|
 | **celsowm** | Whose Virtua Fighter 3tb decompilation inspired the pivot of the tooling towards equivalence (for now). |
 | **corrigo** | Proved that dc-decomp-kickoff can serve translation work, by starting a French translation of Illbleed and enabling its subtitles. |
+| **decomp.me** | [decompme/compilers](https://github.com/decompme/compilers), the archive `get_compilers.py` fetches Hitachi's compilers from, so building a complete decomp needs no SDK. |
+| **decompals** | [wibo](https://github.com/decompals/wibo), which runs Hitachi's Windows tools natively on Linux in the tools image. |
+| **Flycast** | flyinghead and contributors: the [Dreamcast emulator](https://github.com/flyinghead/flycast) used heavily throughout, for testing the games the decomps build and for runtime repairs. |
+| **FrescoFlacko** | Completed the first matching decompilation of a game started with dc-decomp-kickoff: Power Stone 2. |
+| **Ghidra** | The reverse engineering framework used in analysing the games' binaries. |
 | **lhsazevedo** | Completed the first equivalent decompilation of a Dreamcast game, which inspired this project. |
 | **reshaped** | Completed the first (and the second) matching decompilation of a Dreamcast game, proving it can be done. |
 | **Subarasheese** | The first developer to collaborate on the project, kicking off the Power Stone and Power Stone 2 decompilations. Several of Subarasheese's ideas are now part of the template: the lookup of missed functions and the native port. |

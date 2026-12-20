@@ -31,7 +31,7 @@ Work after the run (a build, a port, a debugging session) is an entry of this sh
 
 **For agents: keep this layout.**
 - One file per game, `docs/evidence/<game>.md`, named after the game alone (lowercase, hyphens). The library code the games link is
-  filed the same way in `docs/evidence/sdk.md`; its `##` here sits before `Not tied to one game`. Inside it one `##` per step (`## Step N: <title>`, in step order; a run entry goes under `## Steps 1 to 4: the kickoff run`), and the entries are `###` in the step section where the work happened, added after that section's last entry. A new game gets a new file and a new `##` section here after the last game; the `Not tied to one game` section stays last.
+  filed the same way in `evidence/sdk.md` of [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md); its `##` here sits before `Not tied to one game`. Inside it one `##` per step (`## Step N: <title>`, in step order; a run entry goes under `## Steps 1 to 4: the kickoff run`), and the entries are `###` in the step section where the work happened, added after that section's last entry. A new game gets a new file and a new `##` section here after the last game; the `Not tied to one game` section stays last.
 - An entry that spans steps lives in the step where it happened; the other step's section gets one line pointing to it.
 - Every entry is listed in both indexes below (by step and by game), by its title, linked.
 - Do not reorder, merge or reword the entries already there.
@@ -66,7 +66,7 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 
 Steps 1 to 4 were run together on every game: read the kickoff run entries, listed above under **Steps 1 to 4: the kickoff run**.
 
-- The SDK: [SDK headers as types (R10.1 headers, also tried on the Boku project, 2026-10-08)](evidence/sdk.md#sdk-headers-as-types-r101-headers-also-tried-on-the-boku-project-2026-10-08)
+- The SDK: [SDK headers as types (R10.1 headers, also tried on the Boku project, 2026-10-08)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#sdk-headers-as-types-r101-headers-also-tried-on-the-boku-project-2026-10-08)
 - Crazy Taxi: [Step 2 again: what the tools of the checker backlog list on this game (2026-12-01)](evidence/crazy-taxi.md#step-2-again-what-the-tools-of-the-checker-backlog-list-on-this-game-2026-12-01)
 - NAOMI: [The program out of the cart, and bogus or short entries in the function list (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#the-program-out-of-the-cart-and-bogus-or-short-entries-in-the-function-list-with-crazy-taxi-2026-12-08)
 
@@ -99,8 +99,8 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - Jet Set Radio: [Step 5: draws that failed the C on a pointer drawn as a number (2026-12-02)](evidence/jet-set-radio.md#step-5-draws-that-failed-the-c-on-a-pointer-drawn-as-a-number-2026-12-02)
 - Jet Set Radio: [Step 5: a routine inside another's listed range (2026-12-03)](evidence/jet-set-radio.md#step-5-a-routine-inside-anothers-listed-range-2026-12-03)
 - The SDK: [The generator's C against the library's own source (63 library functions, 2026-11-24)](evidence/sdk.md#the-generators-c-against-the-librarys-own-source-63-library-functions-2026-11-24)
-- The SDK: [Four library strip walkers that differed on registers spilled around a call (Jet Set Radio, 2026-12-03)](evidence/sdk.md#four-library-strip-walkers-that-differed-on-registers-spilled-around-a-call-jet-set-radio-2026-12-03)
-- The SDK: [Two library strip streamers that store the caller's r9 (Jet Set Radio, 2026-12-03)](evidence/sdk.md#two-library-strip-streamers-that-store-the-callers-r9-jet-set-radio-2026-12-03)
+- The SDK: [Four library strip walkers that differed on registers spilled around a call (Jet Set Radio, 2026-12-03)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#four-library-strip-walkers-that-differed-on-registers-spilled-around-a-call-jet-set-radio-2026-12-03)
+- The SDK: [Two library strip streamers that store the caller's r9 (Jet Set Radio, 2026-12-03)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#two-library-strip-streamers-that-store-the-callers-r9-jet-set-radio-2026-12-03)
 - NAOMI: [The generator on a NAOMI program (with Crazy Taxi, functions up to 128 bytes, 2026-12-08)](evidence/naomi.md#the-generator-on-a-naomi-program-with-crazy-taxi-functions-up-to-128-bytes-2026-12-08)
 - NAOMI: [Stack words the caller reads back after a call (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#stack-words-the-caller-reads-back-after-a-call-with-crazy-taxi-2026-12-08)
 - NAOMI: [Fixed delays that the check cannot run (with Crazy Taxi, 2026-12-08)](evidence/naomi.md#fixed-delays-that-the-check-cannot-run-with-crazy-taxi-2026-12-08)
@@ -288,12 +288,12 @@ File: [docs/evidence/naomi.md](evidence/naomi.md)
 
 ## The SDK
 
-File: [docs/evidence/sdk.md](evidence/sdk.md)
+File: [dc-sdk-decomp-guide, evidence/sdk.md](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md)
 
-- [SDK headers as types (R10.1 headers, also tried on the Boku project, 2026-10-08)](evidence/sdk.md#sdk-headers-as-types-r101-headers-also-tried-on-the-boku-project-2026-10-08)
+- [SDK headers as types (R10.1 headers, also tried on the Boku project, 2026-10-08)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#sdk-headers-as-types-r101-headers-also-tried-on-the-boku-project-2026-10-08)
 - [The generator's C against the library's own source (63 library functions, 2026-11-24)](evidence/sdk.md#the-generators-c-against-the-librarys-own-source-63-library-functions-2026-11-24)
-- [Four library strip walkers that differed on registers spilled around a call (Jet Set Radio, 2026-12-03)](evidence/sdk.md#four-library-strip-walkers-that-differed-on-registers-spilled-around-a-call-jet-set-radio-2026-12-03)
-- [Two library strip streamers that store the caller's r9 (Jet Set Radio, 2026-12-03)](evidence/sdk.md#two-library-strip-streamers-that-store-the-callers-r9-jet-set-radio-2026-12-03)
+- [Four library strip walkers that differed on registers spilled around a call (Jet Set Radio, 2026-12-03)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#four-library-strip-walkers-that-differed-on-registers-spilled-around-a-call-jet-set-radio-2026-12-03)
+- [Two library strip streamers that store the caller's r9 (Jet Set Radio, 2026-12-03)](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md#two-library-strip-streamers-that-store-the-callers-r9-jet-set-radio-2026-12-03)
 
 ## Not tied to one game
 

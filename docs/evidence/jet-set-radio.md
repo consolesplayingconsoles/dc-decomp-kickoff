@@ -107,7 +107,7 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
 ### Step 5: a routine inside another's listed range (2026-12-03)
 - FUN_8c256b00 (listed 2616 bytes) reaches a call through a `bra` into a sibling routine at 8C2571B4, which functions.txt does not list:
   it lies inside FUN_8c256b00's range, after its `rts` and literal pool, and is run inline as part of it. Seen while tracing the library
-  strip walkers' spills (docs/evidence/sdk.md, 2026-12-03). Not changed.
+  strip walkers' spills ([SDK evidence](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md), 2026-12-03). Not changed.
 
 ### Step 5: a test changed to fit a rule, and the trampolines regenerated (2026-12-04)
 - An earlier session added a rule for pass-through trampolines (a routine that tests a pointer, then jumps through it with r4-r7 as they

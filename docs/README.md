@@ -25,6 +25,8 @@ told once, in that step's own README beside the tools. What an agent does is in 
 [evidence.md](evidence.md) is the index, by step and by game, of what each run showed and what changed in the skill because of
 it. One file per game is in [evidence/](evidence/).
 
+Findings about the SDK's library code are in the sibling project [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide).
+
 ## Tools, step by step
 
 | step | README |

@@ -63,7 +63,7 @@ Which game showed a problem, and what it looked like there, goes in the evidence
 - **One section per step inside it**, `## Step N: <title>`, in step order. The run that started the game is one entry under
   `## Steps 1 to 4: the kickoff run`. An entry goes in the step where the work happened; when it touches another step, that
   step's section gets one line pointing to it.
-- **The SDK has its own file**, `docs/evidence/sdk.md`, with the same step sections: what the library code the games link
+- **The SDK has its own file**, [`evidence/sdk.md` in dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/evidence/sdk.md), with the same step sections: what the library code the games link
   showed, whichever game it was seen on. A finding about a library goes there, not in a game's file.
 - **Not tied to one game**: a finding about the tools or the method that no single game owns goes in that section of
   `docs/evidence.md`.

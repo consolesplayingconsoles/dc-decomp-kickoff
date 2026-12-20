@@ -72,6 +72,8 @@ of a decomp:
 - **For a native port** (decomp-based project A) every SDK function needs C, because a host has no SDK to link: all but the
   hardware drivers (`sdk.txt`'s `hardware` lines), which the port's runtime replaces.
 
+Before writing C for a library function, see what is already known about it: the sibling project [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide).
+
 `tools/progress.py` shows the three in its `SDK` rows: with C, object code only, not done.
 
 ### Where a function stands
