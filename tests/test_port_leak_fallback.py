@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The port build falls back to the SDK's own source for a function the repo has no C for, and leaves out hardware only
-(scripts/tools/A-port/native_build.py). No game data, no compiler: the units' text, in a temp repo. Stdlib only.
+(scripts/tools/A-port/linux-x86-64/native_build.py). No game data, no compiler: the units' text, in a temp repo. Stdlib only.
 
     fallback   a function with no C in src/ or sdk/ that sdk-verified.txt lists gets a unit from its SDK source file: the
                file's includes, types, data and static helpers, with that function only
@@ -79,7 +79,7 @@ class LeakFallback(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_leak_fallback',
-                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'linux-x86-64', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
         self.units = self.nb.sdk_source_units(self.tmp)

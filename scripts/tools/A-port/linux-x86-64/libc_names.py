@@ -2,7 +2,7 @@
 """libc_names.py: the game functions named like a function of the host's C library. Run in the repo, in the port's build
 container (the host's library is read there), at the port's setup:
 
-    python3 tools/A-port/libc_names.py
+    python3 tools/A-port/linux-x86-64/libc_names.py
 
 The native program links the game's C with the host's C library, and a name can belong to one of the two only: with a game
 `free` or `rand` under its own name the game's calls and the runtime's would land in the same routine, whichever the linker took
@@ -12,7 +12,7 @@ The native program links the game's C with the host's C library, and a name can 
 left out: they save the host's own registers and stay the host's (native_build.py keeps the game's definition local).
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
-_tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
+_tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..', '..')))
 import toolpath  # noqa: E402,F401
 import sys
 

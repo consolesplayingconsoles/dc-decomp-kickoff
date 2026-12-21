@@ -23,6 +23,17 @@ import re
 import sys
 
 
+def write_if_changed(path, text):
+    """Writes text to path unless the file already holds it: a file that did not change keeps its time, so nothing that goes by
+    the time (the assembler step of build.sh and movecheck.py, an editor, git's index) takes it as changed."""
+    if os.path.exists(path):
+        with open(path) as fp:
+            if fp.read() == text:
+                return
+    with open(path, "w") as fp:
+        fp.write(text)
+
+
 def main():
     if len(sys.argv) != 5:
         raise SystemExit(__doc__)
@@ -65,17 +76,17 @@ def main():
         path = os.path.join(out, fname)
         # written only when it changes: build.sh and movecheck.py assemble a piece whose source is newer than its object, and a rerun
         # after one entry changed in functions.txt rewrote all 5790 Zombie Revenge pieces (every one then counted as changed)
-        if not os.path.exists(path) or open(path).read() != text:
-            open(path, "w").write(text)
+        write_if_changed(path, text)
         order.append(fname)
-    open(os.path.join(sys.argv[4], "objects.txt"), "w").write("\n".join(order) + "\n")
+    write_if_changed(os.path.join(sys.argv[4], "objects.txt"), "\n".join(order) + "\n")
     if os.path.abspath(sys.argv[3]) != os.path.abspath(os.path.join(sys.argv[4], "functions.txt")):
-        with open(os.path.join(sys.argv[4], "functions.txt"), "w") as f:
-            for line in open(sys.argv[3]):
-                p = line.split()
-                if len(p) >= 4 and p[0] in ("F", "D") and base <= int(p[1], 16) < end:
-                    a = int(p[1], 16)
-                    f.write("%s %s %s %s\n" % (p[0], p[1], p[2], final[a] if names.get(a) == p[3] else p[3]))     # two entries at one address: left as listed
+        listed = []
+        for line in open(sys.argv[3]):
+            p = line.split()
+            if len(p) >= 4 and p[0] in ("F", "D") and base <= int(p[1], 16) < end:
+                a = int(p[1], 16)
+                listed.append("%s %s %s %s\n" % (p[0], p[1], p[2], final[a] if names.get(a) == p[3] else p[3]))     # two entries at one address: left as listed
+        write_if_changed(os.path.join(sys.argv[4], "functions.txt"), "".join(listed))
     print("%d files, %d named, %d bytes" % (len(order), sum(1 for a, n in names.items() if not n.startswith(("FUN_", "data_"))), len(data)))
 
 

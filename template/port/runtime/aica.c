@@ -629,7 +629,8 @@ advance:
         k->frac -= 65536;
         k->prev = k->sample;
         k->cur++;
-        if (k->cur > lea) {
+        /* a looping 16-bit PCM channel ends its pass at the loop end: the sample there is not part of the sound */
+        if (k->cur > lea || (k->loop && k->fmt == 0 && k->cur == lea)) {
             k->lp_hit = 1;
             if (k->loop) {
                 k->cur = lsa;

@@ -1,4 +1,5 @@
-"""native_build.py [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native (x86-64 Linux) game from the C in src/.
+"""native_build.py --target NAME [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native game from the C in src/
+for one port, a folder of port/ beside runtime/ (linux-x86-64: an x86-64 Linux program). No port is the default.
 
 Steps:
   compile  every src/game/**/*.c with the host compiler into build/native/obj/ (errors listed per file in build/native/errors.txt)
@@ -6,19 +7,20 @@ Steps:
   stubs    a stub for each function the game needs and no object defines (it reports itself once and returns 0);
            symbols.txt's data names become absolute symbols at their console addresses
   table    the dispatch table: console address -> host function, for calls through pointers and addresses
-  link     build/native/<your disc image's name>, with port/runtime and the play math
+  link     build/native/<your disc image's name>, with port/runtime (shared by every target), the target's own C
+           (port/<name>/) and the play math
 
 The game's C runs unchanged. It is compiled for x32 (x86-64 instructions and register calling convention, 32-bit int, long
 and pointers: the SH-4's sizes, so every record keeps its console layout), then converted to ELF64 and linked with the
-x86-64 runtime. Its memory sits at the console's addresses (port/runtime/runner.c maps it) and a call to a console address
+x86-64 runtime. Its memory sits at the console's addresses (the target's runner.c maps it) and a call to a console address
 faults into the dispatch table. See port/README.md.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
-_tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
+_tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..', '..')))
 import toolpath  # noqa: E402,F401
 import argparse, concurrent.futures as cf, os, re, subprocess, sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # tools/A-port: the tools every host port shares (sh4abi)
 
 
 def sdk_unit_text(source, wanted):
@@ -131,7 +133,7 @@ def fixed_src():
     """build/native/src_fixed: the C as the port compiles it, in one folder: src/ as the decomp has it (the port never
     changes it: a fix to the C is made in src/, for the console build too), and the SDK's C from sdk/ beside it
     (tools/common/layout.py). Files are rewritten only when their text changes"""
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
     src, out = os.path.join(root, 'src'), os.path.join(root, 'build', 'native', 'src_fixed')
     os.makedirs(out, exist_ok=True)
     keep = set()
@@ -176,7 +178,7 @@ def fixed_src():
 os.environ['PORT_SRC'] = fixed_src()
 import sh4abi  # noqa: E402
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 OUT = os.path.join(ROOT, 'build', 'native')
 OBJ = os.path.join(OUT, 'obj')
 CC = os.environ.get('CC', 'clang')
@@ -193,6 +195,18 @@ HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' +
               '-I' + os.path.join(ROOT, 'port', 'third_party', 'sa_numeric')]
 RUNTIME = sorted('port/runtime/' + f for f in os.listdir(os.path.join(ROOT, 'port', 'runtime')) if f.endswith('.c'))
 NUMERIC = ['port/third_party/sa_numeric/math.c']
+
+
+def target_sources(name):
+    """the C files of one port, port/<name>/: its entry, window, drawing. The runtime in port/runtime/ is shared by the host ports;
+    no port is the default, so a build that names none, or one the repo does not have, stops and says which there are"""
+    root = os.path.join(ROOT, 'port')
+    have = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d not in ('runtime', 'third_party')) \
+        if os.path.isdir(root) else []
+    if not name or name not in have:
+        sys.exit('[ERROR] %s. Name one with --target: %s' % ('no port named' if not name else 'no port "%s" in port/' % name,
+                                                              ', '.join(have) or 'port/ has none'))
+    return sorted('port/%s/%s' % (name, f) for f in os.listdir(os.path.join(root, name)) if f.endswith('.c'))
 
 
 def game_sources(only):
@@ -605,12 +619,15 @@ def host_compile(src, quiet=False):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--target', help='the port to build: a folder of port/ beside runtime/ (no default)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--only')
     ap.add_argument('--compile-only', action='store_true')
     ap.add_argument('--keep-objects', action='store_true',
                     help='do not recompile a file only because the build scripts changed')
     a = ap.parse_args()
+    target = target_sources(a.target)
+    HOST_FLAGS.append('-I' + os.path.join(ROOT, 'port', a.target))
     os.makedirs(OBJ, exist_ok=True)
 
     global KEEP_OBJECTS
@@ -683,7 +700,7 @@ def main():
     if weaken:
         print('duplicates: %d names defined twice; the matching unit\'s or the first definition kept' % sum(map(len, weaken.values())))
     hobjs, runtime_defined = [], set()
-    for src in RUNTIME + NUMERIC:
+    for src in RUNTIME + target + NUMERIC:
         o = host_compile(src)
         hobjs.append(o)
         runtime_defined |= nm(o)[0]
@@ -697,7 +714,7 @@ def main():
 
     gen = os.path.join(OUT, 'gen.c')
     with open(gen, 'w') as f:
-        f.write('/* generated by tools/A-port/native_build.py: stubs for the functions no C defines yet, and the dispatch table */\n')
+        f.write('/* generated by tools/A-port/linux-x86-64/native_build.py: stubs for the functions no C defines yet, and the dispatch table */\n')
         f.write('#include "port.h"\n\n')
         data_like = [n for n in other if re.match(r'^(g_|REG_)|Error$', n)]
         for n in data_like:

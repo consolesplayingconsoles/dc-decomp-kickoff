@@ -15,14 +15,14 @@ encouraged. Getting the build through may leave the repo dirty; what to clean af
 
 ## What the build does
 
-`tools/A-port/native_build.py` compiles the game's C (`src/`) and the library's C (`sdk/<library>/`) for the host with the SH-4's
+`tools/A-port/linux-x86-64/native_build.py` compiles the game's C (`src/`) and the library's C (`sdk/<library>/`) for the host with the SH-4's
 sizes, counts what the objects define and need, writes a stub for each function nothing defines, builds the table from console
 addresses to host functions, and links with `port/runtime/`. It compiles a rewritten copy of the C (`build/native/src/`), never
-the files in `src/` or `sdk/`: the console build is not touched. `port/README.md` has the commands.
+the files in `src/` or `sdk/`: the console build is not touched. `port/linux-x86-64/README.md` has the commands.
 
 ## Steps
 
-1. **The container**, once: the image from `port/Dockerfile`, its name in the repo's `.env` as `PORT_IMAGE`, beside `GDI` (the
+1. **The container**, once: the image from `port/linux-x86-64/Dockerfile`, its name in the repo's `.env` as `PORT_IMAGE`, beside `GDI` (the
    disc image: the program is named after it) and `PORT_WIDESCREEN`. A key that is missing stops the build and names itself. On
    x86-64 Linux with the same compiler and libraries the build also runs without the container.
 2. **Build.** The first time everything is compiled. After that `--keep-objects` compiles again only the files whose own text

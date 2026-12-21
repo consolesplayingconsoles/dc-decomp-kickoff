@@ -112,6 +112,14 @@ def compiler_path(cfile):
     return os.path.relpath(cfile).replace(os.sep, '\\')
 
 
+def shc_call(cfile, me, rel, obj, *extra):
+    """(the lines of the compiler's command file, the command that runs it). The compiler stops with "Command parameter buffer
+    overflow" on a long command line, and the file's path is in it twice, so the source, the output and every option go in a
+    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file."""
+    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + FLAGS.split()
+    return lines, 'wibo "/sdk/%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (rel, me)
+
+
 def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
@@ -124,15 +132,13 @@ def compile_link(cfile, defines):
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
-    first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" wibo "/sdk/%s/shc.exe" "%s" '
-             '-object="build\\equiv\\%s.obj" %s > build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; '
-             % (me, rel, compiler_path(cfile), stem, FLAGS, me, me))
-    if inline:
-        first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" wibo "/sdk/%s/shc.exe" "%s" -code=asm '
-                 '-object="build\\equiv\\%s.s" %s > build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; '
-                 'wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
-                 '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; '
-                 % (me, rel, compiler_path(cfile), stem, FLAGS, me, me, rel, stem, stem, me, me))
+    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []))
+    open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
+    first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
+             '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))
+    if inline:                               # C with assembly text: shc to assembly source, then asmsh
+        first += ('wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
+                  '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; ' % (rel, stem, stem, me, me))
     steps = ('set -e; mkdir -p build/tmp/%s; ' % me + first +
              'wibo "/sdk/%s/lnk.exe" -subcommand="build\\equiv\\%s.sub" > build/equiv/%s.lnk.log 2>&1 || true; '
              'wibo "/sdk/%s/elf2bin.exe" -s %08X "build\\equiv\\%s.elf" "build\\equiv\\%s.bin" > build/equiv/%s.elf2bin.log 2>&1 || true; '
@@ -150,6 +156,7 @@ def compile_link(cfile, defines):
         if k != 'lnk' and os.path.exists('build/equiv/%s.%s.log' % (me, k)):
             os.remove('build/equiv/%s.%s.log' % (me, k))
     os.remove('build/equiv/%s.lnk.log' % me)
+    os.remove('build/equiv/%s.shc.sub' % me)
     undefined = re.findall(r'UNDEFINED EXTERNAL SYMBOL\((?:\w+\.)?_?([^)\s]+)\)', log) or \
         re.findall(r'\(E\) UNDEFINED EXTERNAL SYMBOL\s*"?(\w+)', log)
     if undefined or not os.path.exists('build/equiv/%s.bin' % stem):
@@ -943,6 +950,9 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     the compiled C (one of its own functions or data) to the game's address of the same name."""
     arity = arity or {}
     fix = lambda h: '%08X' % back.get(int(h, 16), int(h, 16))
+    # a 4-byte value that is the address of one of the file's own names (a stored callback, a table's address put in a struct): the
+    # game's address of that name, as for a call's target and arguments. Other sizes are compared as they are.
+    own = lambda size, h: fix(h) if size == 4 else h
     for k in ('error', 'out', 'kept_changed', 'calls', 'writes', 'devices', 'cache', 'sr', 'seq_used', 'xf'):
         x, y = a.get(k), b.get(k)
         if k == 'kept_changed' and not a.get('error'):      # r8-r14 and r15 handed back as they came: C that writes one without saving it
@@ -965,7 +975,10 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
                           pushed_words(xs[i]) if i < len(xs) else 0, thru[i] if i < len(xs) else None) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
             x = final(x)                 # is the compiler's business (devices keep their order)
-            y = final([[fix(w[0])] + w[1:] for w in y])
+            y = final([[fix(w[0]), w[1], own(w[1], w[2])] for w in y])
+        if k == 'devices' and y:         # each access is [kind, address, size, value]; a value the function wrote
+            y = [list(d[:3]) + [own(d[2], d[3])] + list(d[4:]) if len(d) >= 4 and d[0] == 'w' else list(d) for d in y]
+            x = [list(d) for d in x or []]
         if k == 'cache':                  # the operation and its 32-byte line; a line of the stack is the frame layout's
             line = lambda h: stackish('%08X' % (int(h, 16) & ~31))
             x, y = [[o, line(h)] for o, h in x or []], [[o, line(fix(h))] for o, h in y or []]

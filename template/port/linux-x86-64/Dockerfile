@@ -1,6 +1,6 @@
-# The native port's build container: clang 16 and LLVM 16 (the game's C goes through LLVM IR, tools/A-port/native_build.py),
+# The native port's build container: clang 16 and LLVM 16 (the game's C goes through LLVM IR, tools/A-port/linux-x86-64/native_build.py),
 # SDL 3 (the window, the controller, the sound), Mesa (OpenGL, also without a screen under Xvfb) and gdb.
-#   docker build -t <name>-port port
+#   docker build -t <name>-port port/linux-x86-64
 FROM debian:bookworm
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     clang-16 llvm-16 binutils python3 make cmake git ca-certificates pkg-config \

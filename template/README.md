@@ -66,9 +66,9 @@ What this decomp makes possible. None of them is a step: A, B and C can start on
 
 |   | Decomp-based project     | What it is |
 |---|--------------------------|------------|
-| A | **Native port**          | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers. |
+| A | **Native ports**         | Native port tooling on top of the checked C, for running the game somewhere else: an x86-64 Linux program today ([port/](port/README.md)); every port is listed in [tools/A-port/](tools/A-port/README.md). The ports are at an early stage and contributions are welcome. For a port, every SDK function needs C except the hardware drivers. |
 | B | **Game mods**            | A layer of source changes over the decomp, built by the decomp's own build into a copy of your disc. The decomp itself stays untouched. [`examples/sample-mod/`](examples/sample-mod/README.md) is the starting point. |
-| C | **Optimizations**        | Changes to the game's own code for speed, as a mod. |
+| C | **Optimizations**        | Changes to the game's own code for speed, as a mod ([tools/C-optimizations/](tools/C-optimizations/README.md)). At an early stage; contributions are welcome. |
 | D | **Language translation** | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is. Text in the executable is changed in `asm/` and rebuilt with [build.sh](build.sh); changed disc files go under `disc/`; [disc.sh](disc.sh) writes both into a copy of your disc. |
 
 ## Build
@@ -176,7 +176,9 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | [tools/7-reduction/](tools/7-reduction/README.md) | Step 7: smaller C that still passes the check |
 | [tools/8-build/](tools/8-build/README.md) | Step 8: the build from C and the disc image |
 | [tools/9-runtime/](tools/9-runtime/README.md) | Step 9: tracing where the built game stops, on an emulator and on the console |
-| [tools/A-port/](tools/A-port/README.md) | Decomp-based project A: the native port's build and its checks |
+| [tools/A-port/](tools/A-port/README.md) | Decomp-based project A: the native ports' build and its checks |
+| [tools/C-optimizations/](tools/C-optimizations/README.md) | Decomp-based project C: the optimizations' prompts |
+| [tools/D-translation/](tools/D-translation/README.md) | Decomp-based project D: what a translation starts from |
 | [examples/](examples/sample-mod/README.md) | Decomp-based projects B and C: mods of this game, each a layer over the decomp; `sample-mod` builds the base game |
 | [tools/sim/](tools/sim/README.md) | The SH-4 simulator, the Equivalent check (`equiv.py`) and the disassembler |
 | [tools/common/](tools/common/README.md) | Tools many steps share: comparing a file function by function, renaming, the layout |

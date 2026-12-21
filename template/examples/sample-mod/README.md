@@ -3,6 +3,8 @@
 A mod of this game that changes nothing: it builds the base game from the decomp's C, as a disc named after the mod. It is
 the starting point for a real one.
 
+For mods made this way and released, see [Crazy Taxi Mod Maker](https://github.com/consolesplayingconsoles/crazy-taxi-mod-maker).
+
 A mod is this decomp plus a **layer**: a patch of source changes, applied to a copy of the decomp and built by the decomp's own
 `make`. The decomp itself is never edited, so it stays a decomp, and several mods can live beside each other.
 

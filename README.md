@@ -19,20 +19,15 @@ What you get, in short (every tool, step by step, is in the [tools tables](docs/
   * A more complete training on a NAOMI board (the same SH-4), over a much faster NetDIMM and OpenJVS setup (future versions)
 * **Builds the game** and a disc image from the C
 * **Runtime repair** with Flycast GDB (with extra debug functions if using the [flycast-debug fork](https://github.com/consolesplayingconsoles/flycast-debug))
-* **Runtime repair** over a serial debugger (coder's cable required, experimental)
+* **Runtime repair** over a serial debugger (coder's cable required)
 * **Agent plan, rules and tools** in [`AGENTS.md`](template/AGENTS.md)
 
 What the decomp then enables (the [decomp-based projects](#decomp-based-projects)):
 
-* **A. Native port** tooling (experimental)
-  * Build tools
-  * Runtime scaffold
-  * 16:9 widescreen
-  * Increased framerate (future versions)
-  * Video and mod settings support (future versions)
-* **B. Game mods** as layers over the decomp, starting from a sample mod
-* **C. Optimizations** of the game's own code
-* **D. Language translations**, from the text maps (no C needed)
+* **A. [Native ports](scripts/tools/A-port/README.md)** (early stage, contributors welcome)
+* **B. [Game mods](template/examples/sample-mod/README.md)** as layers over the decomp, starting from a sample mod
+* **C. [Optimizations](scripts/tools/C-optimizations/README.md)** of the game's own code (early stage, contributors welcome)
+* **D. [Language translations](scripts/tools/D-translation/README.md)**, from the text maps (no C needed; early stage, contributors welcome)
 
 C and D come with the setup and the build only: the specialist tools are still to be written. If translating or optimizing games is what you do, your experience is welcome: please [contribute](CONTRIBUTING.md).
 
@@ -68,9 +63,9 @@ What a decomp makes possible. They are not steps, so they have letters and no or
 
 |   | Decomp-based project     | You provide                | What it is |
 |---|--------------------------|----------------------------|------------|
-| A | **Native port**          | Your disc (`.gdi`)         | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers. |
+| A | **Native ports**         | Your disc (`.gdi`)         | Native port tooling on top of the checked C, for running the game somewhere else. Crazy Taxi runs as an x86-64 Linux program; the ports are at an early stage and contributions are welcome ([README](scripts/tools/A-port/README.md)). For a port, every SDK function needs C except the hardware drivers. |
 | B | **Game mods**            | Your disc (`.gdi`)         | A layer of source changes over the decomp, built by the decomp's own build into a copy of your disc. The decomp itself stays untouched. Every repo starts with one that builds the base game, [`examples/sample-mod/`](template/examples/sample-mod/README.md). |
-| C | **Optimizations**        | Your disc (`.gdi`)         | Changes to the game's own code for speed, as a mod. |
+| C | **Optimizations**        | Your disc (`.gdi`)         | Changes to the game's own code for speed, as a mod. At an early stage; contributions are welcome ([README](scripts/tools/C-optimizations/README.md)). |
 | D | **Language translation** | Your disc (`.gdi`)         | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is, and the game is rebuilt with the changed text and written into a copy of your disc. |
 
 ## What it reads

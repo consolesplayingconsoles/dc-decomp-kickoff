@@ -6,9 +6,10 @@
 Reads each function's disassembly and says "ok" or "blocked: <why>" before anyone writes C:
   FPU register banks, matrix and vector instructions (frchg, fschg, ftrv, fipr, XMTRX), prefetch, trapa, sleep, tas: SHC's own intrinsics
   (umachine.h / smachine.h in the SDK: ftrv, fipr, mtrx4mul, ld_ext, st_ext, add4, sub4, get_fpscr, set_fpscr, prefetch, tas, trapa, sleep): not blocked
-  fsrra, fsca: the simulator has no such instruction
-  system registers and cache (ldc, stc, ocbi, pref, movca, trapa, sleep, GBR/VBR moves): not C; moving SR to or
-  from a register is fine (SHC's get_imask/set_imask, get_cr/set_cr; the simulator keeps SR)
+  fsrra, fsca: not blocked; the simulator gives the hardware's own bits for them (tools/sim/sh4fpu.py)
+  ldtlb (the MMU): blocked, the only one
+  cache instructions (ocbi, ocbp, ocbwb): not blocked, the generator writes an inline-assembly helper for each; GBR and VBR moves:
+  not blocked (intrinsics); moving SR to or from a register is fine (SHC's get_imask/set_imask, get_cr/set_cr; the simulator keeps SR)
   fipr, fmac: ok, but the cases use values that are exact in float (fipr sums with one rounding)
 No C form: a control register this compiler has no intrinsic for (a banked register, DBR, SSR, SPC, SGR: not in smachine.h or
 umachine.h, which hold the intrinsics for SR, VBR, GBR, sleep, trapa, tas and prefetch). no_c_form() names the instruction, and
@@ -57,12 +58,23 @@ def register_inputs(exe, base, a, sz):
     import re
     defs, uses = set(), set()
     pure = ('mov', 'mov.b', 'mov.w', 'mov.l', 'mova', 'movt', 'sts', 'stc', 'neg', 'not', 'extu.b', 'extu.w', 'exts.b', 'exts.w', 'swap.b', 'swap.w', 'float')
-    for pc in sorted(reachable(exe, base, a, sz)):
+    reached = sorted(reachable(exe, base, a, sz))
+    text = lambda pc: shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)[0].split(';')[0].strip()
+    saved = set()                                                # the registers the function pushes: a pop into one of them is its restore
+    for pc in reached:
+        m = re.fullmatch(r'mov\.l r(\d+),@-r15', text(pc))
+        if m:
+            saved.add(int(m.group(1)))
+    for pc in reached:
         t = shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)[0]
         mn, _, ops = t.partition(' ')
         ops = ops.split(';')[0].strip()
         if mn in ('bsr', 'jsr', 'bsrf'):
             defs.add(0)                                          # the callee leaves its return value in r0
+        m = re.fullmatch(r'mov\.l @r15\+,r(\d+)', text(pc))
+        if m and int(m.group(1)) not in saved:
+            defs.add(int(m.group(1)))                            # a pop into a register the function never pushed: a load of a value it
+                                                                 # pushed from another register, so the register is written
         if not ops or '@-r15' in ops or '@r15+' in ops:
             continue
         parts = [x.strip() for x in re.split(r',(?![^(]*\))', ops)]
@@ -129,7 +141,10 @@ def entry_input(exe, base, a, sz):
             parts = [x.strip() for x in re.split(r',(?![^(]*\))', ops)]
             last = parts[-1]
             dest = last if re.fullmatch(r'r\d+', last) and not mn.startswith(('cmp', 'tst', 'lds', 'ldc', 'jmp', 'jsr', 'bsr', 'bra')) else None
+            zeroing = mn in ('xor', 'sub', 'subc') and len(parts) == 2 and parts[0] == parts[1]        # xor r1,r1: sets it, reads nothing
             for k, x in enumerate(parts):
+                if zeroing:
+                    break                                            # the result does not depend on what the register held
                 if len(parts) == 2 and x == parts[0] and re.fullmatch(r'r\d+', x) and re.search(r'@\(?[^,]*r15', parts[1]) and mn.startswith('mov'):
                     continue                                         # a store to the stack frame: a spill
                 for r in re.findall(r'\br(\d+)\b', x):

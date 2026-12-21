@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the native build does to the game's C and IR before the host compiler sees them (scripts/tools/A-port/native_build.py).
+"""What the native build does to the game's C and IR before the host compiler sees them (scripts/tools/A-port/linux-x86-64/native_build.py).
 No game data, no compiler: the text passes only, in a temp repo (the tool reads src/ and port/runtime/ when it is imported).
 Stdlib only.
 
@@ -68,7 +68,7 @@ class NativeBuild(unittest.TestCase):
         for k in cls.saved_modules:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_under_test',
-                                                      os.path.join(cls.tmp, 'tools', 'A-port', 'native_build.py'))
+                                                      os.path.join(cls.tmp, 'tools', 'A-port', 'linux-x86-64', 'native_build.py'))
         cls.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.nb)
 

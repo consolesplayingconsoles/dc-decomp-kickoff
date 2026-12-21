@@ -1,4 +1,5 @@
-# The C tests: one test_<file>.c per runtime file of template/port/runtime, built against that file and run; a test
+# The C tests: one test_<file>.c per file of the port's runtime (template/port/runtime, shared by every target, and
+# template/port/linux-x86-64, that target's own), built against that file and run; a test
 # exits nonzero when a check fails. On the Mac, with Xcode's command-line tools and SDL 3 (brew install sdl3):
 #
 #   make -C tests/c
@@ -6,9 +7,10 @@
 # On Linux (or in the port image, template/port/Dockerfile) the same command; Xvfb gives the OpenGL tests a screen there.
 
 RUNTIME := ../../template/port/runtime
+TARGET  := ../../template/port/linux-x86-64
 BUILD   := build
 SDL     := $(shell pkg-config --cflags --libs sdl3)
-BASE    := -O1 -g -I. -I$(RUNTIME) -I$(RUNTIME)/../third_party/sa_numeric -DPORT_NAME='"test"' -DPORT_TITLE='"test"'
+BASE    := -O1 -g -I. -I$(RUNTIME) -I$(TARGET) -I$(RUNTIME)/../third_party/sa_numeric -DPORT_NAME='"test"' -DPORT_TITLE='"test"'
 CFLAGS  := $(BASE) -DPORT_ASPECT_W=4 -DPORT_ASPECT_H=3      # PORT_WIDESCREEN=0: the console's 4:3
 WFLAGS  := $(BASE) -DPORT_ASPECT_W=16 -DPORT_ASPECT_H=9     # PORT_WIDESCREEN=1: 16:9
 
@@ -25,17 +27,17 @@ RUN     := xvfb-run -a -s "-screen 0 1280x960x24"
 endif
 
 TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/test_bios $(BUILD)/test_vmu $(BUILD)/test_nlib \
-         $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide
+         $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica
 
 .PHONY: test clean
 test: $(TESTS)
 	@status=0; for t in $(TESTS); do $(RUN) ./$$t || status=1; done; exit $$status
 
-$(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(RUNTIME)/draw.c $(RUNTIME)/render.h | $(BUILD)
-	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(RUNTIME)/draw.c $(SDL) $(GL) -lm $(LDMAP)
+$(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
+	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(TARGET)/draw.c $(SDL) $(GL) -lm $(LDMAP)
 
 # the renderer's widescreen rules, built at 16:9; and the NAOMI library's projections at 16:9 (test_nlib.c again)
-$(BUILD)/test_wide: test_wide.c test_draw_game.h check.h $(RUNTIME)/draw.c $(RUNTIME)/render.h | $(BUILD)
+$(BUILD)/test_wide: test_wide.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
 	$(CC) $(WFLAGS) -o $@ test_wide.c $(SDL) $(GL) -lm $(LDMAP)
 
 $(BUILD)/test_nlib_wide: test_nlib.c test_nlib_game.h check.h $(RUNTIME)/nlib.c | $(BUILD)
@@ -44,18 +46,18 @@ $(BUILD)/test_nlib_wide: test_nlib.c test_nlib_game.h check.h $(RUNTIME)/nlib.c 
 $(BUILD)/test_boot: test_boot.c test_boot_game.h check.h $(RUNTIME)/boot.c | $(BUILD)
 	$(CC) $(CFLAGS) -include test_boot_game.h -o $@ test_boot.c $(RUNTIME)/boot.c $(LDMAP)
 
-$(BUILD)/test_platform: test_platform.c test_platform_game.h check.h $(RUNTIME)/platform.c | $(BUILD)
+$(BUILD)/test_platform: test_platform.c test_platform_game.h check.h $(TARGET)/platform.c | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_platform.c $(SDL) $(GL) -lm $(LDMAP)
 
 # platform.c without nlib.c: a game without the NAOMI library
-$(BUILD)/test_platform_nonlib: test_platform_nonlib.c test_platform_nonlib_game.h check.h $(RUNTIME)/platform.c | $(BUILD)
+$(BUILD)/test_platform_nonlib: test_platform_nonlib.c test_platform_nonlib_game.h check.h $(TARGET)/platform.c | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_platform_nonlib.c $(SDL) $(GL) -lm $(LDMAP)
 
 $(BUILD)/test_pvr: test_pvr.c test_platform_game.h check.h $(RUNTIME)/pvr.c | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_pvr.c $(SDL) $(GL) -lm $(LDMAP)
 
 # the tests that include their runtime file whole (to reach its static functions) build from the test alone
-$(BUILD)/test_%: test_%.c check.h $(RUNTIME)/%.c | $(BUILD)
+$(BUILD)/test_%: test_%.c check.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $< -lm $(LDMAP)
 
 $(BUILD):

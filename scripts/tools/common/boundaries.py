@@ -342,6 +342,38 @@ def _from_bytes(exe, base, funcs):
                     if hw(x) in PUSH or (hw(x) >> 8 == 0x7f and hw(x) & 0x80):
                         found.setdefault(x, set()).add('after a pool %s' % why)
                         break
+    # 5. code right after a function's last rts and its delay slot, with no prologue and no pool load to show it: a candidate when
+    #    the words run as instructions to an rts of their own inside the gap, and the function before does not load any of them as
+    #    its literal pool (a pool word can read as instructions; what the function loads is data)
+    def runs_to_rts(x, hi):                        # the address after the rts and its delay slot, or None
+        pc = x
+        while pc < hi - 2:
+            text = shdis.decode(hw(pc), pc)[0]
+            if text.startswith('.word') or text.split()[0] in ('bra', 'braf', 'jmp', 'rte'):
+                return None
+            if text == 'rts':
+                return None if shdis.decode(hw(pc + 2), pc + 2)[0].startswith('.word') else pc + 4
+            pc += 2
+        return None
+
+    def loaded_by(f, lo, hi):                      # f reads a word of [lo, hi) through the pc: its pool, or a table it takes the address of
+        for pc in shdis.reachable(exe, base, f, f + sizes[f]):
+            text, pool, psize, target = shdis.decode(hw(pc), pc)
+            at, n = (target, 4) if text.startswith('mova') else (pool, psize)
+            if at is not None and at < hi and at + n > lo:
+                return True
+        return False
+
+    for lo, hi, name in filter(small, gaps):
+        if lo < base + 4 or hw(lo - 4) != 0x000b or hw(lo) in (0x0009, 0xeeee, 0x0000):
+            continue
+        f, x = owner(lo - 2), lo
+        while f is not None and x < hi and hw(x) not in (0x0009, 0xeeee, 0x0000):      # one routine, then the one right after its rts
+            stop = runs_to_rts(x, hi)
+            if stop is None or loaded_by(f, x, stop):
+                break
+            found.setdefault(x, set()).add('code after the rts, to an rts of its own')
+            x = stop
     out = {}
     for x in found:
         g = in_gap(x)

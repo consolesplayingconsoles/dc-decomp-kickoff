@@ -40,7 +40,9 @@ Findings about the SDK's library code are in the sibling project [dc-sdk-decomp-
 | 7 Code size reduction | [7-reduction/](../scripts/tools/7-reduction/README.md) |
 | 8 Build from C | [8-build/](../scripts/tools/8-build/README.md) |
 | 9 Runtime repairs | [9-runtime/](../scripts/tools/9-runtime/README.md) |
-| Decomp-based project A: native port | [A-port/](../scripts/tools/A-port/README.md) |
+| Decomp-based project A: native ports | [A-port/](../scripts/tools/A-port/README.md) |
+| Decomp-based project C: optimizations | [C-optimizations/](../scripts/tools/C-optimizations/README.md) |
+| Decomp-based project D: language translation | [D-translation/](../scripts/tools/D-translation/README.md) |
 | Decomp-based projects B and C: game mods, optimizations | [template/examples/sample-mod/](../template/examples/sample-mod/README.md) |
 | The simulator and its checker | [sim/](../scripts/tools/sim/README.md) |
 | Tools many steps share | [common/](../scripts/tools/common/README.md) |

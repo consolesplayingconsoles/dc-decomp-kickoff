@@ -17,11 +17,11 @@ file it runs) and `game.c` (host versions of its console-only library functions)
 or in removing `nlib.c`. The tools in `tools/A-port/` are not edited here: a thing they get wrong is reported, and fixed in the skill
 with a test.
 
-Read too: `port/README.md` (what each runtime file is, the commands) and `tools/A-port/README.md`. Run from the repo root.
+Read too: `port/README.md` (what each runtime file is), `port/linux-x86-64/README.md` (the commands) and `tools/A-port/README.md`. Run from the repo root.
 
 1. **The names shared with the host's C library.** The native program links the game's C with the host's C library, so a
    game function named like one of the host's (`free`, `memcpy`, `rand`, `sprintf`) gets the name `game_<name>` first. In the
-   build container (the image from `port/Dockerfile`, see `port/README.md`): `python3 tools/A-port/libc_names.py` prints them
+   build container (the image from `port/linux-x86-64/Dockerfile`, see that folder's `README.md`): `python3 tools/A-port/linux-x86-64/libc_names.py` prints them
    with their addresses. Rename each one yourself, as a whole word, in the game's own files only: its C (`src/`,
    `sdk/<library>/`), `functions.txt` and the other name lists (`sdk.txt`, `sdk-verified.txt`, `missed.txt`,
    `tests/equivalent.txt`, `docs/equivalent.md`), and the case files in `tests/` (their contents, and a file named after the

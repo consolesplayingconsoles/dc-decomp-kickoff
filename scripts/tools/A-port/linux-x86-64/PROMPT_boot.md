@@ -42,7 +42,7 @@ mechanism (not for the function's name): it has often happened before, and the e
 
 ## 3. The tooling for a run
 
-`port/README.md` has each command; `tools/A-port/README.md` lists the tools.
+`port/linux-x86-64/README.md` has each command; `tools/A-port/README.md` lists the tools.
 
 1. **The lists from the build task** (`dropped_args.py`, `forwarded.py`, `frame_reads.py`, `thunks.py`): have them at hand. A
    fault is often already on one of them.
@@ -82,7 +82,7 @@ of work and the issues met so far. Commands differ by machine: take the image na
 **Order of work for one stop.**
 1. The log's last lines say which kind it is: a fault (host addresses), a stall (the watchdog's "no frame"), an exit through
    the game's own error routine, or frames with the wrong picture.
-2. A fault: `tools/A-port/where.sh` (where the build ran) turns the addresses into functions and lines. Read that C against
+2. A fault: `tools/A-port/linux-x86-64/where.sh` (where the build ran) turns the addresses into functions and lines. Read that C against
    the original (`python3 tools/sim/shdis.py --func <name>`) before any theory.
 3. A stall or an exit: ask the running program. The `PORT_DEBUG_*` switches print what the runtime sees (`_FILES`, `_BIOS`,
    `_HW`, `_TA`, `_PVR`, `_LISTS` and the others in `port/runtime/`); `PORT_BOOT_LOG` prints the game's mode changes. A break on

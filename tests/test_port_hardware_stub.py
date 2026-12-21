@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hardware a host does not have gets a stub in the port build, by sdk.txt's `hardware` lines (scripts/tools/A-port/native_build.py).
+"""Hardware a host does not have gets a stub in the port build, by sdk.txt's `hardware` lines (scripts/tools/A-port/linux-x86-64/native_build.py).
 No game data, no compiler. Stdlib only.
 
     stub      of the functions with no C, one inside a `hardware` range gets a stub that reports itself; the others are run
@@ -49,7 +49,7 @@ class HardwareStub(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_hardware_stub',
-                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'linux-x86-64', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
 

@@ -5,7 +5,8 @@
                                                  and the argument registers, and the calls of files that do not declare the callee;
                                                  exit 1 when one is short
     python3 tools/8-build/protocheck.py --lost   the calls among those that leave out an integer register the original sets before
-                                                 the same call (reads 1ST_READ.BIN); exit 1 when there is one
+                                                 the same call, and the calls that pass fewer stack words than the original pushes
+                                                 before it (reads 1ST_READ.BIN); exit 1 when there is one
     python3 tools/8-build/protocheck.py --reads  every definition against the registers the original reads (gen_core.entry_reads); exit 1 when it declares fewer
 
 The SH-4 passes the first four integer arguments in r4-r7, the first eight float arguments in fr4-fr11, a structure by value always on the
@@ -29,7 +30,11 @@ to a function of unknown arity declares four, and a caller that never had them t
 where the original gives the answer: in the caller's own code, the register is written between the call before and this one, at every
 call of that callee, and the callee's C uses the parameter. Those are the calls that lost an argument (the three of Virtua Tennis
 above among them). Integer registers only: the float registers are the compiler's working registers too, written before a call for
-other reasons. tools/common/consistency.py lists the calling functions as `short call` and --fix drops the generated ones, so the generator
+other reasons. The stack words are held to the same: a call whose prototype in its own file passes fewer words than the original
+pushes before every call of that callee in the caller, where the callee takes them (Jet Set Radio
+mwSbOpenPort called sdPstmOpenPortMw with six arguments, two stack words, where the original pushes three: music on one side).
+A callee that walks its stack arguments takes every word written, and is to declare the most any call gives.
+tools/common/consistency.py lists the calling functions as `short call` and --fix drops the generated ones, so the generator
 writes them again.
 
 --reads is the other half: a definition that declares fewer registers than the original reads before writing them. The generator names
@@ -397,6 +402,33 @@ def sites(caller):
         if table:
             reach = None
         out, wr, regval, a = [], set(), {}, a0
+        sout, stk = [], {'slots': set(), 'kept': set()}      # the words pushed since the call before, by their place above r15
+
+        def stack_note(text):
+            # a push moves what is there up one word and takes the bottom. A store at @(k,r15) is not counted: it writes a local as
+            # often as an argument, and the code does not say which (Jet Set Radio: 83 calls listed with stores counted, the ones
+            # read were all locals). The pushes of the saved registers at the entry are the function's own, not a call's
+            t = text.split(';')[0].strip()
+            m = re.fullmatch(r'(mov\.l|sts\.l|stc\.l|fmov\.s) (\S+),@-r15', t)
+            if m:
+                # the function's own: pr and the control registers always, and the first push of each register a function must
+                # keep (r8-r14, fr12-fr15), wherever in the code it comes (Jet Set Radio FUN_8c29dca0 saves r12, r11, r10 and pr
+                # after a test)
+                own = m.group(1) in ('sts.l', 'stc.l') or (re.fullmatch(r'r(?:8|9|1[0-4])|fr1[2-5]', m.group(2)) and m.group(2) not in stk['kept'])
+                stk['slots'] = {x + 4 for x in stk['slots']}
+                if own:
+                    stk['kept'].add(m.group(2))
+                else:
+                    stk['slots'].add(0)
+                return
+            m = re.fullmatch(r'add #(-?\d+),r15', t)
+            if m:
+                k = int(m.group(1))
+                stk['slots'] = {x - k for x in stk['slots']} if k < 0 else set()
+                return
+            if re.fullmatch(r'(?:mov\.l|lds\.l|ldc\.l|fmov\.s) @r15\+,\S+', t):
+                stk['slots'] = {x - 4 for x in stk['slots'] if x >= 4}
+                return
         pool = set()                # pool words the code so far loads from: data, not instructions (Virtua Tennis evSkidMarkSpawn:
                                     # a pool word that decodes as `mov.l @(32,r13),r6` counted as a write of r6 before set_event)
 
@@ -431,6 +463,23 @@ def sites(caller):
             if call:
                 w2 = struct.unpack_from('<H', B, a + 2 - base)[0]
                 note(w2, shdis.decode(w2, a + 2)[0])
+                stack_note(shdis.decode(w2, a + 2)[0])
+                if tgt:
+                    nw = 0
+                    while 4 * nw in stk['slots']:
+                        nw += 1
+                    # a register pushed before the call and popped back after it was kept across the call, not passed
+                    # (Jet Set Radio FUN_8c24d088: r4, r5, r6, fr4 and fr5 around FUN_8c250dfc)
+                    x, back = a + 4, 0
+                    while x < a0 + size and x < a + 4 + 32:
+                        tx = shdis.decode(struct.unpack_from('<H', B, x - base)[0], x)[0]
+                        if tx.startswith(('jsr', 'bsr', 'jmp', 'rts', 'bra')):
+                            break
+                        if re.match(r'(?:mov\.l|fmov\.s) @r15\+,(?:r[0-7]|fr(?:\d|1[01]))\b', tx):
+                            back += 1
+                        x += 2
+                    sout.append((tgt, max(0, nw - back)))
+                stk['slots'] = set()
                 if text.startswith(('jsr', 'jmp')):
                     wr.discard('r%d' % n)                 # the register the call goes through holds the callee's address, not an argument
                 if tgt:
@@ -439,12 +488,117 @@ def sites(caller):
                 a += 4
                 continue
             note(w, text)
+            if a == stk.get('cut'):                 # past a jump and its delay slot: this code is reached another way, with its own pushes
+                stk['slots'] = set()                # (Jet Set Radio mwRnaSetFx: two paths push one word each and meet at one call)
+            stack_note(text)
+            if text.startswith(('bra', 'rts', 'braf')):
+                stk['cut'] = a + 4
             a += 2
         res = out
+        _SITES[('stack', caller)] = sout
     except Exception:
         res = None
+        _SITES[('stack', caller)] = None
     _SITES[caller] = res
     return res
+
+
+def stack_sites(caller):
+    """[(callee, the words pushed since the call before that are still at the bottom of the stack)] for the direct calls in the
+    original code of caller, as `sites` finds them: `mov.l rN,@-r15` and `fmov.s frN,@-r15`. An argument stored into a frame made
+    earlier is not counted. None when the code cannot be read."""
+    sites(caller)
+    return _SITES.get(('stack', caller))
+
+
+_CAST_CALL = re.compile(r'\(\s*\*\s*\)\s*\(([^()]*)\)\s*\)\s*\(\s*(\w+)\s*\)\s*\)\s*\(')      # `(...(*)(plist))(name))(`
+EVERY_WORD = 99          # what a callee that walks its stack arguments takes: every word written for the call
+
+
+def _takes(callee):
+    """The stack words the original code of callee reads above its own frame (gen_core.callee_stack_words), EVERY_WORD when it makes a
+    pointer into them (a variadic print), None when not known."""
+    try:
+        import os
+        g = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '5-generated', 'gen_equiv')
+        if g not in sys.path:
+            sys.path.insert(0, g)
+        import gen_core
+        return EVERY_WORD if gen_core.callee_takes_stack_address(callee) else gen_core.callee_stack_words(callee)
+    except Exception:
+        return None
+
+
+def scan_lost_words(srcdir='src', stack_sites_of=None, takes_of=None):
+    """[(caller, file, callee, the stack words the file's prototype passes, the words the original writes, the most any call gives)]:
+    a function that calls a callee directly with fewer stack words than the original pushes before every
+    call of that callee in it (each call against its own when the C has as many as the original), where the callee takes them: takes_of(callee) is what its original reads (`_takes`), so a word the
+    caller stored for itself is not counted, and a callee that walks its words (EVERY_WORD) takes all that is written. A prototype
+    with `...` or empty parentheses says nothing, and a call through a function-pointer cast passes what the cast names. The game's C and the SDK's (sdk/<library>/) are both read. stack_sites_of(caller) is `stack_sites` (given by the test, which has no game
+    data). [] when the repo has no executable to read."""
+    if stack_sites_of is None:
+        import os
+        if not (os.path.exists('1ST_READ.BIN') and os.path.exists('BASE') and os.path.exists('functions.txt')):
+            return []
+        stack_sites_of = stack_sites
+    if takes_of is None:
+        takes_of = lambda n: _takes(n)
+    rows, took = [], {}
+    files = [f for f in sorted(glob.glob(srcdir + '/*.c')) if not f.split('/')[-1].startswith(('gen_tmp', 'zz_'))]
+    if srcdir == 'src':                             # the SDK's C (sdk/<library>/) calls as the game's does
+        import layout
+        files += layout.sdk_files()
+    heartbeat.phase('protocheck: stack words the original writes')
+    for k, f in enumerate(files):
+        heartbeat.step(k + 1, len(files), f)
+        t = re.sub(r'/\*.*?\*/', lambda m: ' ' * len(m.group(0)), open(f, errors='replace').read(), flags=re.S)
+        ms = list(DEFN.finditer(t))
+        spans = [(m.group(1), t[m.end():ms[i + 1].start() if i + 1 < len(ms) else len(t)]) for i, m in enumerate(ms)]
+        decl = {m.group(1): m.group(2) for m in ms}
+        decl.update((m.group(1), m.group(2)) for m in PROTO.finditer(t))        # the file's own prototype is what its calls pass
+        # a callee that returns a structure is given the address for it as one more stack word, which the C does not write out
+        structs = set(re.findall(r'\}\s*(\w+)\s*;', t))
+        result = set()
+        for m in list(ms) + list(PROTO.finditer(t)):
+            head = t[t.rfind('\n', 0, m.start(1)) + 1:m.start(1)].replace('extern', ' ').replace('static', ' ').split()
+            if head and '*' not in ''.join(head) and (head[-1] in structs or 'struct' in head):
+                result.add(m.group(1))
+        passes = collections.defaultdict(list)          # (caller, callee): (place in the file, stack words passed) of each call
+        for callee, plist in sorted(decl.items()):
+            pw = words(plist)
+            if pw is None or not plist.strip():
+                continue
+            call = re.compile(r'(?<![\w.])%s\(' % re.escape(callee))
+            pw += callee in result
+            for k, (caller, body) in enumerate(spans):
+                if caller != callee:
+                    passes[(caller, callee)] += [(m.start(), pw) for m in call.finditer(body)]
+        for caller, body in spans:                      # a call through a cast passes what the cast names
+            for m in _CAST_CALL.finditer(body):
+                pw = words(m.group(1))
+                if pw is not None and m.group(1).strip() and m.group(2) != caller:
+                    passes[(caller, m.group(2))].append((m.start(), pw))
+        for (caller, callee), calls in sorted(passes.items()):
+            if not calls:
+                continue
+            pws = [pw for _at, pw in sorted(calls)]
+            ws = [w for c, w in (stack_sites_of(caller) or []) if c == callee]
+            # as many calls in the C as in the original: each against its own; otherwise the fullest call against the least pushed
+            pairs = list(zip(pws, ws)) if len(pws) == len(ws) else ([(max(pws), min(ws))] if ws else [])
+            if not any(w > pw for pw, w in pairs):
+                continue
+            if callee not in took:                  # the callee's code is read only now: most calls never get here
+                took[callee] = takes_of(callee)
+            if took[callee] is None:
+                continue
+            short = [(pw, w if took[callee] == EVERY_WORD else min(w, took[callee])) for pw, w in pairs]
+            short = [(pw, need) for pw, need in short if need > pw]
+            if short:
+                rows.append((caller, f, callee) + max(short, key=lambda x: x[1] - x[0]))
+    most = {}
+    for _c, _f, callee, _pw, need in rows:
+        most[callee] = max(most.get(callee, 0), need)
+    return [(c, f, n, pw, need, most[n]) for c, f, n, pw, need in rows]
 
 
 def _entry_reads(name):
@@ -606,7 +760,12 @@ def main(argv):
         for caller, f, callee, regs in sorted(lost):
             print('%s: %s calls %s without %s, which the original sets before the call' % (caller, f, callee, ', '.join(regs)))
         print('protocheck: %d call(s) leave out an argument the original sets' % len(lost))
-        if lost:
+        fewer = scan_lost_words()
+        for caller, f, callee, pw, need, most in sorted(fewer):
+            print('%s: %s calls %s with %d stack word(s), the original pushes %d before the call%s'
+                  % (caller, f, callee, pw, need, '' if most == need else ' (%s is to declare %d, the most any call gives)' % (callee, most)))
+        print('protocheck: %d call(s) pass fewer stack words than the original pushes' % len(fewer))
+        if lost or fewer:
             sys.exit(1)
         return
     short = scan()
