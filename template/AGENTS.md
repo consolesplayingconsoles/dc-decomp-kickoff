@@ -252,8 +252,7 @@ Take the functions that unlock the most others first: many callers, a family of 
    values, another RAM dump) and run once more. A function counts only when both pass.
    Before writing C, run the three checks (the section below): the
    size is right (`python3 tools/1-2-baseline/checksizes.py <name>`: a literal pool mid-body ends a listing early), the
-   function can be C (`python3 tools/5-generated/classify.py <name>`: FPU register banks, `fsrra`, control registers
-   other than SR cannot) and every name it uses exists (`python3 tools/6-agentic/poollist.py <name>`; `python3 tools/sim/shdis.py --func <name>`
+   function can be C (`python3 tools/5-generated/classify.py <name>`: a control register SHC has no intrinsic for, and `ldtlb`, cannot) and every name it uses exists (`python3 tools/6-agentic/poollist.py <name>`; `python3 tools/sim/shdis.py --func <name>`
    prints it).
 3. **Check**: `python3 tools/sim/equiv.py src/<file>.c` (`-q`: only what is not Equivalent). Each function runs in the SH-4 interpreter
    twice per case, the original bytes and your compiled C, and must agree on calls (target and the
