@@ -438,3 +438,8 @@ Movable build from C, a debug Flycast, no input.
   1,200) and the bus terminal with "PRESS START BUTTON" (frame 1,500), in their own textures.
 - Method, what cost runs: the wrong textures were seen in the first screenshots of the demo and set aside while a later stall was
   chased with repeated runs; counting the texture transfers in one run's log showed the demo loaded nothing.
+
+### Decomp-based project A: shared console RAM above the Mac page zero (2026-12-23)
+- The Apple silicon port stored pointers in 32-bit words. Its 64-bit executable reserved the lowest 4 GiB and the shared cache occupied part of the next address range.
+- Two host banks kept the console address in the low word. The runner reserved each range before mapping the same backing file into three RAM windows. A hint alone could place a view elsewhere.
+- The Mac template now has this mapping in isolation. `tests/c/test_mac_memory.c` checks two synthetic mirrors in both directions, including after closing the file, and checks that a second reservation leaves the first intact. The game compiler and runner remain outside the template.

@@ -7,7 +7,7 @@ sizes, and this runtime stands in for the hardware and the boot ROM. The tools t
 
 ## What is here
 
-`runtime/` is shared by the host ports. What one port needs of its own (its entry, window, drawing and build) is a folder beside it, named after the port: [linux-x86-64/](linux-x86-64/README.md).
+`runtime/` is shared by the host ports. What one port needs of its own (its entry, window, drawing and build) is a folder beside it, named after the port: [linux-x86-64/](linux-x86-64/README.md) and [macos-arm64/](macos-arm64/README.md) (memory only).
 
 | path | what it is |
 |---|---|

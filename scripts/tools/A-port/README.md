@@ -11,7 +11,7 @@ Each port has a folder here with its own tools and prompts. What every host port
 |---|---|---|
 | [linux-x86-64/](linux-x86-64/README.md) | An x86-64 Linux program: SDL 3 and OpenGL, 16:9 widescreen. | Crazy Taxi runs on it. The template has its code: `port/linux-x86-64/`. |
 | [dreamcast-gcc/](dreamcast-gcc/README.md) | The game built again for the Dreamcast with `sh-elf-gcc`. | A setup prompt. |
-| [macos-arm64/](macos-arm64/README.md) | A macOS program on Apple silicon. | A place, with a Jet Set Radio port as its example. |
+| [macos-arm64/](macos-arm64/README.md) | A macOS program on Apple silicon. | Guest memory mapping in `port/macos-arm64/`. No game build yet. |
 | [mister-arm/](mister-arm/README.md) | The game's code on the MiSTer's ARM, with an FPGA core for the graphics. | A place, with two Crazy Taxi ports as its examples. |
 | [web/](web/README.md) | The game in a browser. | A place, with a Crazy Taxi reconstruction as its example. |
 | [windows/](windows/README.md) | A Windows program. | A place, with four ports as its examples. |
