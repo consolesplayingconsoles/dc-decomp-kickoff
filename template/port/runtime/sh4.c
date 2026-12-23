@@ -27,6 +27,7 @@ static const void *host_lookup(u32 addr, int *flags)
 static struct {
     u32 r[16];
     u32 t, s, q, mq, srx, gbr, mach, macl, pr, pc, vbr, fpul, spc, ssr;
+    u32 rbank[8];                  /* R0_BANK..R7_BANK: the bank the code does not run on (some games keep values there) */
     u32 fr[16], xf[16];
     u32 sz, prec, frbit, fpscr_rest;
 } c = { {0}, 0, 0, 0, 0, 0x40000000u, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0x00040001u };
@@ -262,6 +263,7 @@ static void step(int in_slot)
         if (op == 0x0048) { c.s = 0; return; }
         if (op == 0x0058) { c.s = 1; return; }
         if (op == 0x0019) { c.mq = c.q = c.t = 0; return; }
+        if ((lo8 & 0x8F) == 0x82) { R[n] = c.rbank[(lo8 >> 4) & 7]; return; }       /* stc Rm_BANK,Rn */
         if (lo8 == 0x02) { R[n] = sr(); return; }
         if (lo8 == 0x12) { R[n] = c.gbr; return; }
         if (lo8 == 0x22) { R[n] = c.vbr; return; }
@@ -356,6 +358,9 @@ static void step(int in_slot)
         if (lo8 == 0x2a) { c.pr = x; return; }
         if (lo8 == 0x5a) { c.fpul = x; return; }
         if (lo8 == 0x6a) { set_fpscr(x); return; }
+        if ((lo8 & 0x8F) == 0x8E) { c.rbank[(lo8 >> 4) & 7] = x; return; }      /* ldc Rm,Rn_BANK */
+        if ((lo8 & 0x8F) == 0x83) { R[n] = x - 4; wr(R[n], 4, c.rbank[(lo8 >> 4) & 7]); return; }   /* stc.l Rm_BANK,@-Rn */
+        if ((lo8 & 0x8F) == 0x87) { c.rbank[(lo8 >> 4) & 7] = rd(x, 4); R[n] = x + 4; return; }     /* ldc.l @Rm+,Rn_BANK */
         if (lo8 == 0x1e) { c.gbr = x; return; }
         if (lo8 == 0x2e) { c.vbr = x; return; }
         if (lo8 == 0x0e) { set_sr(x); return; }
