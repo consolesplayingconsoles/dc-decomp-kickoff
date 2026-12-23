@@ -173,14 +173,6 @@ one by one (a path, a link, or "no"), and only uses what you give it: it never f
 | 6 | A decomp of the same game on another console           | Structures, class names and logic; no bytes match.                                                                                                                                                                         |
 | 7 | A sibling decomp                                       | Names for library code shared with another game from the same team: exact matches only, from a repo you name.                                                                                                              |
 
-## Third-party sources
-
-The procedure needs a Katana SDK. The repositories
-named in dc-decomp-kickoff are identified solely as examples of the type of material required. We have no
-affiliation with, and make no representation regarding, those repositories, their contents, or
-their licensing. Nothing is retrieved without your confirmation, and you are solely responsible for
-determining whether you are entitled to obtain and use any such material.
-
 ## Legal
 
 - **What is here.** Tools, tests and documentation, the work of this repository's author and its contributors.
@@ -191,6 +183,12 @@ determining whether you are entitled to obtain and use any such material.
   [games tested in Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer/blob/main/GAMES.md).
 - **No game is here.** No executable, disc image or assets. Please don't post or ask for them.
 - **No SDK is here.** The tools need a Katana SDK, which you bring yourself.
+
+The procedure needs a Katana SDK. The repositories
+named in dc-decomp-kickoff are identified solely as examples of the type of material required. We have no
+affiliation with, and make no representation regarding, those repositories, their contents, or
+their licensing. Nothing is retrieved without your confirmation, and you are solely responsible for
+determining whether you are entitled to obtain and use any such material.
 
 The games and their trademarks belong to their owners, and this project is not affiliated with or endorsed by them.
 
