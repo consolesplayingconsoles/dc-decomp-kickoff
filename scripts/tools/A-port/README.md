@@ -14,6 +14,11 @@ Each port has a folder here with its own tools and prompts. What every host port
 | [macos-arm64/](macos-arm64/README.md) | A macOS program on Apple silicon. | A place, with a Jet Set Radio port as its example. |
 | [mister-arm/](mister-arm/README.md) | The game's code on the MiSTer's ARM, with an FPGA core for the graphics. | A place, with two Crazy Taxi ports as its examples. |
 | [web/](web/README.md) | The game in a browser. | A place, with a Crazy Taxi reconstruction as its example. |
+| [windows/](windows/README.md) | A Windows program. | A place, with four ports as its examples. |
+| [linux-arm64/](linux-arm64/README.md) | A Linux program on ARM64: handhelds and single-board computers. | A place, with a Jet Set Radio port as its example. |
+| [psp/](psp/README.md) | The game on the PlayStation Portable. | A place, with a Shenmue port as its example. |
+| [wii/](wii/README.md) | The game on the Nintendo Wii. | A place, with a Seaman port as its example. |
+| [ps1/](ps1/README.md) | The game on the PlayStation. | A place, with a Sonic Adventure port as its example. |
 
 **Starting the project:** ask the user which ports they want, one or more, and work on those. A port with code to start from has
 it in the repo's `port/<port>/`, beside the `port/runtime/` the host ports share; a port without it starts from its folder here.

@@ -14,4 +14,4 @@ These are references, not templates: how well each is made and whether it fits w
 | [Crazy Taxi (Dreamcast)](https://gitlab.com/catallo/crazy-taxi-dreamcast-port) | catallo | the [Crazy Taxi decomp](https://github.com/consolesplayingconsoles/crazy-taxi-decomp) | `port/runtime/pnd_*.c`, `port/arm/` |
 | [Crazy Taxi (NAOMI)](https://gitlab.com/catallo/crazy-taxi-naomi-port) | catallo | itself, from the [Crazy Taxi decomp](https://github.com/consolesplayingconsoles/crazy-taxi-decomp) | `port/runtime/`, `port/arm/` |
 
-[MiSTer in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/port-stubs/mister/README.md).
+[MiSTer in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/ports/mister/README.md).

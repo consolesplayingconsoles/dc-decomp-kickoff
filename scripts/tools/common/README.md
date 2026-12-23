@@ -7,6 +7,7 @@ Used by three steps or more, so no single step owns them.
 | tool | what it does |
 |---|---|
 | [layout.py](layout.py) | The executable's layout, for the tools that need it: `layout.txt` in the repo, one region per line. |
+| [compiler_scan.py](compiler_scan.py) | Which compiler built a part of the game, for the tools that compile: `compiler_scan.txt` in the repo, address ranges and hints. |
 | [consistency.py](consistency.py) | Every function with C in src/ has its cases where the check looks for them and a recorded outcome. |
 | [shcruntime.py](shcruntime.py) | The compiler's runtime helpers by name (a leading underscore alone does not make one). Not checked against the compiler's library. |
 | [heartbeat.py](heartbeat.py) | The phase and item a long scan is on, printed to stderr every few seconds (used by consistency.py and protocheck.py). |

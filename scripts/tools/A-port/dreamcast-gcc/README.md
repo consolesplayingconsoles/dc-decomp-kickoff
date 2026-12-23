@@ -23,4 +23,4 @@ so it uses none of the host runtime in `port/runtime/`.
 
 These are references, not templates: how well each is made and whether it fits what you want are for you and your agent to judge before building on one.
 
-[Dreamcast GCC builds in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/port-stubs/dreamcast-gcc/README.md).
+[Dreamcast GCC builds in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/ports/dreamcast-gcc/README.md).

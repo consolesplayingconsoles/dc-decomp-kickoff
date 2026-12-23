@@ -31,7 +31,7 @@ one before it reached its end; one that finds the earlier state wrong stops and 
 
 These are references, not templates: how well each is made and whether it fits what you want are for you and your agent to judge before building on one.
 
-[Linux in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/port-stubs/linux/README.md): the Linux ports made so far, and where each replaces the SDK's hardware side.
+[Linux in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/ports/linux/README.md): the Linux ports made so far, and where each replaces the SDK's hardware side.
 
 ## Contributions
 

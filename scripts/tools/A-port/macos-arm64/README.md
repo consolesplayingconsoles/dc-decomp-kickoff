@@ -12,4 +12,4 @@ These are references, not templates: how well each is made and whether it fits w
 |---|---|---|---|
 | [Jet Set Radio](https://github.com/Pimentoso/jet-set-radio-decomp/tree/mac-arm-port) | Pimentoso | the [Jet Set Radio decomp](https://github.com/consolesplayingconsoles/jet-set-radio-decomp) | `port/`, branch `mac-arm-port` |
 
-[macOS in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/port-stubs/macos/README.md).
+[macOS in the SDK decomp guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/blob/main/ports/macos/README.md).

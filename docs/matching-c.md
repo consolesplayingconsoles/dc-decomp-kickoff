@@ -41,6 +41,10 @@ that leaf's size. `units.py` now refuses such a unit.
   original has it before). A single-register difference that no wording moves can mean a release
   between those, which no SDK copy so far carries. 5.0 Release 10 (SDK 0.40) has no `-fpu` or
   `-round`, and 6.0 AD (R2.00J) gives no object with these flags.
+- **Read from the code**: what a game's own code shows about its compiler is written as rules, one file each, in
+  [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/tree/main/rules): the compiler family, the releases it can be, an option.
+  `python3 tools/1-2-baseline/compiler_rules.py <rules folder>` prints each stretch of code where a rule decides and what it says
+  there, one original source file at a time; with `--write` they go into `compiler_scan.txt` as hint lines. Nothing is compiled.
 
 ## Layout the compiler does not control
 
