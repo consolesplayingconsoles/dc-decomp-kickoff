@@ -27,7 +27,8 @@ RUN     := xvfb-run -a -s "-screen 0 1280x960x24"
 endif
 
 TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/test_bios $(BUILD)/test_vmu $(BUILD)/test_nlib \
-         $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica
+         $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica \
+         $(BUILD)/test_sh4
 
 .PHONY: test clean
 test: $(TESTS)
@@ -35,6 +36,9 @@ test: $(TESTS)
 
 $(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
 	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(TARGET)/draw.c $(SDL) $(GL) -lm $(LDMAP)
+
+$(BUILD)/test_sh4: test_sh4.c check.h $(RUNTIME)/sh4.c $(RUNTIME)/interp.h $(RUNTIME)/port.h | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ test_sh4.c $(RUNTIME)/sh4.c -lm $(LDMAP)
 
 # the renderer's widescreen rules, built at 16:9; and the NAOMI library's projections at 16:9 (test_nlib.c again)
 $(BUILD)/test_wide: test_wide.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
