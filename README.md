@@ -119,7 +119,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | Started | Game | What it is | Evidence |
 |---|---|---|---|
 | 2026-10-05 | [Boku Doraemon](https://github.com/consolesplayingconsoles/boku-doraemon-decomp) | A translation POC. | [Evidence](docs/evidence.md#boku-doraemon) |
-| 2026-10-07 | [Virtua Fighter 3tb](https://github.com/celsowm/vf3-decomp) | SDK function names for an existing decomp ([the merged PR](https://github.com/celsowm/vf3-decomp/pull/1)). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
+| 2026-10-07 | Virtua Fighter 3tb | SDK function names for an existing decomp, celsowm's (a merged PR). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
 | 2026-10-07 | Phantasy Star Online Ver. 2 | **Not compatible**. Its code loads from over 600 files at runtime, so the kickoff stops at step 1. | [Evidence](docs/evidence.md#phantasy-star-online-ver-2) |
 | 2026-10-13 | [Illbleed](https://github.com/consolesplayingconsoles/illbleed-decomp) | A second translation POC. Translation being done by corrigo. | [Evidence](docs/evidence.md#illbleed) |
 | 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | An experiment in matching decompilation. | [Evidence](docs/evidence.md#sonic-adventure) |
