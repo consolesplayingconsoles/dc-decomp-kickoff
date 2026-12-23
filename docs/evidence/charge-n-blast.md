@@ -16,9 +16,7 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
     forms) added, with `tests/c/test_sh4.c`.
   - a stall in the renderer's command loop -> the loop calls a handler from a table of 64 function addresses and reads the command
     pointer the handler moved on in r4. 11 of the handlers had C, proven Equivalent: the check compares r0 and memory, so a C that drops
-    the r4 it leaves passes. In the port the interpreter called their C and the pointer never moved. `asmcallers.py` (original code reading
-    registers a C function left) did not see it: it followed only calls by a pool constant -> it now follows calls through a table of
-    functions (a base from the pool, an added index, an indexed load), reading the table past code that `functions.txt` does not list, with
-    `tests/test_asmcallers.py`. On this game, the 11 judged as C are exactly what it lists, and with them kept as original code it lists
-    none; on another game that ran it (41 calls through pointers it does not follow) it lists none.
+    the r4 it leaves passes. In the port the interpreter called their C and the pointer never moved -> the 11 handlers kept as original
+    code in the game's repo, and pending in the skill: a function whose original callers read a register it leaves is not written as C
+    (step 5).
 - Where it ended: the port reaches the title screen and the attract mode headless. Input, play, sound and saves not tried.
