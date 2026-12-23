@@ -578,6 +578,9 @@ code had, so the build of step 8 leaves every other address of the executable wh
 - **Checks before the build**: `make c` first runs `tools/8-build/retcheck.py`: every function's C must return in the register the
   original returns in (`sts fpul,r0` / `mov ...,r0` is r0, a write to `fr0` is fr0); a mismatch stops the build. The pre-commit hook
   runs it too. `cbuild.py` refuses a C call into the middle of another C function, naming the address and the C line.
+  `tools/8-build/asmcallers.py` lists original code that reads a register a C function was called and left (a pointer moved on in r4,
+  r0 after a `void`), which the Equivalent check does not compare; it follows calls through tables of functions too. It must list
+  none: a function it names keeps its original code (`asm-functions.txt`).
 - **Before the first build** (each one failed a build from C once; `docs/evidence.md` has the cases):
   1. Missed functions: step 2's `missed_funcs.py` has run (`missed.txt`) and its findings are in `functions.txt`; a repo
      that passed step 2 before the tool existed runs it now. Code it misses is built as a data table, its pools break.

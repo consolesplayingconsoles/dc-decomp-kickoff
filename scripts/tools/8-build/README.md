@@ -15,6 +15,7 @@ Step 8 builds the executable from the C, checks the image and makes a disc to pl
 | [protocheck.py](protocheck.py) | Calls in the C that pass fewer arguments than the callee takes, and values loaded for a call and passed nowhere. |
 | [relocptr.py](relocptr.py) | Pointers to game functions, in the pieces that stay where they are, follow the functions. |
 | [codeconsts.py](codeconsts.py) | C that reads a constant from the original's code by its address (a literal pool the build overwrites): lists them, `--write` puts the values in. |
+| [asmcallers.py](asmcallers.py) | Original code that reads a register a C function was called and left (r1-r7, r0 after a `void`, ...), which equiv.py does not compare: calls by a pool constant and through a table of functions; exit 1 when it lists any. |
 | [retcheck.py](retcheck.py) | Each function's result register, from the original's code before its `rts`, against its C declaration; `make c` and the pre-commit hook run it. |
 | [audit.py](audit.py) | After a build from C: every reference into the game code must follow the code that moved. |
 | [buildcache.py](buildcache.py) | A content-addressed cache of compiled objects for `cbuild.py`. |
