@@ -4,7 +4,7 @@ This is the memory layer of a native port. The game compiler, entry point and di
 
 ## Console addresses
 
-A normal 64-bit Mac executable reserves the lowest 4 GiB. Keep a console pointer as a 32-bit word in game memory. At each host access, use `guest_addr` from [mac_memory.h](mac_memory.h). Adding a multiple of 4 GiB preserves the low word. The upper half of the console address space uses a separate bank to avoid the shared cache. Both the runtime and any compiler pass that rewrites loads and stores must use the same mapping. This conversion applies only to guest addresses. A native function pointer needs a separate dispatch table.
+A normal 64-bit Mac executable reserves the lowest 4 GiB. Keep a console pointer as a 32-bit word in game memory. The shared runtime uses `guest_addr` from [mac_memory.h](mac_memory.h) through [port.h](../runtime/port.h). Adding a multiple of 4 GiB preserves the low word. The upper half of the console address space uses a separate bank to avoid the shared cache. Both the runtime and any compiler pass that rewrites loads and stores must use the same mapping. This conversion applies only to guest addresses. A native function pointer needs a separate dispatch table.
 
 ## Mapping RAM
 
@@ -21,3 +21,12 @@ make -C tests/c TESTS=build/test_mac_memory
 ```
 
 The test uses the normal page-zero size. It checks bank boundaries, pointer round trips, shared writes, collisions and cleanup after a failed mapping. It needs no game files.
+
+For a check through the runtime, run the boot logger, interpreter address lookup, file reads and interrupt tests.
+
+```sh
+make -C tests/c TESTS="build/test_boot build/test_interp build/test_files build/test_hw build/test_hw_fp"
+```
+
+These tests map guest pages with the same helper as the standalone test. The complete suite also builds
+the Linux platform code and the interpreter's x86 float return path, which still require x86.

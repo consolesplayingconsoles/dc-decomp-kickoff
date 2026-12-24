@@ -28,9 +28,9 @@ int main(void)
     CHECK(bu_is_ready(1) == 0 && bu_last_error(1) == BUD_ERR_NO_DISK, "other: drive 1 has no card");
 
     uint32_t name = 0x8C001000u, buf = 0x8C002000u, back = 0x8C004000u;
-    strcpy((char *)(uintptr_t)name, "CRZTAXI.SYS");
+    strcpy((char *)guest_addr(name), "CRZTAXI.SYS");
     for (int i = 0; i < 2 * BLOCK; i++)
-        ((uint8_t *)(uintptr_t)buf)[i] = (uint8_t)(i * 7);
+        ((uint8_t *)guest_addr(buf))[i] = (uint8_t)(i * 7);
     bu_save(0, name, buf, 2, 0, 0);
     CHECK(bu_last_error(0) == BUD_ERR_OK, "save: no error, got %d", bu_last_error(0));
     char path[1100];
@@ -38,13 +38,21 @@ int main(void)
     CHECK(access(path, F_OK) == 0, "save: the file is in the card's folder (%s)", path);
     CHECK(bu_file_size(0, name) == 2, "save: 2 blocks");
     bu_load(0, name, back, 2);
-    CHECK(bu_last_error(0) == BUD_ERR_OK && memcmp((void *)(uintptr_t)back, (void *)(uintptr_t)buf, 2 * BLOCK) == 0,
+    CHECK(bu_last_error(0) == BUD_ERR_OK && memcmp((void *)guest_addr(back), (void *)guest_addr(buf), 2 * BLOCK) == 0,
           "save: the load gives the saved bytes back");
 
-    strcpy((char *)(uintptr_t)name, "NOTHERE");
+    strcpy((char *)guest_addr(name), "NOTHERE");
     bu_load(0, name, back, 1);
     CHECK(bu_last_error(0) == BUD_ERR_FILE_NOT_FOUND, "missing: file not found, got %d", bu_last_error(0));
 
+    strcpy((char *)guest_addr(name), "APP");
+    bu_save_exec(0, name, buf, 1, 0, 0);
+    CHECK(bu_find_exec(0, back) == BUD_ERR_OK && !strcmp((char *)guest_addr(back), "APP"),
+          "an executable name read into a host buffer reaches guest memory");
+    unlink(path);
+    snprintf(path, sizeof path, "%s/APP", folder);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/.exec", folder);
     unlink(path);
     rmdir(folder);
     return check_done("test_vmu");

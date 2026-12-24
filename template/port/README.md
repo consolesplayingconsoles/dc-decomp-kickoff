@@ -1,9 +1,13 @@
 # Native ports
 
 A native port: the game's own C ([src/](../src/), [sdk/<library>/](../sdk/)) built into a program that runs
-without an emulator. The console's RAM is mapped at its addresses, the game's C is compiled for the host with the SH-4's
-sizes, and this runtime stands in for the hardware and the boot ROM. The tools that build and check it are in
+without an emulator. The game's C is compiled for the host with the SH-4's sizes. The runtime maps console RAM
+and stands in for the hardware and the boot ROM. The tools that build and check it are in
 [tools/A-port/](../tools/A-port/README.md).
+
+Keep console pointers as 32-bit words. At a data access, use `guest_addr` from [runtime/port.h](runtime/port.h).
+Linux uses the address directly. Apple silicon uses [two host banks](macos-arm64/README.md#console-addresses).
+The interpreter folds mirrors before translating. Host pointers, file handles and function dispatch keys stay separate.
 
 ## What is here
 

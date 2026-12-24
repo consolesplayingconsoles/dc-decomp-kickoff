@@ -443,3 +443,14 @@ Movable build from C, a debug Flycast, no input.
 - The Apple silicon port stored pointers in 32-bit words. Its 64-bit executable reserved the lowest 4 GiB and the shared cache occupied part of the next address range.
 - Two host banks kept the console address in the low word. The runner reserved each range before mapping the same backing file into three RAM windows. A hint alone could place a view elsewhere.
 - The Mac template now has this mapping in isolation. `tests/c/test_mac_memory.c` checks two synthetic mirrors in both directions, including after closing the file, and checks that a second reservation leaves the first intact. The game compiler and runner remain outside the template.
+
+### Decomp-based project A: shared runtime access to translated RAM (2026-12-24)
+- After the standalone mapper, synthetic tests only. The boot logger faulted reading the original low addresses and the
+  interpreter returned those addresses even after folding mirrors. The shared runtime now uses `guest_addr` at data
+  accesses. The C tests use the host page size and the Mac mapper on Apple silicon (`test_boot`, `test_interp`).
+- Two host pointers passed through console words. The file reader now recovers a handle by its offset in the host table
+  and the memory card keeps a local file name as a host pointer (`test_files`, `test_vmu`).
+- On x86-64 Linux, `test_platform` also faulted on the unchanged branch. A position-independent executable placed the
+  controller record above 4 GiB. The test checks both pointers and links without PIE as the Linux port does.
+- All 20 C tests passed on x86-64 Linux. On Apple silicon 18 passed, including the interrupt tests. Both Linux platform
+  tests and the interpreter still need x86 instructions or headers. No game was built.

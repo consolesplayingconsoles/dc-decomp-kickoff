@@ -2,7 +2,7 @@
 
 The game as a macOS program on Apple silicon, on the runtime the host ports share (`port/runtime/`).
 
-**Early stage.** The template has the guest address and RAM mapping layer in `port/macos-arm64/`. See its README for the standalone memory test. The compiler, runner and display still need to be integrated before a game can be built.
+**Early stage.** The shared runtime uses the guest memory mapping in `port/macos-arm64/`. See its README for the standalone and runtime tests. The compiler, runner and display still need to be integrated before a game can be built.
 
 ## Where it has been done
 

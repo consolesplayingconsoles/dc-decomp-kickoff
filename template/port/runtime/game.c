@@ -7,7 +7,7 @@
 #include "game.h"
 
 uint32_t port_mmio_r32(uint32_t a);
-#define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
+#define U32(a) (*(volatile uint32_t *)guest_addr(a))
 
 /* kdGetDeviceInfo(port): the Maple driver's record of the device on a port. A standard controller on every port, with no extension
    (the first word is the function codes: the controller; its vibration bit, 0x100, is clear: pdVibIsReady then says no). A record of

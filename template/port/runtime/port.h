@@ -1,8 +1,16 @@
-/* port.h: what the native runtime's x86-64 C shares (port/runtime/). The game's own C never includes it. */
+/* port.h: what the native runtime's C shares (port/runtime/). The game's own C never includes it. */
 #ifndef PORT_H
 #define PORT_H
 
 #include <stdint.h>
+
+/* Translate a console data address only when the host accesses it. Words in
+   guest memory and keys for port_lookup stay 32 bits on every host. */
+#if defined(__APPLE__) && defined(__aarch64__)
+#include "../macos-arm64/mac_memory.h"
+#else
+static inline uintptr_t guest_addr(uint32_t address) { return address; }
+#endif
 
 /* the picture's shape: PORT_WIDESCREEN in the repo's .env, 1 or 0, which native_build.py passes as two numbers, 16:9 or the
    console's 4:3. PORT_WIDE: the view's width over the console's 4:3 width, 1 for 4:3, 4/3 for 16:9 */
