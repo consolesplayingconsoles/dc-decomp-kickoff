@@ -13,6 +13,10 @@ No game data, no compiler. Stdlib only.
                a call whose declaration lists them in another order than the definition must be rewritten for the host
     sret       a function that returns a structure gets the address for it as stack word 0: its first stack argument is word 1
     unknown    a parameter of unknown kind, or `...`, gives no layout (None): such a call is left alone
+    stack      a call declared `int f(int, ...)`, as the generator writes a call that puts every argument on the stack, is
+               rewritten to a definition of plain int parameters: the first argument is stack word 0 (the definition's fifth
+               parameter), the next word 1 and so on, the register parameters 0; a definition with no stack parameter, or
+               one that is variadic itself, leaves the call alone
     pointer    a caller's prototype rewritten to the definition's types names no type the caller's file does not know: the
                definition's `Vec3 *` (a type of camera.c) is `void *` in a file without Vec3, which passes the same way;
                a type the file has, and `struct x *`, stay as they are
@@ -91,6 +95,46 @@ class Pointer(unittest.TestCase):
     def test_struct_pointer(self):
         sh4abi._DEFS = {'camSetEye': ('camera.c', 'void', ['struct vec *', 'int'])}
         self.assertEqual(self.proto(self.CALLER), 'int camSetEye(struct vec *, int);')
+
+
+class StackVariadic(unittest.TestCase):
+    """The compiler passes every argument of a call to a function declared with `...` on the stack. The definition the
+    generator writes for such a function takes the words as its fifth parameter on (a8, a9, a10): on the host the call's first
+    argument would land in the first parameter and the fifth would be a register nobody set."""
+    CALLER = 'int dbg(int, ...);\n\nvoid f(int a)\n{\n    dbg(a, a + 1);\n}\n'
+    DEF = ('dbg.c', 'int', ['int'] * 7)
+
+    def setUp(self):
+        self.addCleanup(setattr, sh4abi, '_DEFS', sh4abi._DEFS)
+        sh4abi._DEFS = {'dbg': self.DEF}
+
+    def test_words_go_to_the_stack_parameters(self):
+        out = sh4abi.abi_text(self.CALLER, 'caller.c')
+        self.assertIsNotNone(out, 'a call through `...` to a definition that reads stack words was left as it is')
+        self.assertIn('dbg(0, 0, 0, 0, (int)(a), (int)(a + 1), 0);', out, 'the first argument is stack word 0, the fifth parameter')
+
+    def test_one_word(self):
+        out = sh4abi.abi_text('int dbg(int, ...);\n\nvoid f(int a)\n{\n    dbg(a);\n}\n', 'caller.c')
+        self.assertIn('dbg(0, 0, 0, 0, (int)(a), 0, 0);', out or '', 'the words after the one passed are 0')
+
+    def test_prototype_is_the_definitions(self):
+        out = sh4abi.abi_text(self.CALLER, 'caller.c') or ''
+        self.assertIn('int dbg(int, int, int, int, int, int, int);', out, 'the file declares the function as it is defined')
+
+    def test_no_stack_parameter(self):
+        sh4abi._DEFS = {'dbg': ('dbg.c', 'int', ['int'] * 4)}
+        self.assertIsNone(sh4abi.abi_text(self.CALLER, 'caller.c'), 'a definition that reads registers only has no word to put the arguments in')
+
+    def test_definition_is_variadic(self):
+        sh4abi._DEFS = {'dbg': ('dbg.c', 'int', ['int', '...'])}
+        self.assertIsNone(sh4abi.abi_text(self.CALLER, 'caller.c'), 'a variadic definition reads the words as they are')
+
+    def test_definitions_own_file(self):
+        self.assertIsNone(sh4abi.abi_text(self.CALLER, 'dbg.c'), 'the file that defines it is not rewritten')
+
+    def test_registers_declared(self):
+        text = 'int dbg(int, int, int, int, int);\n\nvoid f(int a)\n{\n    dbg(0, 0, 0, 0, a);\n}\n'
+        self.assertIsNone(sh4abi.abi_text(text, 'caller.c'), 'a caller that names the register slots already matches the definition')
 
 
 if __name__ == '__main__':

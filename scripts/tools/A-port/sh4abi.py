@@ -9,6 +9,10 @@ places. The host's convention does not agree (x86-64 passes small structures in 
 so the native build rewrites each such call to the definition's parameters, matching them by their SH-4 location
 (native_build.py applies abi_text to its copy of each source; src/ stays as proven).
 
+A call to a function declared with `...` (the generator writes `int f(int, ...)` for a call that puts every argument on the
+stack) is the same case: the first argument is the definition's stack word 0, its fifth parameter, and the registers r4-r7 hold
+nothing. Without the rewrite the host puts the first argument in the first parameter and the fifth is a register nobody set.
+
     python3 tools/A-port/sh4abi.py           the calls it would rewrite, by kind, and the ones it cannot
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
@@ -194,6 +198,38 @@ class Plan:
         return sret or (struct and (cl != dl or typed))
 
 
+class StackPlan:
+    """a call declared `f(int, ...)`, every argument on the stack, to a definition of plain int parameters with at least one
+    on the stack: argument n is stack word n, the register parameters are 0. The calls it cannot map are left alone"""
+
+    def __init__(self, name, decl, defn):
+        self.name, self.decl, self.defn = name, decl, defn
+        self.cs = None
+        self.ok = False
+        fret, fpar = defn
+        self.ds = slots(fret, fpar)
+        dret = decl[0]
+        self.cret, self.dret = kind(dret) if dret != 'void' else 'v', kind(fret) if fret != 'void' else 'v'
+        if self.ds is None or isinstance(self.cret, tuple) or isinstance(self.dret, tuple):
+            return
+        if any(k != 'i' for _, k in self.ds) or not any(isinstance(loc, tuple) for loc, _ in self.ds):
+            return
+        self.ok = True
+
+    def needed(self):
+        return True
+
+    def args(self, args):
+        """the definition's argument list for a call with these arguments"""
+        words = [a.strip() for a in args]
+        return ['(int)(%s)' % words[loc[1]] if isinstance(loc, tuple) and loc[1] < len(words) else '0' for loc, _ in self.ds]
+
+
+def stack_variadic(decl):
+    """whether a declaration is the generator's call with every argument on the stack: `int f(int, ...)`"""
+    return decl[1] is not None and len(decl[1]) == 2 and decl[1][1] == '...' and kind(decl[1][0]) == 'i'
+
+
 def call_args(text, start):
     """the arguments of the call whose '(' is at start: (list of argument texts, index after ')')"""
     depth, i, cur, out = 0, start, '', []
@@ -284,7 +320,10 @@ def abi_text(text, fname):
     for name, (dret, dpar) in decls.items():
         if name not in _DEFS or _DEFS[name][0] == fname or dpar is None:
             continue
-        p = Plan(name, (dret, dpar), (_DEFS[name][1], _DEFS[name][2]))
+        if stack_variadic((dret, dpar)):
+            p = StackPlan(name, (dret, dpar), (_DEFS[name][1], _DEFS[name][2]))
+        else:
+            p = Plan(name, (dret, dpar), (_DEFS[name][1], _DEFS[name][2]))
         if p.ok and p.needed():
             plans[name] = p
     if not plans:
@@ -312,6 +351,10 @@ def abi_text(text, fname):
                 continue
             args = [transform(a) for a in args]
             plan = plans[m.group(1)]
+            if isinstance(plan, StackPlan):
+                out += s[i:m.start()] + '%s(%s)' % (m.group(1), ', '.join(plan.args(args)))
+                i = end
+                continue
             pre, ret_var = [], None
             cret_t = re.sub(r'^const\s+', '', plan.decl[0].strip())
             if isinstance(plan.cret, tuple) and not isinstance(plan.dret, tuple) and not STK.match(cret_t) \
