@@ -92,7 +92,18 @@ def functions():
     return out
 
 
-def sdk_env():
+def compile_with(cfile):
+    """(release or None, [flags]): what the file is compiled with, as the build compiles it (tools/common/compiler_scan.py,
+    settled): its header's release and options, else its range's, laid over the check's flags. None is the repo's own compiler."""
+    import compiler_scan
+    said = compiler_scan.settled(cfile, FLAGS.split())
+    return said['release'], said['flags']
+
+
+def sdk_env(release=None):
+    """(the SDK folder, where the compiler's folder is under it). No release: the repo's own compiler, the first under SDK_PATH.
+    A release named: the compiler under SDK_PATH that says it is that release (tools/common/compiler_scan.py, place); one that
+    is not there ends the run: nothing is compiled with another in its name."""
     env = dict(os.environ)
     if not env.get('SDK_PATH') and os.path.exists('.env'):
         for line in open('.env'):
@@ -102,6 +113,9 @@ def sdk_env():
     sdk = env.get('SDK_PATH') or sys.exit('[ERROR] no SDK_PATH (.env or environment)')
     for root, _, files in os.walk(sdk):
         if any(f.lower() == 'shc.exe' for f in files):
+            if release:
+                import compiler_scan
+                root = compiler_scan.place(release, sdk, root)
             return os.path.abspath(sdk), os.path.relpath(root, sdk)
     sys.exit('[ERROR] no shc.exe under %s' % sdk)
 
@@ -112,27 +126,31 @@ def compiler_path(cfile):
     return os.path.relpath(cfile).replace(os.sep, '\\')
 
 
-def shc_call(cfile, me, rel, obj, *extra):
+def shc_call(cfile, me, rel, obj, *extra, flags=None):
     """(the lines of the compiler's command file, the command that runs it). The compiler stops with "Command parameter buffer
     overflow" on a long command line, and the file's path is in it twice, so the source, the output and every option go in a
-    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file."""
-    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + FLAGS.split()
+    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file.
+    rel: the compiler's folder under the SDK; flags: the flags to compile with, the check's own when not given (compile_with)."""
+    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + (FLAGS.split() if flags is None else list(flags))
     return lines, 'wibo "/sdk/%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (rel, me)
 
 
 def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
+    release, flags = compile_with(cfile)
+    crel = sdk_env(release)[1]      # the compiler alone may be another release's: the assembler and the linker are the repo's
     stem = os.path.splitext(os.path.basename(cfile))[0]
     os.makedirs('build/equiv', exist_ok=True)
-    tw = 'Z:' + ('/sdk/' + rel).replace('/', '\\')
+    tw = 'Z:' + ('/sdk/' + crel).replace('/', '\\')
     me = '%s.%d' % (stem, os.getpid())      # the compiler's temp folder and the logs are per run: compiles may run side by side
     sub = ['elf', 'start P(%08X)' % SCRATCH, 'output build\\equiv\\%s.elf' % stem,
            'print build\\equiv\\%s.map' % stem, 'input build\\equiv\\%s.obj' % stem]
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
-    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []))
+    lines, shc = shc_call(cfile, me, crel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
+                          flags=flags)
     open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
     first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
              '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))

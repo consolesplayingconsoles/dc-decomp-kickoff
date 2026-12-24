@@ -72,21 +72,25 @@ STEPS='
     [ -n "$name" ] || continue
     on="${name//\//_}"; sw="${name//\//\\}"      # a unit in a folder of src/: objects named after its path
     o="build/obj/c_$on.obj"
-    flags="$(cat "$R/tools/1-2-baseline/shc_flags.txt")"; fillopts=""; shcopts=""; shc="$(tool shc)"; shcw="$TW"; pieces=""
+    ff="$R/tools/1-2-baseline/shc_flags.txt"; fillopts=""; pieces=""
     for x in $opts; do case "$x" in
       +*flags) f="${x#+}"; f="$R/tools/1-2-baseline/shc_flags.${f%flags}.txt"       # opt-in (+egflags ...): another set in place of shc_flags.txt
         [ -f "$f" ] || { echo "[ERROR] unit $name: no $f for $x"; exit 1; }
-        flags="$(cat "$f")";;
-      +r04) [ -n "$R04" ] || { echo "[ERROR] unit $name asks for SHC 5.1r04 (+r04): set SDK_R04_PATH (see README)"; exit 1; }
-        shc="$(find "$R04" -maxdepth 1 -iname shc.exe -print -quit)"; shcw="$R04W";;
+        ff="$f";;
+      @shc) ;;                       # the release, as the compiler options below: tools/common/compiler_scan.py reads them from the header
       @ddata=*|@bdata=*) k="${x#@}"; k="${k%%data=*}"; r="${x#*=}"; pieces="$pieces $k"
         fillopts="$fillopts --${k}sec=build/obj/c_${on}_${k}data.s:${r%-*}:${r#*-}";;
       +*) fillopts="$fillopts --${x#+}";;
-      *) shcopts="$shcopts $x";; esac; done
+      *) ;; esac; done
     [ -z "$pieces" ] || fillopts="$fillopts --name=$on"
     if [ ! -f "$o" ] || [ "src/$name.c" -nt "$o" ] || [ src -nt "$o" ]; then
+      # the compiler and the flags: the header says them, else the range in compiler_scan.txt, over the flags of the build; a release named is the
+      # compiler under the SDK that says it is that release. The comparer and the check ask the same
+      said="$(python3 "$R/tools/common/compiler_scan.py" --unit "src/$name.c" "$ff" "$S" "$T")" || { echo "$said"; exit 1; }
+      at="$(printf "%s\n" "$said" | head -n 1)"; flags="$(printf "%s\n" "$said" | tail -n +2)"
+      shc="$(find "$at" -maxdepth 1 -iname shc.exe -print -quit)"; shcw="Z:$(printf "%s" "$at" | tr / "\\\\")"
       SHC_LIB="$shcw" SHC_INC="$shcw" SHC_TMP="$SHCT" wibo "$shc" "src\\$sw.c" -code=asm -object="build\\obj\\c_$on.s" \
-        ${flags%%-include=*} $INC $shcopts > build/shc.log 2>&1 || { cat build/shc.log; exit 1; }
+        $flags $INC > build/shc.log 2>&1 || { cat build/shc.log; exit 1; }
       # code at <start>-<end>; with @data, the constant data (C section) as its own piece at <dstart>-<dend>; @ddata/@bdata the D and B sections
       if [ "$dstart" = - ]; then
         python3 "$R/tools/1-2-baseline/fill.py" "build/obj/c_$on.s" "build/obj/c_${on}_f.s" "$start" "$end" $fillopts || exit 1
@@ -115,15 +119,14 @@ if [ "${DC_LOCAL:-0}" = 1 ]; then
   command -v wibo >/dev/null || { echo "[ERROR] DC_LOCAL=1 needs wibo on PATH (github.com/decompals/wibo, Linux x86_64)"; exit 1; }
   TW="Z:$(printf '%s' "$SDK_PATH/$TOOLS_REL" | tr / '\\')"     # wibo maps Z:\ to /
   [ -n "$OV" ] || SHCT="build\\tmp"     # Z:\app is the container's mount: here the repo's own build/tmp
-  R04="${SDK_R04_PATH:-}"; R04W=""; [ -n "$R04" ] && R04W="Z:$(printf '%s' "$R04" | tr / '\\')"
-  T="$SDK_PATH/$TOOLS_REL" TW="$TW" B="$BASE" IMG="$IMG" R="$R" SHCT="$SHCT" OV="$OV" INC="$INC" R04="$R04" R04W="$R04W" bash -c "$STEPS" </dev/null
+  T="$SDK_PATH/$TOOLS_REL" TW="$TW" B="$BASE" IMG="$IMG" R="$R" SHCT="$SHCT" OV="$OV" INC="$INC" S="$SDK_PATH" bash -c "$STEPS" </dev/null
 else
   . "$R/tools/common/docker_check.sh"
   docker_ready "$R/tools/tools-image" || exit 1      # builds the dc-tools image (wibo) on first use
   IMAGE="${DC_TOOLS_IMAGE:-dc-tools}"
   TW="Z:$(printf '%s' "/sdk/$TOOLS_REL" | tr / '\\')"
   docker run --rm -v "$SDK_PATH":/sdk:ro -v "$R":/app -w "/app${OV:+/overlays/$OV}" -e T="/sdk/$TOOLS_REL" -e TW="$TW" -e B="$BASE" -e R=/app -e SHCT="$SHCT" -e OV="$OV" -e IMG="$IMG" -e INC="$INC" \
-    ${SDK_R04_PATH:+-v "$SDK_R04_PATH":/r04:ro -e R04=/r04 -e R04W='Z:\\r04'} "$IMAGE" bash -c "$STEPS" </dev/null
+    -e S=/sdk "$IMAGE" bash -c "$STEPS" </dev/null
 fi
 if cmp -s build/out.bin "$IMG"; then
   echo "MATCH: build/out.bin is byte-identical to $IMG"

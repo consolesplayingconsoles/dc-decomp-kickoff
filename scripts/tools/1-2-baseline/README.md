@@ -102,12 +102,16 @@ function start, `D <addr> 0 data_<addr>` for a data boundary).
 | `@unit A-B` | the code: the asm files starting in `[A, B)` give way to `build/obj/c_<name>.obj` |
 | `@data A-B` | the constant data (shc's C section: const tables, string literals) as its own piece at that range |
 | `@ddata A-B`, `@bdata A-B` | initialised and zeroed variables (D and B sections) as pieces of their own; `c_<name>_ddata.obj`, `c_<name>_bdata.obj` |
-| options with no `+` | go to `shc` (`-align16`, `-macsave=1`, `-speed`, ...) |
+| options with no `+` | go to `shc` (`-align16`, `-macsave=1`, `-speed`, ...). One that contradicts a flag of the build replaces it (`-speed` for `-size`, `-fpu=mixed` for `-fpu=single`), `-extra=a=<hex>` values join as bits, and two that contradict each other are refused |
+| `@shc <release>` | the `shc` release the unit is compiled with (`@shc 5.1r04`): the compiler under `SDK_PATH` whose own text says it is that release. The build stops and names the releases it found when none is |
 | options starting with `+` | go to `fill.py` or `build.sh` (below) |
 
 A unit may sit in a folder of `src/` (`src/<dir>/<file>.c`): its name is then `<dir>/<file>` and its objects `c_<dir>_<file>`. A C file with no
 `@unit` header is not a unit (equivalent C, checked by `equiv.py`, kept out of the build). `tools/1-2-baseline/units.py` is the one parser of
 the header.
+
+The release and the compiler options are one answer for `build.sh`, `fcmp.py` and `equiv.py`
+(`tools/common/compiler_scan.py`): the header's, else those of the range around the unit in `compiler_scan.txt`, else the build's own.
 
 #### The `+` options (all opt-in)
 
@@ -124,7 +128,6 @@ A unit that asks for none gets the layout every earlier unit has: `.ALIGN` as `0
 | `+asmfunc=f1[:end],f2` | functions whose C does not rebuild the bytes stay the original's instructions inside the unit |
 | `+poolkeep=`, `+poolbra=`, `+brafpool=`, `+onepool`, `+hoist` | other places the original link put a pool |
 | `+<x>flags` | another set of `shc` flags in place of `tools/1-2-baseline/shc_flags.txt`: `shc_flags.<x>.txt`, kept in the repo (a game that builds different source files with different flags) |
-| `+r04` | compile with another `shc` release, from `SDK_R04_PATH` in `.env` (the folder holding its `shc.exe`); the build stops with a message when it is not set |
 
 A difference no rewording moves is worth checking against another compiler release before writing it off; when all releases agree, it is the C.
 

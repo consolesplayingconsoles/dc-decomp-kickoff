@@ -33,6 +33,46 @@ The header's other options stay the build's to read (tools/1-2-baseline/units.py
     ranges()                [(start, end, entry)] of compiler_scan.txt in address order, in the 0C mirror; [] with no file
     hints(start, end)       [(address, {'quirk', 'options', 'note', 'from'})] in address order, all of them or those in a
                             stretch; a hint never changes what entry() answers
+
+What to compile a piece of C with is one answer for every tool that compiles, the build, the comparer and the equivalence
+check:
+
+    candidates(address, cfile, defaults)
+                            [{'compiler', 'release', 'flags', 'from'}], what to try in order. release None is the repo's
+                            own compiler; flags are defaults (the build's own flags) with the speaker's options laid over
+    settled(cfile, defaults)
+                            the one of them a unit is built and checked with: the header's, else the range's around the
+                            unit's start, else the default. Never a hint's: a guess orders what to try, it settles nothing.
+                            A file with no @unit line has no address of its own: the header's words or the default
+    merge(flags, options, whose)
+                            flags with options laid over them
+
+    release_of(program)     the release a compiler program says it is in its own text (`Ver. 5.1(Release11)`: 5.1r11); None
+                            when it does not say
+    compilers(sdk)          [(release, folder)] of every shc.exe under an SDK folder
+    place(release, sdk, own)
+                            the folder of the compiler to run. own is the folder of the repo's tools: its compiler when no
+                            release is named, or the one named is the release it says it is. Else the compiler under sdk
+                            that says it is that release; when none does, the run ends and names those that are there
+
+    python3 tools/common/compiler_scan.py --unit <file.c> <flags file> <sdk> <own>
+                            settled() and place() for build.sh, on two lines: the folder of the compiler, then the flags,
+                            without the flags file's -include (the build writes its own)
+
+Who speaks, the first that does:
+    the unit's header       when it names a release (`@shc <release>`) or a compiler option: the
+                            one candidate. Its data pieces (@data ...) and its + words are the build's, not the compiler's
+    a range                 the narrowest around the address: the one candidate
+    the hints               a guess, so it is tried first and the default after it. A hint answers from its address to the
+                            end its note starts with (`# to <end hex>`, as tools/1-2-baseline/compiler_rules.py writes it),
+                            or for its own address alone. The flags of every hint there join; releases are tried in the
+                            order written. A family alone (`shc`, `codewarrior`) names nothing to compile with
+    nobody                  the default alone
+
+An option replaces the flag it contradicts, in its place: another value of the same option (`-fpu=mixed` for `-fpu=single`),
+its `-no` form or the other way (`-noinline`, `-inline=10`), and `-size`, `-speed`, `-nosize` and `-nospeed` each other.
+`-extra=a=<hex>` is a set of bits and joins the one there (`a=400` and `a=800` are `a=c00`). `-include=` and `-define=` add up.
+Two options of one speaker that contradict each other are refused.
 """
 import os
 import re
@@ -153,3 +193,166 @@ def entry(address=None, cfile=None):
         if inside:
             return min(inside, key=lambda r: r[0])[1]
     return None
+
+
+ADD_UP = ('include', 'define')
+TO = re.compile(r'to\s+([0-9A-Fa-f]{8})\b')
+UNIT = re.compile(r'\s*/\*\s*@unit\s+\S+\s*(.*?)\s*\*/')
+
+
+def _key(option):
+    """What an option is about: its name without the value and without `no`; size and speed are one subject."""
+    name = option.lstrip('-').split('=')[0]
+    if name.startswith('no') and len(name) > 2:
+        name = name[2:]
+    return 'size' if name in ('size', 'speed') else name
+
+
+def _bits(option):
+    """The bits of -extra=a=<hex>, None for any other option."""
+    m = re.match(r'-extra=a=([0-9A-Fa-f]+)$', option)
+    return int(m.group(1), 16) if m else None
+
+
+def _lay(flags, option):
+    """flags (changed in place) with one option laid over them."""
+    key = _key(option)
+    if key in ADD_UP:
+        if option not in flags:
+            flags.append(option)
+        return
+    for i, flag in enumerate(flags):
+        if _key(flag) == key:
+            both = _bits(flag), _bits(option)
+            flags[i] = '-extra=a=%x' % (both[0] | both[1]) if None not in both else option
+            return
+    flags.append(option)
+
+
+def merge(flags, options, whose):
+    """flags with options laid over them, as a new list. Two of the options that contradict each other end the run: the message
+    names both and whose they are."""
+    said = {}
+    for o in options:
+        key = _key(o)
+        other = said.setdefault(key, o)
+        if key not in ADD_UP and other != o and None in (_bits(other), _bits(o)):
+            sys.exit('[ERROR] %s: options %s and %s contradict each other' % (whose, other, o))
+    out = list(flags)
+    for o in options:
+        _lay(out, o)
+    return out
+
+
+def _header(cfile):
+    """(release or None, [compiler options]) of a C unit's first line; (None, []) when it says nothing about the compile."""
+    if cfile is None or not os.path.exists(cfile):
+        return None, []
+    with open(cfile, errors='replace') as fp:
+        m = UNIT.match(fp.readline())
+    release, options = None, []
+    words = iter(m.group(1).split() if m else [])
+    for w in words:
+        if w == '@shc':
+            release = next(words, None)
+            if release is None or release[0] in '-+@':
+                sys.exit('[ERROR] %s: @shc names no release (@shc 5.1r11)' % cfile)
+        elif w.startswith('@'):
+            next(words, None)                       # a data piece and its range: the build's
+        elif not w.startswith('+'):
+            options.append(w)
+    return release, options
+
+
+def candidates(address=None, cfile=None, defaults=(), guesses=True):
+    """[{'compiler', 'release', 'flags', 'from'}]: what to compile the C at address (the unit cfile) with, in the order to try.
+    Without guesses, the hints are not read."""
+    defaults = list(defaults)
+    release, options = _header(cfile)
+    if release or options:
+        return [{'compiler': 'shc', 'release': release, 'flags': merge(defaults, options, cfile), 'from': cfile}]
+    last = {'compiler': 'shc', 'release': None, 'flags': defaults, 'from': 'default'}
+    if address is None:
+        return [last]
+    e = entry(address)
+    if e:
+        shc = e['compiler'] == 'shc'                # code another compiler built is compiled with the repo's own
+        return [{'compiler': e['compiler'], 'release': e['release'] if shc else None,
+                 'flags': merge(defaults, e['options'], e['from']) if shc else defaults, 'from': e['from']}]
+    a = _mirror(address)
+    flags, releases, who = list(defaults), None, []
+    for at, h in hints() if guesses else []:
+        m = TO.match(h['note'])
+        if not (at <= a < _mirror(int(m.group(1), 16)) if m else at == a):
+            continue
+        mine = [o for o in h['options'] if o.startswith('-')]
+        named = [o.split('/')[1] for o in h['options'] if o.startswith('shc/')]
+        if not mine and not named:
+            continue
+        who.append(h['from'])
+        for o in mine:                              # a guess never stops a run: the later hint's flag stands
+            _lay(flags, o)
+        if named:
+            both = [r for r in releases if r in named] if releases else named
+            releases = both or releases + [r for r in named if r not in releases]
+    if not who:
+        return [last]
+    out = [{'compiler': 'shc', 'release': r, 'flags': flags, 'from': ', '.join(who)} for r in releases or [None]]
+    return out if (None, defaults) in [(c['release'], c['flags']) for c in out] else out + [last]
+
+
+def settled(cfile, defaults=()):
+    """{'compiler', 'release', 'flags', 'from'}: what the unit cfile is built and checked with."""
+    start = None
+    if cfile is not None and os.path.exists(cfile):
+        with open(cfile, errors='replace') as fp:
+            m = re.match(r'\s*/\*\s*@unit\s+([0-9A-Fa-f]{8})-', fp.readline())
+        start = int(m.group(1), 16) if m else None
+    return candidates(start, cfile, defaults, guesses=False)[0]
+
+
+SAYS = re.compile(br'Ver\. *(\d+\.\d+)[^()\x00]{0,8}\(Release *(\d+)\)')
+
+
+def release_of(program):
+    """The release a compiler program says it is in its own text, as the tools write it (5.1r11); None when it does not say."""
+    try:
+        with open(program, 'rb') as fp:
+            m = SAYS.search(fp.read())
+    except OSError:
+        return None
+    return '%sr%02d' % (m.group(1).decode(), int(m.group(2))) if m else None
+
+
+def _shc(folder):
+    """The compiler program in a folder, whatever the case of its name; None when it has none."""
+    try:
+        return next((os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.lower() == 'shc.exe'), None)
+    except OSError:
+        return None
+
+
+def compilers(sdk):
+    """[(release or None, folder)] of every shc.exe under sdk."""
+    return [(release_of(_shc(folder)), folder) for folder, _, files in os.walk(sdk) if any(f.lower() == 'shc.exe' for f in files)]
+
+
+def place(release, sdk, own):
+    """The folder of the compiler to run for a release: own (the repo's tools) when none is named or its compiler says it is
+    that release, else the compiler under sdk that does. None there ends the run, naming the releases that are."""
+    if release is None or release_of(_shc(own) or '') == release:
+        return own
+    found = compilers(sdk)
+    for r, folder in found:
+        if r == release:
+            return folder
+    sys.exit('[ERROR] SHC %s is asked for and is not under %s (there: %s)'
+             % (release, sdk, ', '.join(sorted(set(r for r, _ in found if r))) or 'no compiler that says its release'))
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 6 or sys.argv[1] != '--unit':
+        sys.exit(__doc__)
+    with open(sys.argv[3]) as _f:
+        _said = settled(sys.argv[2], [f for f in _f.read().split() if not f.startswith('-include=')])
+    print('%s\n%s' % (place(_said['release'], sys.argv[4], sys.argv[5]), ' '.join(_said['flags'])))

@@ -225,7 +225,7 @@ file boundaries (add them to [`functions.txt`](functions.txt): `F <addr> 0 FUN_<
 `D <addr> 0 data_<addr>` for a data boundary, which is not counted as a function). A unit is one
 original source file: all its functions share literal pools, so it goes in only when all of it
 matches. A unit can sit in a folder of [`src/`](src/) (`src/<dir>/<file>.c`) and name pieces of its own (`@ddata`, `@bdata`); options starting with `+` in the header
-(`+pool32`, `+synth16`, `+r04`, ...) are opt-in layouts and compilers for the files that need them; a unit that asks for none gets the default layout.
+(`+pool32`, `+synth16`, ...) are opt-in layouts for the files that need them; a unit that asks for none gets the default layout.
 [`tools/common/fcmp.py`](tools/common/fcmp.py) and [`tools/7-reduction/permute.py`](tools/7-reduction/permute.py) compare and rewrite a unit function by function. A game with code overlays builds them with
 `bash build_overlays.sh`. The options and overlays are described in [`tools/1-2-baseline/README.md`](tools/1-2-baseline/README.md) and [`tools/overlay/README.md`](tools/overlay/README.md).
 `python3 tools/progress.py` reports the state,
