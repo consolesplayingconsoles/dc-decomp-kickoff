@@ -1,4 +1,4 @@
-/* test_platform.c: template/port/runtime/platform.c, Katana's peripheral API as the port answers it: the pad's record.
+/* test_platform.c: template/port/linux-x86-64/platform.c, Katana's peripheral API as the port answers it: the pad's record.
    Run with the other C tests: make -C tests/c.
 
    The game reads the pad's record (PDS_PERIPHERAL) from pdGetPeripheral. Crazy Taxi's ConvertSwitch tells the pads apart
@@ -31,6 +31,12 @@ void port_vmu_deliver(void) {}
 int main(void)
 {
     struct pds_peripheral *a = pdGetPeripheral(0);
+    /* The Linux executable links its static records below 4 GiB. Check the
+       full pointers before following either 32-bit field in the record. */
+    CHECK((uintptr_t)peripheral_info == a->info, "the device record fits in one console word");
+    CHECK((uintptr_t)peripheral_info[0].product_name == a->name, "the name fits in one console word");
+    if (check_failures)
+        return check_done("test_platform");
     const char *name = (const char *)(uintptr_t)a->name;
     CHECK(a->name != 0, "name: port A's record has a name pointer");
     CHECK(a->name != 0 && strcmp(name, "Dreamcast Controller") == 0, "name: it names the controller, got \"%s\"", a->name ? name : "(null)");

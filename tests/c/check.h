@@ -1,14 +1,15 @@
 /* check.h: what the C tests share. CHECK(condition, "what was wanted ...") prints the file, the line and the message when
    the condition is false, and the test goes on; check_done(name) prints the test's result and is its exit code (0 every
    check passed, 1 one failed). console_map(address, size) maps memory at a console address the runtime's C reads and
-   writes (RAM at 0x8C000000, the registers at 0xA05F8000 ...): on macOS the tests are linked with a small page zero
-   (tests/c/Makefile) so that the low 4 GB can be mapped. */
+   writes (RAM at 0x8C000000, the registers at 0xA05F8000 ...): Apple silicon uses the same translated windows as the port. */
 #ifndef CHECK_H
 #define CHECK_H
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include "port.h"
 
 static int check_failures;
 
@@ -31,9 +32,14 @@ static inline int check_done(const char *name)
 /* maps [address, address + size) zero-filled; exits with 2 (the test could not run) when it cannot */
 static inline void console_map(uintptr_t address, size_t size)
 {
-    uintptr_t page = address & ~(uintptr_t)0xFFF;
-    size_t len = (size + (address - page) + 0xFFF) & ~(size_t)0xFFF;
+    size_t mask = (size_t)getpagesize() - 1;
+    uintptr_t page = address & ~mask;
+    size_t len = (size + (address - page) + mask) & ~mask;
+#if defined(__APPLE__) && defined(__aarch64__)
+    if (mac_map_guest(page, len, -1) == MAP_FAILED) {
+#else
     if (mmap((void *)page, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED) {
+#endif
         perror("console_map");
         _Exit(2);
     }
