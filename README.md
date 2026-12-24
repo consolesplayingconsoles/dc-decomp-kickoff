@@ -103,6 +103,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-08 | [Crazy Taxi (NAOMI)](https://github.com/consolesplayingconsoles/crazy-taxi-naomi-decomp) | ![Crazy Taxi NAOMI progress](https://raw.githubusercontent.com/consolesplayingconsoles/crazy-taxi-naomi-decomp/main/badges/progress.svg) | NAOMI. |  |
 | 2026-12-13 | [Power Stone 2](https://github.com/FrescoFlacko/power-stone-2) |  | Matching C, by FrescoFlacko. |  |
 | 2026-12-20 | [Bangai-O](https://github.com/TimeLincoln/bangaio) | ![Bangai-O progress](https://raw.githubusercontent.com/TimeLincoln/bangaio/main/badges/progress.svg) | By TimeLincoln. Native port for Linux and Windows. |  |
+| 2026-12-22 | [Power Stone](https://github.com/FrescoFlacko/power-stone) |  | Matching C, by FrescoFlacko. |  |
 
 ### In progress 
 
@@ -113,6 +114,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-12 | [Donald Duck: Goin' Quackers](https://github.com/Subarasheese/donald_dc-decomp) | ![Donald Duck progress](https://raw.githubusercontent.com/Subarasheese/donald_dc-decomp/main/badges/progress.svg) |  |  |
 | 2026-12-20 | [Crazy Taxi (NAOMI) for MiSTer](https://gitlab.com/catallo/crazy-taxi-naomi-port) |  | NAOMI, by catallo. Runs natively on the MiSTer. |  |
 | 2026-12-22 | [Crazy Taxi and Crazy Taxi 2](https://github.com/SirGiggles2/crazy-taxi-matching) |  | Matching C, by SirGiggles2. |  |
+| 2026-12-22 | [SoulCalibur](https://github.com/FrescoFlacko/soulcalibur) |  | Matching C, by FrescoFlacko. |  |
 
 ### Experiments
 

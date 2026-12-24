@@ -10,4 +10,6 @@
 | **FrescoFlacko** | Completed the first matching decompilation of a game started with dc-decomp-kickoff: Power Stone 2. |
 | **Ghidra** | The reverse engineering framework used in analysing the games' binaries. |
 | **lhsazevedo** | Completed the first equivalent decompilation of a Dreamcast game, which inspired this project. |
+| **Pimentoso** | Reported that the port's shared runtime compiled only on x86 ([#4](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/pull/4)). |
 | **reshaped** | Completed the first (and the second) matching decompilation of a Dreamcast game, proving it can be done. |
+| **TimeLincoln** | Reported functions whose callers read a register they leave, now caught in step 5 ([#3](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/pull/3)). |

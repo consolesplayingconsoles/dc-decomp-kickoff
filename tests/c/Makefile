@@ -28,7 +28,7 @@ endif
 
 TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/test_bios $(BUILD)/test_vmu $(BUILD)/test_nlib \
          $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica \
-         $(BUILD)/test_sh4
+         $(BUILD)/test_sh4 $(BUILD)/test_hw_fp
 
 .PHONY: test clean
 test: $(TESTS)

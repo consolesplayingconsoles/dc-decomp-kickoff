@@ -37,6 +37,19 @@ static SDL_AudioStream *audio;
 extern volatile int port_host_depth;
 void hw_deliver(void);
 
+/* the game's float rules (round toward zero, small values flushed to zero) for code of the game that runs inside host code:
+   an interrupt handler (hw.c) */
+unsigned port_game_fp_enter(void)
+{
+    unsigned was = _mm_getcsr();
+    _mm_setcsr((was & ~0x6000u) | 0x6000u | 0x8040u);
+    return was;
+}
+void port_game_fp_leave(unsigned was)
+{
+    _mm_setcsr(was);
+}
+
 unsigned port_host_fp_enter(void)
 {
     unsigned game = _mm_getcsr();
