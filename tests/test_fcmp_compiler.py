@@ -31,7 +31,7 @@ class FcmpCompiler(unittest.TestCase):
         for folder, release in (('bin', b'11'), ('old', b'04')):          # the repo's tools, and another compiler in the SDK
             os.makedirs(os.path.join(self.repo, 'sdk', folder))
             with open(os.path.join(self.repo, 'sdk', folder, 'shc.exe'), 'wb') as f:
-                f.write(b'SH SERIES C/C++ Compiler Ver. 5.1(Release' + release + b')')
+                f.write(b'SH SERIES C/C++ Compiler Ver. 9.9(Release' + release + b')')
         with open(os.path.join(self.repo, '.env'), 'w') as f:
             f.write('SDK_PATH="%s/sdk"\n' % self.repo)
         os.mkdir(os.path.join(self.repo, 'src'))
@@ -68,23 +68,23 @@ class FcmpCompiler(unittest.TestCase):
         words, _ = self.ran('-speed -fpu=mixed')
         self.assertIn('-speed', words)
         self.assertNotIn('-size', words)
-        self.assertIn('-fpu=mixed', words)
-        self.assertNotIn('-fpu=single', words, 'one -fpu option reaches the compiler')
+        self.assertNotIn('-fpu=single', words, 'mixed is the compiler\'s own mode: the build\'s -fpu=single is left out')
+        self.assertNotIn('-fpu=mixed', words, 'and the word itself is not a compiler option')
 
     def test_a_ranges_options_count(self):
-        words, _ = self.ran(scan='8c010000 8c020000 shc 5.1r04 -round=zero\n')
+        words, _ = self.ran(scan='8c010000 8c020000 shc 9.9r04 -round=zero\n')
         self.assertIn('-round=zero', words)
         self.assertNotIn('-round=nearest', words)
         self.assertTrue(words[0].endswith('/sdk/old/shc.exe'), 'the range\'s release, got %s' % words[0])
 
     def test_a_release_named_runs_the_compiler_that_says_so(self):
-        words, _ = self.ran('@shc 5.1r04')
+        words, _ = self.ran('@shc 9.9r04')
         self.assertTrue(words and words[0].endswith('/sdk/old/shc.exe'), 'got %s' % words[:1])
         self.assertNotIn('@shc', words)
-        self.assertNotIn('5.1r04', words, 'the release is not handed to the compiler as an option')
+        self.assertNotIn('9.9r04', words, 'the release is not handed to the compiler as an option')
 
     def test_the_release_the_repos_compiler_says_it_is_runs_it(self):
-        words, _ = self.ran('@shc 5.1r11')
+        words, _ = self.ran('@shc 9.9r11')
         self.assertTrue(words and words[0].endswith('/sdk/bin/shc.exe'), 'the repo\'s own compiler, got %s' % words[:1])
 
     def test_another_release_is_refused_by_name(self):

@@ -7,15 +7,19 @@ one place answers: who speaks for the code, and what the flags are once its opti
     who        the unit's header, else a range of compiler_scan.txt, else its hints and then the default, else the default
     header     `@shc <release>` names the release; the header's other words are not compiler options
     hints      a hint answers from its address to the end its note names; flags join, releases are tried in the order written
-    merge      an option replaces the flag it contradicts; `-extra=a=` values join as bits; two that contradict are refused
+    merge      the build's flags and a unit's options as the compiler takes them: what an option leaves out, what a release
+               rejects, the one -extra that counts; two options of a unit that contradict each other are refused
     settled    what the build and the check compile with: the header, a range or the default, never a hint
     release    a compiler program says its own release in its text; the compilers of a repo are those found under its SDK
     place      the folder of the compiler to run: the repo's own unless another release is named; one not there is refused
+    root       DC_SDK_ROOT holds every release, each in a folder named after it
+    verified   a release of the table is its shc.exe and its passes by their bytes; another that says so is refused
     asked      `compiler_scan.py --unit <file> <flags file> <sdk> <tools>`: that folder and the flags on two lines, for build.sh
 
 Every header, range and hint here is made up. No game data, no compiler. Stdlib only.
 """
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -27,8 +31,8 @@ import toolpath  # noqa: E402,F401  (every tools folder on the import path)
 import compiler_scan  # noqa: E402
 
 DEFAULTS = ['-cpu=sh4', '-fpu=single', '-optimize=1', '-size', '-include=src']
-SPEED = ['-cpu=sh4', '-fpu=single', '-optimize=1', '-speed', '-include=src']
-MIXED = ['-cpu=sh4', '-fpu=mixed', '-optimize=1', '-size', '-include=src']
+SPEED = ['-cpu=sh4', '-fpu=single', '-optimize=1', '-include=src', '-speed']
+MIXED = ['-cpu=sh4', '-optimize=1', '-size', '-include=src']
 TO = '   # to 8c020000: find 3\n'
 A = 0x0C010000
 
@@ -160,12 +164,13 @@ class Settled(Repo):
         self.assertEqual((got['release'], got['flags']), (None, DEFAULTS), 'no @unit line: no address of its own to look up')
 
 
-R11 = b'SH SERIES C/C++ Compiler Ver. 5.1(Release11)'
-R04 = b'SH SERIES C/C++ Compiler Ver. 5.1(Release04)'
+R11 = b'SH SERIES C/C++ Compiler Ver. 9.9(Release11)'
+R04 = b'SH SERIES C/C++ Compiler Ver. 9.9(Release04)'
 
 
 class Sdk(Repo):
-    """A made-up SDK: the repo's tools in sdk/bin (release 11), another compiler in sdk/old (release 4)."""
+    """A made-up SDK: the repo's tools in sdk/bin, another compiler in sdk/old. Their releases are made up too (9.9), so
+    no table of real releases knows them."""
     def setUp(self):
         Repo.setUp(self)
         for folder, says in (('sdk/bin', R11), ('sdk/old', R04)):
@@ -176,8 +181,8 @@ class Sdk(Repo):
 
 class Release(Sdk):
     def test_the_release_is_read_from_the_programs_text(self):
-        self.assertEqual(compiler_scan.release_of('sdk/bin/SHC.EXE'), '5.1r11')
-        self.assertEqual(compiler_scan.release_of('sdk/old/SHC.EXE'), '5.1r04')
+        self.assertEqual(compiler_scan.release_of('sdk/bin/SHC.EXE'), '9.9r11')
+        self.assertEqual(compiler_scan.release_of('sdk/old/SHC.EXE'), '9.9r04')
         with open('x.exe', 'wb') as f:
             f.write(b'SH SERIES C Compiler Ver. 5.0(Release10)')
         self.assertEqual(compiler_scan.release_of('x.exe'), '5.0r10')
@@ -190,7 +195,7 @@ class Release(Sdk):
 
     def test_the_compilers_of_an_sdk_are_those_found_under_it(self):
         self.assertEqual(sorted(compiler_scan.compilers('sdk')),
-                         [('5.1r04', os.path.join('sdk', 'old')), ('5.1r11', os.path.join('sdk', 'bin'))])
+                         [('9.9r04', os.path.join('sdk', 'old')), ('9.9r11', os.path.join('sdk', 'bin'))])
 
 
 class Place(Sdk):
@@ -198,16 +203,134 @@ class Place(Sdk):
         self.assertEqual(compiler_scan.place(None, 'sdk', 'sdk/bin'), 'sdk/bin')
 
     def test_the_release_the_repos_own_says_it_is_is_the_repos_own(self):
-        self.assertEqual(compiler_scan.place('5.1r11', 'sdk', 'sdk/bin'), 'sdk/bin')
+        self.assertEqual(compiler_scan.place('9.9r11', 'sdk', 'sdk/bin'), 'sdk/bin')
 
     def test_another_release_is_found_under_the_sdk(self):
-        self.assertEqual(compiler_scan.place('5.1r04', 'sdk', 'sdk/bin'), os.path.join('sdk', 'old'))
+        self.assertEqual(compiler_scan.place('9.9r04', 'sdk', 'sdk/bin'), os.path.join('sdk', 'old'))
 
     def test_a_release_that_is_not_there_is_refused_with_those_that_are(self):
         with self.assertRaises(SystemExit) as stop:
             compiler_scan.place('5.0r26', 'sdk', 'sdk/bin')
-        for word in ('5.0r26', '5.1r04', '5.1r11'):
+        for word in ('5.0r26', '9.9r04', '9.9r11'):
             self.assertIn(word, str(stop.exception))
+
+
+class Root(Sdk):
+    """DC_SDK_ROOT: one folder that holds every release, each in a folder named after it."""
+    def release(self, folder, says=b'SH SERIES C/C++ Compiler Ver. 9.9(Release26)'):
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'shc.exe'), 'wb') as f:
+            f.write(says)
+
+    def test_a_release_is_found_in_its_named_folder(self):
+        for name in ('shc-v9.9r26', 'shc-v9.9r26-dl', 'katana-r9-shc-v9.9r26'):
+            shutil.rmtree('all', True)
+            self.release(os.path.join('all', name, 'bin'))
+            self.assertEqual(compiler_scan.place('9.9r26', 'sdk', 'sdk/bin', 'all'), os.path.join('all', name, 'bin'))
+
+    def test_the_folder_is_read_from_the_environment_or_the_env_file(self):
+        self.release(os.path.join('all', 'shc-v9.9r26', 'bin'))
+        was = os.environ.pop('DC_SDK_ROOT', None)
+        self.addCleanup(lambda: os.environ.__setitem__('DC_SDK_ROOT', was) if was is not None else os.environ.pop('DC_SDK_ROOT', None))
+        with open('.env', 'w') as f:
+            f.write('SDK_PATH="x"\nDC_SDK_ROOT="all"\n')
+        self.assertEqual(compiler_scan.place('9.9r26', 'sdk', 'sdk/bin'), os.path.join('all', 'shc-v9.9r26', 'bin'))
+        os.environ['DC_SDK_ROOT'] = 'elsewhere'
+        with self.assertRaises(SystemExit, msg='the environment wins over the file'):
+            compiler_scan.place('9.9r26', 'sdk', 'sdk/bin')
+
+    def test_a_folder_named_for_a_release_that_holds_another_is_not_it(self):
+        self.release(os.path.join('all', 'shc-v9.9r26', 'bin'), b'SH SERIES C/C++ Compiler Ver. 9.9(Release27)')
+        with self.assertRaises(SystemExit):
+            compiler_scan.place('9.9r26', 'sdk', 'sdk/bin', 'all')
+
+
+class Verified(Sdk):
+    """A release of the table is its shc.exe and its passes, by their bytes."""
+    def setUp(self):
+        Sdk.setUp(self)
+        for name in compiler_scan.PASSES:
+            with open(os.path.join('sdk', 'old', name + '.exe'), 'wb') as f:
+                f.write(b'pass ' + name.encode())
+        was = dict(compiler_scan.RELEASES)
+        self.addCleanup(lambda: (compiler_scan.RELEASES.clear(), compiler_scan.RELEASES.update(was)))
+        compiler_scan.RELEASES['9.9r04'] = ('made up', compiler_scan._sha('sdk/old/SHC.EXE'),
+                                            compiler_scan.passes_digest('sdk/old', '9.9r04'), (), ())
+
+    def test_the_tables_releases_are_the_eleven(self):
+        self.assertEqual(sorted(r for r in compiler_scan.RELEASES if not r.startswith('9.9')),
+                         ['5.0r10', '5.0r26', '5.0r28', '5.0r31', '5.0r32', '5.1r01', '5.1r03', '5.1r04', '5.1r08', '5.1r11', '5.1r13'])
+
+    def test_the_releases_own_bytes_are_taken(self):
+        self.assertEqual(compiler_scan.place('9.9r04', 'sdk', 'sdk/bin'), os.path.join('sdk', 'old'))
+
+    def test_another_shc_exe_that_says_the_release_is_refused(self):
+        with open('sdk/old/SHC.EXE', 'ab') as f:
+            f.write(b'patched')
+        with self.assertRaises(SystemExit) as stop:
+            compiler_scan.place('9.9r04', 'sdk', 'sdk/bin')
+        self.assertIn('shc.exe', str(stop.exception).lower())
+
+    def test_a_pass_of_another_release_beside_it_is_refused(self):
+        with open('sdk/old/shcgen.exe', 'wb') as f:
+            f.write(b'the code generator of another release')
+        with self.assertRaises(SystemExit) as stop:
+            compiler_scan.place('9.9r04', 'sdk', 'sdk/bin')
+        self.assertIn('passes', str(stop.exception))
+
+    def test_a_release_the_table_does_not_have_is_taken_at_its_word(self):
+        self.assertEqual(compiler_scan.place('9.9r11', 'sdk', 'sdk/old'), os.path.join('sdk', 'bin'))
+
+
+class Table(Sdk):
+    """What is known of each release is data: a table beside the script, one row per release."""
+    def table(self, *rows):
+        with open('t.tsv', 'w') as f:
+            f.write('# release\tversion text\tshc.exe\tpasses\twithout\trejects\n' + ''.join('\t'.join(r) + '\n' for r in rows))
+        return compiler_scan.releases('t.tsv')
+
+    def test_a_row_is_a_release(self):
+        got = self.table(('9.9r04', 'Ver. 9.9(Release04)', 'aa', 'bb', '-', '-'))
+        self.assertEqual(got, {'9.9r04': ('Ver. 9.9(Release04)', 'aa', 'bb', (), ())})
+
+    def test_a_row_names_the_passes_the_release_ships_without_and_the_options_it_rejects(self):
+        got = self.table(('9.9r10', 'text', 'aa', 'bb', 'shcpp,shcprep', '-round=nearest,-x'))
+        self.assertEqual(got['9.9r10'][3:], (('shcpp', 'shcprep'), ('-round=nearest', '-x')))
+
+    def test_the_table_beside_the_script_is_the_one_read(self):
+        path = os.path.join(os.path.dirname(compiler_scan.__file__), 'shc-releases.tsv')
+        self.assertEqual(compiler_scan.releases(path), compiler_scan.RELEASES)
+
+    def test_the_script_holds_no_release_of_its_own(self):
+        with open(compiler_scan.__file__.replace('.pyc', '.py')) as f:
+            text = f.read()
+        self.assertIsNone(re.search(r"[0-9a-f]{64}", text), 'a checksum belongs in the table')
+        self.assertNotIn("'5.0r10'", text, 'what one release does belongs in its row')
+
+    def test_an_option_a_release_rejects_is_left_out(self):
+        compiler_scan.RELEASES['9.9r04'] = ('made up', 'aa', 'bb', (), ('-optimize=1',))
+        self.addCleanup(compiler_scan.RELEASES.pop, '9.9r04')
+        self.assertEqual(compiler_scan.merge(DEFAULTS, [], 'u', release='9.9r04'), [f for f in DEFAULTS if f != '-optimize=1'])
+
+    def test_a_rejected_name_ending_in_equals_leaves_out_every_value_of_it(self):
+        compiler_scan.RELEASES['9.9r04'] = ('made up', 'aa', 'bb', (), ('-fpu=',))
+        self.addCleanup(compiler_scan.RELEASES.pop, '9.9r04')
+        self.assertEqual(compiler_scan.merge(DEFAULTS, ['-fpu=double'], 'u', release='9.9r04'),
+                         [f for f in DEFAULTS if f != '-fpu=single'], 'the build\'s value and the unit\'s are both left out')
+
+    def test_release_5_0r10_takes_no_fpu_and_no_round_option(self):
+        got = compiler_scan.merge(['-cpu=sh4', '-fpu=single', '-round=nearest', '-size'], ['-round=zero'], 'u', release='5.0r10')
+        self.assertEqual(got, ['-cpu=sh4', '-size'])
+
+    def test_a_pass_a_release_ships_without_is_not_asked_of_it(self):
+        compiler_scan.RELEASES['9.9r04'] = ('made up', 'aa', 'bb', ('shcpp',), ())
+        self.addCleanup(compiler_scan.RELEASES.pop, '9.9r04')
+        for name in compiler_scan.PASSES:
+            with open(os.path.join('sdk', 'old', name + '.exe'), 'wb') as f:
+                f.write(b'pass')
+        whole = compiler_scan.passes_digest('sdk/old', '9.9r04')
+        os.remove('sdk/old/shcpp.exe')
+        self.assertEqual(compiler_scan.passes_digest('sdk/old', '9.9r04'), whole)
 
 
 class Asked(Sdk):
@@ -227,7 +350,7 @@ class Asked(Sdk):
                          'the flags file\'s -include is the build\'s to write')
 
     def test_a_release_and_an_option(self):
-        code, lines = self.ask(self.unit('@shc 5.1r04 -speed @data 0C020000-0C020010'))
+        code, lines = self.ask(self.unit('@shc 9.9r04 -speed @data 0C020000-0C020010'))
         self.assertEqual((code, lines[0], lines[1]), (0, os.path.join('sdk', 'old'), '-cpu=sh4 -fpu=single -optimize=1 -speed'))
 
     def test_a_release_that_is_not_there_is_an_error_exit(self):
@@ -242,17 +365,22 @@ class Asked(Sdk):
 
 
 class Merge(unittest.TestCase):
-    def merged(self, *options):
-        return compiler_scan.merge(DEFAULTS, list(options), 'a made-up unit')
+    def merged(self, *options, **more):
+        return compiler_scan.merge(DEFAULTS, list(options), 'a made-up unit', **more)
 
-    def test_a_value_replaces_the_default_value_in_place(self):
-        self.assertEqual(self.merged('-fpu=mixed'), MIXED)
-
-    def test_speed_replaces_size(self):
+    def test_speed_leaves_size_out(self):
         self.assertEqual(self.merged('-speed'), SPEED)
 
-    def test_nosize_replaces_size(self):
-        self.assertEqual(self.merged('-nosize'), ['-cpu=sh4', '-fpu=single', '-optimize=1', '-nosize', '-include=src'])
+    def test_nosize_leaves_size_out_and_is_not_passed(self):
+        self.assertEqual(self.merged('-nosize'), ['-cpu=sh4', '-fpu=single', '-optimize=1', '-include=src'],
+                         'the compiler has no -nosize: the word means no -size')
+
+    def test_fpu_mixed_leaves_fpu_single_out_and_is_not_passed(self):
+        self.assertEqual(self.merged('-fpu=mixed'), MIXED, 'mixed is the compiler\'s own mode with no -fpu option')
+
+    def test_another_value_goes_after_the_builds_and_the_last_counts(self):
+        self.assertEqual(self.merged('-fpu=double'), DEFAULTS + ['-fpu=double'], 'the compiler takes the last one')
+        self.assertEqual(self.merged('-optimize=0'), DEFAULTS + ['-optimize=0'])
 
     def test_a_new_option_goes_last(self):
         self.assertEqual(self.merged('-noinline'), DEFAULTS + ['-noinline'])
@@ -260,22 +388,33 @@ class Merge(unittest.TestCase):
     def test_an_option_already_there_is_not_written_twice(self):
         self.assertEqual(self.merged('-size'), DEFAULTS)
 
-    def test_extra_values_join_as_bits(self):
-        self.assertEqual(compiler_scan.merge(DEFAULTS + ['-extra=a=400'], ['-extra=a=800'], 'u'), DEFAULTS + ['-extra=a=c00'])
-        self.assertEqual(self.merged('-extra=a=400', '-extra=a=1800'), DEFAULTS + ['-extra=a=1c00'])
+    def test_round_zero_leaves_round_nearest_out(self):
+        got = compiler_scan.merge(DEFAULTS + ['-round=nearest'], ['-round=zero'], 'u')
+        self.assertEqual(got, DEFAULTS + ['-round=zero'])
 
-    def test_noextra_replaces_extra_from_below(self):
-        self.assertEqual(compiler_scan.merge(DEFAULTS + ['-extra=a=400'], ['-noextra'], 'u'), DEFAULTS + ['-noextra'])
+    def test_cpu_sh3_leaves_out_what_only_the_sh4_takes(self):
+        got = compiler_scan.merge(['-cpu=sh4', '-fpu=single', '-division=cpu', '-round=nearest', '-size'], ['-cpu=sh3'], 'u')
+        self.assertEqual(got, ['-size', '-cpu=sh3'])
 
-    def test_no_and_its_option_replace_each_other(self):
-        self.assertEqual(compiler_scan.merge(DEFAULTS + ['-noinline'], ['-inline=10'], 'u'), DEFAULTS + ['-inline=10'])
+    def test_release_5_0r10_does_not_take_round_nearest(self):
+        got = compiler_scan.merge(['-cpu=sh4', '-round=nearest'], [], 'u', release='5.0r10')
+        self.assertEqual(got, ['-cpu=sh4'])
+        self.assertEqual(compiler_scan.merge(['-cpu=sh4', '-round=nearest'], [], 'u', release='5.1r04'), ['-cpu=sh4', '-round=nearest'])
+
+    def test_the_units_extra_is_the_one_that_counts(self):
+        self.assertEqual(compiler_scan.merge(DEFAULTS + ['-extra=a=800'], ['-extra=a=400'], 'u'), DEFAULTS + ['-extra=a=400'],
+                         'the compiler keeps only the last -extra: a unit that wants both bits writes a=c00')
+
+    def test_noextra_leaves_every_extra_out_and_is_not_passed(self):
+        self.assertEqual(compiler_scan.merge(DEFAULTS + ['-extra=a=400'], ['-noextra'], 'u'), DEFAULTS)
 
     def test_includes_and_defines_add_up(self):
         more = ['-include=sdk', '-define=A=1', '-define=B=2']
         self.assertEqual(self.merged(*more), DEFAULTS + more)
 
-    def test_two_options_that_contradict_are_refused_and_named(self):
-        pairs = (('-speed', '-size'), ('-fpu=single', '-fpu=double'), ('-noextra', '-extra=a=400'), ('-inline=10', '-noinline'))
+    def test_two_options_of_a_unit_that_contradict_are_refused_and_named(self):
+        pairs = (('-speed', '-size'), ('-fpu=single', '-fpu=double'), ('-noextra', '-extra=a=400'), ('-inline=10', '-noinline'),
+                 ('-extra=a=400', '-extra=a=800'))
         for pair in pairs:
             with self.assertRaises(SystemExit, msg='%s with %s' % pair) as stop:
                 self.merged(*pair)

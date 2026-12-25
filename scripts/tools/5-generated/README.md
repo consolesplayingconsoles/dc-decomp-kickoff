@@ -133,7 +133,7 @@ written down (what differs) for later; move on.
 Notes:
 
 - Options starting with `+` in an `@unit` header go to `fill.py` or `build.sh` (the original's literal-pool layout: `+pool32`, `+pool00`,
-  `+tail0900`, `+poolafter=`, `+synth16`; another `shc` flag set: `+<x>flags`; another `shc` release: `@shc <release>`, the compiler under `SDK_PATH` that says it is that release;
+  `+tail0900`, `+poolafter=`, `+synth16`; another `shc` flag set: `+<x>flags`; another `shc` release: `@shc <release>`, found in `DC_SDK_ROOT` or under `SDK_PATH`;
   `@ddata`/`@bdata` pieces; a unit in a folder of `src/`), the others to `shc`. A unit that asks for none gets the default layout. What each is
   for: [`tools/1-2-baseline/README.md`](../1-2-baseline/README.md). `python3 tools/common/fcmp.py src/<file>.c [function ...] -v` compares a file function by
   function; `python3 tools/5-generated/permute.py src/<file>.c <function>` tries rewrites that keep the meaning.

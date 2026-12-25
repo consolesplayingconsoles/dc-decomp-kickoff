@@ -164,7 +164,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | path | what |
 |---|---|
 | [setup.sh](setup.sh) | Extract and verify your executable, generate [asm/](asm/), [text-map/](text-map/) and [model-map/](model-map/) |
-| [.env.sample](.env.sample) | Each key of `.env` with a comment line and no real data (`SDK_PATH`, `SERIAL_DEBUG`) |
+| [.env.sample](.env.sample) | Each key of `.env` with a comment line and no real data (`SDK_PATH`, `DC_SDK_ROOT`, `SERIAL_DEBUG`) |
 | [Makefile](Makefile) | The build commands: `make setup`, `make`, `make c`, `make disc`, `make progress` |
 | [build.sh](build.sh) | Assemble, link, convert, compare with your original |
 | [disc.sh](disc.sh) | Build a playable disc image of your version (files you put under `disc/`) |

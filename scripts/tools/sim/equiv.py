@@ -120,37 +120,52 @@ def sdk_env(release=None):
     sys.exit('[ERROR] no shc.exe under %s' % sdk)
 
 
+def compiler_at(release):
+    """(the folder of the compiler to run as the container that compiles sees it, the docker arguments that mount what holds it).
+    SDK_PATH is mounted at /sdk; a release found in the folder of releases (DC_SDK_ROOT) is under /sdkroot."""
+    import compiler_scan
+    sdk, rel = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    mounts = ['-v', root + ':/sdkroot:ro'] if root else []
+    folder = os.path.abspath(compiler_scan.place(release, sdk, os.path.join(sdk, rel)))
+    if (folder + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(folder, sdk).replace(os.sep, '/'), mounts
+    return '/sdkroot/' + os.path.relpath(folder, root).replace(os.sep, '/'), mounts
+
+
 def compiler_path(cfile):
     """the file as the compiler is handed it: its path inside the repo, with the compiler's separators. A file may live in
     src/ or under sdk/ (tools/common/layout.py)"""
     return os.path.relpath(cfile).replace(os.sep, '\\')
 
 
-def shc_call(cfile, me, rel, obj, *extra, flags=None):
+def shc_call(cfile, me, rel, obj, *extra, flags=None, at=None):
     """(the lines of the compiler's command file, the command that runs it). The compiler stops with "Command parameter buffer
     overflow" on a long command line, and the file's path is in it twice, so the source, the output and every option go in a
     -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file.
-    rel: the compiler's folder under the SDK; flags: the flags to compile with, the check's own when not given (compile_with)."""
+    rel: the compiler's folder under the SDK, or at: its folder as the container sees it (compiler_at); flags: the flags to
+    compile with, the check's own when not given (compile_with)."""
     lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + (FLAGS.split() if flags is None else list(flags))
-    return lines, 'wibo "/sdk/%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (rel, me)
+    return lines, 'wibo "%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (at or '/sdk/' + rel, me)
 
 
 def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
     release, flags = compile_with(cfile)
-    crel = sdk_env(release)[1]      # the compiler alone may be another release's: the assembler and the linker are the repo's
+    at, mounts = compiler_at(release)      # the compiler alone may be another release's: the assembler and the linker are the repo's
     stem = os.path.splitext(os.path.basename(cfile))[0]
     os.makedirs('build/equiv', exist_ok=True)
-    tw = 'Z:' + ('/sdk/' + crel).replace('/', '\\')
+    tw = 'Z:' + at.replace('/', '\\')
     me = '%s.%d' % (stem, os.getpid())      # the compiler's temp folder and the logs are per run: compiles may run side by side
     sub = ['elf', 'start P(%08X)' % SCRATCH, 'output build\\equiv\\%s.elf' % stem,
            'print build\\equiv\\%s.map' % stem, 'input build\\equiv\\%s.obj' % stem]
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
-    lines, shc = shc_call(cfile, me, crel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
-                          flags=flags)
+    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
+                          flags=flags, at=at)
     open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
     first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
              '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))
@@ -162,7 +177,7 @@ def compile_link(cfile, defines):
              'wibo "/sdk/%s/elf2bin.exe" -s %08X "build\\equiv\\%s.elf" "build\\equiv\\%s.bin" > build/equiv/%s.elf2bin.log 2>&1 || true; '
              'rm -rf build/tmp/%s'
              % (rel, stem, me, rel, SCRATCH, stem, stem, me, me))
-    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro', '-v', os.getcwd() + ':/app', '-w', '/app',
+    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + mounts + ['-v', os.getcwd() + ':/app', '-w', '/app',
                         '-e', 'TW=' + tw, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', steps],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if r.returncode:

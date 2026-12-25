@@ -517,7 +517,8 @@ def docker(script):
     import subprocess
     sdk, rel = equiv.sdk_env()
     tw = 'Z:' + ('/sdk/' + rel).replace('/', '\\')
-    return subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro', '-v', os.getcwd() + ':/app', '-w', '/app',
+    mounts = equiv.compiler_at(None)[1]                 # the folder of releases, for a file compiled with another one
+    return subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + mounts + ['-v', os.getcwd() + ':/app', '-w', '/app',
                            '-e', 'TW=' + tw, '-e', 'REL=' + rel, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', script],
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
@@ -530,21 +531,24 @@ shc_run() {
   n=0; for a in "$@"; do n=$((n + ${#a} + 1)); done
   if [ $n -gt 200 ]; then
     printf '%s\n' "$@" > build/tmp/$me/shc.sub
-    wibo "/sdk/$REL/shc.exe" -subcommand="build\\tmp\\$me\\shc.sub"
+    wibo "$C/shc.exe" -subcommand="build\\tmp\\$me\\shc.sub"
   else
-    wibo "/sdk/$REL/shc.exe" "$@"
+    wibo "$C/shc.exe" "$@"
   fi
 }
 export -f shc_run
 one() {
   s=$1; me=cb.$s
   mkdir -p build/tmp/$me
+  # the compiler and the flags: the build's, or the file's own (build/cbuild/set/<file>: its compiler's folder, its flags, its flags without the optimizer's)
+  C="/sdk/$REL"; CW="$TW"; F="$FLAGS"; FP="$FLAGS_PLAIN"
+  if [ -f build/cbuild/set/$s ]; then { read -r C; read -r F; read -r FP; } < build/cbuild/set/$s; CW="Z:$(printf "%s" "$C" | tr / "\\\\")"; fi
   if grep -q '#pragma inline_asm' build/cbuild/src/$s.c; then
-    if SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -code=asm -object="build\\cbuild\\$OBJD\\$s.s" ${FLAGS_PLAIN:-$FLAGS} > build/cbuild/log/$s.log 2>&1 && wibo "/sdk/$REL/asmsh.exe" "build\\cbuild\\$OBJD\\$s.s" -object="build\\cbuild\\$OBJD\\$s.obj" -cpu=sh4 -endian=little >> build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log; else echo "FAIL $s"; fi
+    if SHC_LIB="$CW" SHC_INC="$CW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -code=asm -object="build\\cbuild\\$OBJD\\$s.s" ${FP:-$F} > build/cbuild/log/$s.log 2>&1 && wibo "/sdk/$REL/asmsh.exe" "build\\cbuild\\$OBJD\\$s.s" -object="build\\cbuild\\$OBJD\\$s.obj" -cpu=sh4 -endian=little >> build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log; else echo "FAIL $s"; fi
     rm -rf build/tmp/$me; return
   fi
-  if SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -object="build\\cbuild\\$OBJD\\$s.obj" $FLAGS > build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log
-  elif [ -n "$FLAGS_PLAIN" ] && SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -object="build\\cbuild\\$OBJD\\$s.obj" $FLAGS_PLAIN > build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log; echo "PLAIN $s"
+  if SHC_LIB="$CW" SHC_INC="$CW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -object="build\\cbuild\\$OBJD\\$s.obj" $F > build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log
+  elif [ -n "$FP" ] && SHC_LIB="$CW" SHC_INC="$CW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -object="build\\cbuild\\$OBJD\\$s.obj" $FP > build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log; echo "PLAIN $s"
   else echo "FAIL $s"; fi
   rm -rf build/tmp/$me
 }
@@ -559,6 +563,36 @@ if [ "$PIECES" = 1 ]; then
 fi
 cat $LIST | xargs -P 2 -I{} bash -c 'one {}'
 '''
+
+
+def own_setting(stem):
+    """Whether the file's header or its range says what it is compiled with (tools/common/compiler_scan.py, settled): it is then
+    built that way, as it was checked, and never merged with other files."""
+    import compiler_scan
+    return compiler_scan.settled('%s/src/%s.c' % (OUT, stem))['from'] != 'default'
+
+
+def settings(stems, flags, plain=''):
+    """{file: (its compiler's folder as the container sees it, its flags, its flags without the optimizer's)} of the files that are not
+    compiled as every other: the header's release and options, else the range's, laid over the build's flags."""
+    import compiler_scan
+    import equiv
+    out = {}
+    for s_ in stems:
+        path = '%s/src/%s.c' % (OUT, s_)
+        said = compiler_scan.settled(path, flags.split())
+        if said['from'] != 'default':
+            out[s_] = (equiv.compiler_at(said['release'])[0], ' '.join(said['flags']),
+                       ' '.join(compiler_scan.settled(path, plain.split())['flags']) if plain else '')
+    return out
+
+
+def write_settings(own):
+    """build/cbuild/set/<file> for each file of settings(), three lines, for the compile step; the folder holds nothing else."""
+    shutil.rmtree(OUT + '/set', ignore_errors=True)
+    os.makedirs(OUT + '/set')
+    for s_, lines in own.items():
+        open('%s/set/%s' % (OUT, s_), 'w').write('\n'.join(lines) + '\n')
 
 
 def compile_all(stems=None, objd='obj', flags_edit=None):
@@ -584,10 +618,13 @@ def compile_all(stems=None, objd='obj', flags_edit=None):
     # every part again for each margin it tried.
     dest = '%s/%s' % (OUT, objd)
     tools = buildcache.tools_hash(*equiv.sdk_env())       # the compiler, its own headers
+    own = settings(stems, flags, plain)                   # the files compiled another way, as they were checked
+    write_settings(own)
     keys = {}
     for s_ in stems:
         text = open('%s/src/%s.c' % (OUT, s_), 'rb').read()
-        keys[s_] = buildcache.key(text, flags + '\0' + plain, tools + buildcache.includes_hash(text, [OUT + '/src', 'src']), COMPILE, name=s_)
+        mine = '\0'.join(own[s_]) if s_ in own else flags + '\0' + plain
+        keys[s_] = buildcache.key(text, mine, tools + buildcache.includes_hash(text, [OUT + '/src', 'src']), COMPILE, name=s_)
     todo = [s_ for s_ in stems if not buildcache.restore(keys[s_], dest, s_)]
     pkeys = {}
     if all_:                                     # the pieces (assembly files) are keyed by their text alone
@@ -707,7 +744,7 @@ def unity():
     for s in stems:
         t = open('%s/src_files/%s.c' % (OUT, s), errors='replace').read()
         sg = u_sigs(t)
-        if s in near or not s.startswith('gen_') or re.search(r'^\s*#\s*(define|pragma)|^typedef|^static|^struct', t, re.M) or any(len(v) > 1 for v in sg.values()):
+        if s in near or not s.startswith('gen_') or own_setting(s) or re.search(r'^\s*#\s*(define|pragma)|^typedef|^static|^struct', t, re.M) or any(len(v) > 1 for v in sg.values()):
             units[s] = [s]
             continue
         # the newest of the open units that has room and agrees with the file's declarations takes it; a unit that falls

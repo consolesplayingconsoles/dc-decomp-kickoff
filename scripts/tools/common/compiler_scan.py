@@ -52,8 +52,14 @@ check:
     compilers(sdk)          [(release, folder)] of every shc.exe under an SDK folder
     place(release, sdk, own)
                             the folder of the compiler to run. own is the folder of the repo's tools: its compiler when no
-                            release is named, or the one named is the release it says it is. Else the compiler under sdk
+                            release is named, or the one named is the release it says it is. Else the release's folder in
+                            DC_SDK_ROOT (environment or .env: one folder that holds every release, each as
+                            shc-v<release>, shc-v<release>-dl or katana-r9-shc-v<release>), else the compiler under sdk
                             that says it is that release; when none does, the run ends and names those that are there
+    verified(folder, release)
+                            SHC is a driver: shc.exe runs the compiler's passes beside it. A release of shc-releases.tsv,
+                            beside this file, is its shc.exe and its passes by their SHA-256; a folder that says it is one
+                            and holds other bytes ends the run. A release the table does not have is taken at its word
 
     python3 tools/common/compiler_scan.py --unit <file.c> <flags file> <sdk> <own>
                             settled() and place() for build.sh, on two lines: the folder of the compiler, then the flags,
@@ -69,11 +75,20 @@ Who speaks, the first that does:
                             order written. A family alone (`shc`, `codewarrior`) names nothing to compile with
     nobody                  the default alone
 
-An option replaces the flag it contradicts, in its place: another value of the same option (`-fpu=mixed` for `-fpu=single`),
-its `-no` form or the other way (`-noinline`, `-inline=10`), and `-size`, `-speed`, `-nosize` and `-nospeed` each other.
-`-extra=a=<hex>` is a set of bits and joins the one there (`a=400` and `a=800` are `a=c00`). `-include=` and `-define=` add up.
-Two options of one speaker that contradict each other are refused.
+The flags the compiler is run with are the build's own, then the unit's options, as SHC takes them (FrescoFlacko's rules,
+from the Power Stone, Power Stone 2 and SoulCalibur matching decomps):
+    -speed                  leaves -size out
+    -nosize, -fpu=mixed     leave -size, -fpu=single out and are not passed: they name the compiler's own mode with no option
+    -round=zero             leaves -round=nearest out
+    -cpu=sh3                leaves out what only the SH-4 takes: -cpu=sh4, -fpu=single, -division=cpu, -round=nearest
+    -extra=...              the compiler keeps only the last one: a unit's replaces the build's, and a unit that wants two
+                            bits writes them as one (`a=400` and `a=800`: `a=c00`). -noextra leaves every one out
+    another value           goes after the build's (`-fpu=double`, `-optimize=0`): the compiler takes the last
+    a release               is not given an option it does not take (the rejects of its row in shc-releases.tsv)
+Nothing is written twice. Two options of one speaker that contradict each other are refused. The flags of several hints are
+joined first, `-extra=a=` values as the bits they are.
 """
+import hashlib
 import os
 import re
 import sys
@@ -229,18 +244,35 @@ def _lay(flags, option):
     flags.append(option)
 
 
-def merge(flags, options, whose):
-    """flags with options laid over them, as a new list. Two of the options that contradict each other end the run: the message
-    names both and whose they are."""
+def merge(flags, options, whose, release=None):
+    """The flags the compiler is run with: flags (the build's own), then options (a unit's, a range's), as SHC takes them for
+    this release. Two of the options that contradict each other end the run: the message names both and whose they are."""
     said = {}
     for o in options:
         key = _key(o)
         other = said.setdefault(key, o)
-        if key not in ADD_UP and other != o and None in (_bits(other), _bits(o)):
+        if key not in ADD_UP and other != o:
             sys.exit('[ERROR] %s: options %s and %s contradict each other' % (whose, other, o))
-    out = list(flags)
-    for o in options:
-        _lay(out, o)
+    both = list(flags) + list(options)
+    extras = [f for f in both if f.startswith('-extra=')]
+    out = []
+    for f in both:
+        if '-cpu=sh3' in both and f in ('-cpu=sh4', '-fpu=single', '-division=cpu', '-round=nearest'):
+            continue
+        if any(f == r or (r.endswith('=') and f.startswith(r)) for r in RELEASES.get(release, ('', '', '', (), ()))[4]):
+            continue
+        if '-fpu=mixed' in both and f in ('-fpu=single', '-fpu=mixed'):
+            continue
+        if '-nosize' in both and f in ('-size', '-nosize'):
+            continue
+        if '-speed' in both and f == '-size':
+            continue
+        if '-round=zero' in both and f == '-round=nearest':
+            continue
+        if f == '-noextra' or (f.startswith('-extra=') and ('-noextra' in both or f is not extras[-1])):
+            continue
+        if f not in out:
+            out.append(f)
     return out
 
 
@@ -270,7 +302,7 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
     defaults = list(defaults)
     release, options = _header(cfile)
     if release or options:
-        return [{'compiler': 'shc', 'release': release, 'flags': merge(defaults, options, cfile), 'from': cfile}]
+        return [{'compiler': 'shc', 'release': release, 'flags': merge(defaults, options, cfile, release), 'from': cfile}]
     last = {'compiler': 'shc', 'release': None, 'flags': defaults, 'from': 'default'}
     if address is None:
         return [last]
@@ -278,9 +310,9 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
     if e:
         shc = e['compiler'] == 'shc'                # code another compiler built is compiled with the repo's own
         return [{'compiler': e['compiler'], 'release': e['release'] if shc else None,
-                 'flags': merge(defaults, e['options'], e['from']) if shc else defaults, 'from': e['from']}]
+                 'flags': merge(defaults, e['options'], e['from'], e['release']) if shc else defaults, 'from': e['from']}]
     a = _mirror(address)
-    flags, releases, who = list(defaults), None, []
+    joined, releases, who = [], None, []
     for at, h in hints() if guesses else []:
         m = TO.match(h['note'])
         if not (at <= a < _mirror(int(m.group(1), 16)) if m else at == a):
@@ -291,13 +323,14 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
             continue
         who.append(h['from'])
         for o in mine:                              # a guess never stops a run: the later hint's flag stands
-            _lay(flags, o)
+            _lay(joined, o)
         if named:
             both = [r for r in releases if r in named] if releases else named
             releases = both or releases + [r for r in named if r not in releases]
     if not who:
         return [last]
-    out = [{'compiler': 'shc', 'release': r, 'flags': flags, 'from': ', '.join(who)} for r in releases or [None]]
+    out = [{'compiler': 'shc', 'release': r, 'flags': merge(defaults, joined, 'hints', r), 'from': ', '.join(who)}
+           for r in releases or [None]]
     return out if (None, defaults) in [(c['release'], c['flags']) for c in out] else out + [last]
 
 
@@ -337,17 +370,85 @@ def compilers(sdk):
     return [(release_of(_shc(folder)), folder) for folder, _, files in os.walk(sdk) if any(f.lower() == 'shc.exe' for f in files)]
 
 
-def place(release, sdk, own):
+PASSES = ('shcasm', 'shcfrt', 'shcgen', 'shcmdl', 'shcpep', 'shcpp', 'shcppfrt', 'shcprep', 'shcprm', 'shctil')
+TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shc-releases.tsv')
+
+
+def releases(path=TABLE):
+    """{release: (what it says it is, SHA-256 of shc.exe, SHA-256 of its passes, the passes it ships without, the options
+    it does not take)} of the table at path: one row per release, tab-separated, `-` for none."""
+    out = {}
+    with open(path) as fp:
+        for line in fp:
+            if line.strip() and not line.startswith('#'):
+                release, text, driver, passes, without, rejects = line.rstrip('\n').split('\t')
+                out[release] = (text, driver, passes, *(tuple(w for w in x.split(',') if w != '-') for x in (without, rejects)))
+    return out
+
+
+RELEASES = releases()
+NAMED = ('shc-v%s', 'shc-v%s-dl', 'katana-r9-shc-v%s')
+SUBS = ('bin', os.path.join('utils', 'compiler', 'Shc', 'bin'), '')
+
+
+def sdk_root():
+    """DC_SDK_ROOT, the folder that holds every release, from the environment, else from .env; None when neither has it."""
+    if os.environ.get('DC_SDK_ROOT'):
+        return os.environ['DC_SDK_ROOT']
+    if os.path.exists('.env'):
+        with open('.env') as fp:
+            m = re.search(r'^(?:export\s+)?DC_SDK_ROOT=["\']?([^"\'\n]+)', fp.read(), re.M)
+        if m:
+            return os.path.expandvars(os.path.expanduser(m.group(1)))
+    return None
+
+
+def _sha(path):
+    with open(path, 'rb') as fp:
+        return hashlib.sha256(fp.read()).hexdigest()
+
+
+def passes_digest(folder, release):
+    """SHA-256 of the `<pass>.exe <sha256>` lines of the compiler passes in folder, those the release ships."""
+    names = {f.lower(): f for f in os.listdir(folder)}
+    rows = []
+    for name in PASSES:
+        if name not in RELEASES.get(release, ('', '', '', ()))[3]:
+            rows.append('%s.exe %s\n' % (name, _sha(os.path.join(folder, names[name + '.exe'])) if name + '.exe' in names else 'missing'))
+    return hashlib.sha256(''.join(rows).encode()).hexdigest()
+
+
+def verified(folder, release):
+    """folder, when its compiler is the release's own bytes or the release is not one of RELEASES; else the run ends."""
+    if release in RELEASES:
+        driver, passes = RELEASES[release][1:3]
+        if _sha(_shc(folder)) != driver:
+            sys.exit('[ERROR] %s says it is SHC %s and is not that release\'s shc.exe (SHA-256)' % (_shc(folder), release))
+        if passes_digest(folder, release) != passes:
+            sys.exit('[ERROR] %s holds an shc.exe of SHC %s beside compiler passes that are not that release\'s (SHA-256)'
+                     % (folder, release))
+    return folder
+
+
+def place(release, sdk, own, root=None):
     """The folder of the compiler to run for a release: own (the repo's tools) when none is named or its compiler says it is
-    that release, else the compiler under sdk that does. None there ends the run, naming the releases that are."""
-    if release is None or release_of(_shc(own) or '') == release:
+    that release, else the release's folder in root (DC_SDK_ROOT when not given), else the compiler under sdk that says it is.
+    None there ends the run, naming the releases that are. A release of RELEASES is checked by its bytes (verified)."""
+    if release is None:
         return own
+    if release_of(_shc(own) or '') == release:
+        return verified(own, release)
+    root = sdk_root() if root is None else root
+    for base in (root, sdk):
+        for folder in [os.path.join(base, name % release, sub) for name in NAMED for sub in SUBS] if base else []:
+            if release_of(_shc(folder) or '') == release:
+                return verified(os.path.normpath(folder), release)
     found = compilers(sdk)
     for r, folder in found:
         if r == release:
-            return folder
-    sys.exit('[ERROR] SHC %s is asked for and is not under %s (there: %s)'
-             % (release, sdk, ', '.join(sorted(set(r for r, _ in found if r))) or 'no compiler that says its release'))
+            return verified(folder, release)
+    sys.exit('[ERROR] SHC %s is asked for and is not there: not in DC_SDK_ROOT (%s), not under %s (there: %s)'
+             % (release, root or 'not set', sdk, ', '.join(sorted(set(r for r, _ in found if r))) or 'no compiler that says its release'))
 
 
 if __name__ == '__main__':

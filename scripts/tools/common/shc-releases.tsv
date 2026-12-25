@@ -1,0 +1,20 @@
+# What is known of each SHC release: one row per release, tab-separated. Read by compiler_scan.py.
+# The checksums are FrescoFlacko's, from the Power Stone, Power Stone 2 and SoulCalibur matching decomps.
+#   release   as a unit names it (@shc <release>)
+#   text      what the compiler says it is
+#   shc.exe   SHA-256 of the driver
+#   passes    SHA-256 of the "<pass>.exe <sha256>" lines of the compiler passes beside it
+#   without   the passes the release ships without, comma-separated (- for none)
+#   rejects   the options the release does not take, comma-separated (- for none); a name ending in = is every value of it
+# release	text	shc.exe	passes	without	rejects
+5.0r10	SH SERIES C Compiler Ver. 5.0(Release10)	f41e67a2b477dae4591c4ebb19fc3f59381daf436ea49272e5defa32df8c4d5f	6cec5435b3d95ad6093cfef8d66e689ee0d7af1f26380a70992158276bd84100	shcpp,shcppfrt,shcprep	-fpu=,-round=
+5.0r26	SH SERIES C Compiler Ver. 5.0(Release26)	dd59c6089bffb98e661412b98e6be1aa66905228665a6783d1b9056f15912d9f	47ef1891bf31379c10d1678adbc1d8a62c50af623c4959dcd634cc564b51e3c4	-	-
+5.0r28	SH SERIES C Compiler Ver. 5.0(Release28)	dfcc398be4b0c215e5175d87e6ed63086eddf57c42feb1ca9a871007b4caea6a	9818d1b04d6769e41c1d2a908b9daac54c8ab5af7950b36ab1e4d04cfd81faba	-	-
+5.0r31	SH SERIES C/C++ Compiler Ver. 5.0(Release31)	7113feff1bd1f34915a52553848d9df545d1792d1972977d56a2a8536a2d94ab	a5ff3ffde4ea4c304ba2563dea92d2dadcf9898ef610d49c8fae74afbad07876	-	-
+5.0r32	SH SERIES C/C++ Compiler Ver. 5.0(Release32)	ea01cdd6b64e4427abe57ac0b2e58010839720d90484ded76429131f9d585f4a	44a821120a008e44e5dd519143e41b5b48ebfcaa02005c332f416d55b47dc93f	-	-
+5.1r01	SH SERIES C/C++ Compiler Ver. 5.1(Release01)	359095440ec91da910f439339142f878b85d6d7f17d29c9acc51872d17827376	ff9f8c7b38ca6ff6985d0ab63a5b3bee72846122500ca7c6c1f17b9d32bec8f1	-	-
+5.1r03	SH SERIES C/C++ Compiler Ver. 5.1(Release03)	c8ab1018c7777d601cd3b11e5d044d2f8072751fbacd086a0fd5e3b04fd79eca	f48324db31269d22af71de5a4b5c95bbba4db3719b534bfc23446d2cd7e79579	-	-
+5.1r04	SH SERIES C/C++ Compiler Ver. 5.1(Release04)	e739388d5d1addb9a4081c4d16cb35d013989c1128b9b3988e3be76e2a384e91	6705980e3bf331fbdda75149b43bf85c53b9cbc959bb7e4eb0a3057ad9d0f521	-	-
+5.1r08	SH SERIES C/C++ Compiler Ver. 5.1(Release08)	707dd917024423deceba1028b40e547f8eebad7026489cf452ef5a11a00170cc	f123b0bee70cf4581c97259888c823dff9404116a61ea2a5527343f45e3a4b6c	-	-
+5.1r11	SH SERIES C/C++ Compiler Ver. 5.1(Release11)	10d544d829edabc0ac3b26161e311e8bd09edeba00f0bf76ad80743f3299eca6	1fe82b1de92199e9b7a9f059574b843bc98a9c0ce02ffb6d9d4a9d75132f1010	shcpp,shcppfrt	-
+5.1r13	SH SERIES C/C++ Compiler Ver. 5.1(Release13)	6b8db1f92c53f146be06f6faec61a58212ad15669ddc1a5a48405ceb726e3987	420af055162b7acb0d8350725efb6bb189106393ba70d4fbdfd164705e47b487	-	-

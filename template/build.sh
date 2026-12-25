@@ -13,6 +13,9 @@ cd "$(dirname "$0")"
 [ -z "${SDK_PATH:-}" ] && [ -f .env ] && . ./.env
 [ -n "${SDK_PATH:-}" ] || { echo "[ERROR] no SDK_PATH: put SDK_PATH=\"/path/to/your Katana SDK\" in $PWD/.env (or export it)"; exit 1; }
 SDK_PATH="$(cd "$SDK_PATH" && pwd)"
+# DC_SDK_ROOT (optional, .env or the environment): one folder that holds every SHC release, for a unit that names one (@shc <release>)
+[ -n "${DC_SDK_ROOT:-}" ] || { [ -f .env ] && DC_SDK_ROOT="$(sed -n 's/^DC_SDK_ROOT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' .env | head -n 1)"; } || true
+[ -z "${DC_SDK_ROOT:-}" ] || DC_SDK_ROOT="$(cd "$DC_SDK_ROOT" && pwd)"
 ASMSH="$(find "$SDK_PATH" -iname asmsh.exe -print -quit)"
 [ -n "$ASMSH" ] || { echo "[ERROR] no asmsh.exe under $SDK_PATH: not a Katana SDK with the Hitachi tools"; exit 1; }
 TOOLS_REL="${ASMSH#"$SDK_PATH"/}"; TOOLS_REL="${TOOLS_REL%/*}"
@@ -119,14 +122,14 @@ if [ "${DC_LOCAL:-0}" = 1 ]; then
   command -v wibo >/dev/null || { echo "[ERROR] DC_LOCAL=1 needs wibo on PATH (github.com/decompals/wibo, Linux x86_64)"; exit 1; }
   TW="Z:$(printf '%s' "$SDK_PATH/$TOOLS_REL" | tr / '\\')"     # wibo maps Z:\ to /
   [ -n "$OV" ] || SHCT="build\\tmp"     # Z:\app is the container's mount: here the repo's own build/tmp
-  T="$SDK_PATH/$TOOLS_REL" TW="$TW" B="$BASE" IMG="$IMG" R="$R" SHCT="$SHCT" OV="$OV" INC="$INC" S="$SDK_PATH" bash -c "$STEPS" </dev/null
+  T="$SDK_PATH/$TOOLS_REL" TW="$TW" B="$BASE" IMG="$IMG" R="$R" SHCT="$SHCT" OV="$OV" INC="$INC" S="$SDK_PATH" DC_SDK_ROOT="${DC_SDK_ROOT:-}" bash -c "$STEPS" </dev/null
 else
   . "$R/tools/common/docker_check.sh"
   docker_ready "$R/tools/tools-image" || exit 1      # builds the dc-tools image (wibo) on first use
   IMAGE="${DC_TOOLS_IMAGE:-dc-tools}"
   TW="Z:$(printf '%s' "/sdk/$TOOLS_REL" | tr / '\\')"
   docker run --rm -v "$SDK_PATH":/sdk:ro -v "$R":/app -w "/app${OV:+/overlays/$OV}" -e T="/sdk/$TOOLS_REL" -e TW="$TW" -e B="$BASE" -e R=/app -e SHCT="$SHCT" -e OV="$OV" -e IMG="$IMG" -e INC="$INC" \
-    -e S=/sdk "$IMAGE" bash -c "$STEPS" </dev/null
+    -e S=/sdk ${DC_SDK_ROOT:+-v "$DC_SDK_ROOT":/sdkroot:ro -e DC_SDK_ROOT=/sdkroot} "$IMAGE" bash -c "$STEPS" </dev/null
 fi
 if cmp -s build/out.bin "$IMG"; then
   echo "MATCH: build/out.bin is byte-identical to $IMG"
