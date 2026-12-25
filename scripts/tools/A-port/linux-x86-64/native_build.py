@@ -1,5 +1,5 @@
-"""native_build.py --target NAME [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native game from the C in src/
-for one port, a folder of port/ beside runtime/ (linux-x86-64: an x86-64 Linux program). No port is the default.
+"""native_build.py [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native game from the C in src/ as an
+x86-64 Linux program, with this port's own C (port/linux-x86-64/, beside the runtime the host ports share).
 
 Steps:
   compile  every src/game/**/*.c with the host compiler into build/native/obj/ (errors listed per file in build/native/errors.txt)
@@ -7,8 +7,8 @@ Steps:
   stubs    a stub for each function the game needs and no object defines (it reports itself once and returns 0);
            symbols.txt's data names become absolute symbols at their console addresses
   table    the dispatch table: console address -> host function, for calls through pointers and addresses
-  link     build/native/<your disc image's name>, with port/runtime (shared by every target), the target's own C
-           (port/<name>/) and the play math
+  link     build/native/<your disc image's name>, with port/runtime (shared by the host ports), this port's own C
+           (port/linux-x86-64/) and the play math
 
 The game's C runs unchanged. It is compiled for x32 (x86-64 instructions and register calling convention, 32-bit int, long
 and pointers: the SH-4's sizes, so every record keeps its console layout), then converted to ELF64 and linked with the
@@ -197,16 +197,16 @@ RUNTIME = sorted('port/runtime/' + f for f in os.listdir(os.path.join(ROOT, 'por
 NUMERIC = ['port/third_party/sa_numeric/math.c']
 
 
-def target_sources(name):
-    """the C files of one port, port/<name>/: its entry, window, drawing. The runtime in port/runtime/ is shared by the host ports;
-    no port is the default, so a build that names none, or one the repo does not have, stops and says which there are"""
-    root = os.path.join(ROOT, 'port')
-    have = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d not in ('runtime', 'third_party')) \
-        if os.path.isdir(root) else []
-    if not name or name not in have:
-        sys.exit('[ERROR] %s. Name one with --target: %s' % ('no port named' if not name else 'no port "%s" in port/' % name,
-                                                              ', '.join(have) or 'port/ has none'))
-    return sorted('port/%s/%s' % (name, f) for f in os.listdir(os.path.join(root, name)) if f.endswith('.c'))
+PORT = 'linux-x86-64'                    # the port this build makes: an x86-64 Linux program
+
+
+def port_sources():
+    """the C files of this build's port, port/linux-x86-64/: its entry, window, drawing. The runtime in port/runtime/ is shared by
+    the host ports. A repo without the folder stops and says so"""
+    folder = os.path.join(ROOT, 'port', PORT)
+    if not os.path.isdir(folder):
+        sys.exit('[ERROR] no port/%s in this repo: copy it from the template' % PORT)
+    return sorted('port/%s/%s' % (PORT, f) for f in os.listdir(folder) if f.endswith('.c'))
 
 
 def game_sources(only):
@@ -619,15 +619,14 @@ def host_compile(src, quiet=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--target', help='the port to build: a folder of port/ beside runtime/ (no default)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--only')
     ap.add_argument('--compile-only', action='store_true')
     ap.add_argument('--keep-objects', action='store_true',
                     help='do not recompile a file only because the build scripts changed')
     a = ap.parse_args()
-    target = target_sources(a.target)
-    HOST_FLAGS.append('-I' + os.path.join(ROOT, 'port', a.target))
+    target = port_sources()
+    HOST_FLAGS.append('-I' + os.path.join(ROOT, 'port', PORT))
     os.makedirs(OBJ, exist_ok=True)
 
     global KEEP_OBJECTS

@@ -8,7 +8,7 @@ Crazy Taxi runs on it. Its code is the repo's [port/linux-x86-64/](../../../port
 
 | tool | what it does |
 |---|---|
-| [native_build.py](native_build.py) | `--target linux-x86-64` builds the game from the C in `src/` and `sdk/<library>/`: `compile`, `census`, `stubs`, `table`, `link`. |
+| [native_build.py](native_build.py) | Builds the game from the C in `src/` and `sdk/<library>/`: `compile`, `census`, `stubs`, `table`, `link`. |
 | [libc_names.py](libc_names.py) | At setup, in the build container: the game functions named like a host C library function, each with its address and the name it takes (`game_<name>`). |
 | [where.sh](where.sh) | The host addresses a fault report prints, as functions and source lines. |
 | [capture.sh](capture.sh) | Waits for the running game to reach a mode (its `PORT_BOOT_LOG` line), then reads its frame and RAM a few times with `frame_capture.py`. |

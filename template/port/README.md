@@ -26,7 +26,7 @@ sizes, and this runtime stands in for the hardware and the boot ROM. The tools t
 
 ## The ports
 
-One folder per port, beside `runtime/`. The build is told which one to build (`--target <folder>`); none is the default. Every
+One folder per port, beside `runtime/`. A port's build makes a program for its own host and builds its own folder. Every
 port, with its tools and prompts: [tools/A-port/](../tools/A-port/README.md).
 
 ## To bring up a game

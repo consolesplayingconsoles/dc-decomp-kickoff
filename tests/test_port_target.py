@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The port build is told which port to build (scripts/tools/A-port/linux-x86-64/native_build.py). The runtime the host ports share is
-port/runtime/; what one port needs of its own (its entry, window, drawing, build container) is a folder beside it, port/<port>/.
-No port is the default: a build that names none, or one the repo does not have, stops and says which ones there are.
+"""A port's build builds its own port (scripts/tools/A-port/linux-x86-64/native_build.py: port/linux-x86-64/). The runtime the host
+ports share is port/runtime/; what one port needs of its own (its entry, window, drawing, build container) is a folder beside it,
+port/<port>/. The build is a program for one host, so it takes no port name and looks at no other port's folder.
 The template holds a folder only for a port that has a skeleton. No game data, no compiler: a temp repo. Stdlib only.
 """
 import importlib.util
@@ -53,24 +53,20 @@ class PortTarget(unittest.TestCase):
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
 
-    def test_a_named_target_gives_its_c_files(self):
-        self.assertEqual(self.nb.target_sources('linux-x86-64'),
-                         ['port/linux-x86-64/entry.c', 'port/linux-x86-64/window.c'],
-                         'the C files of the port folder, in order, and nothing else')
+    def test_the_build_takes_the_c_of_its_own_port(self):
+        self.assertEqual(self.nb.port_sources(), ['port/linux-x86-64/entry.c', 'port/linux-x86-64/window.c'],
+                         'the C files of its own folder, in order, and nothing of another port beside it')
 
-    def test_no_target_named_stops_and_lists_them(self):
-        with self.assertRaises(SystemExit) as stop:
-            self.nb.target_sources(None)
-        self.assertIn('linux-x86-64', str(stop.exception), 'the message names the ports the repo has')
-        self.assertIn('other', str(stop.exception), 'every port folder is named')
-        self.assertNotIn('runtime', str(stop.exception), 'the shared runtime is not a port')
-        self.assertNotIn('third_party', str(stop.exception))
+    def test_the_build_is_not_told_a_port(self):
+        self.assertNotIn('--target', open(self.nb.__file__).read().replace('--target=x86_64', ''),
+                         'the build is this port\'s: it takes no port name')
 
-    def test_an_unknown_target_stops_and_lists_them(self):
+    def test_a_repo_without_the_ports_folder_stops_and_says_so(self):
+        shutil.rmtree(os.path.join(self.tmp, 'port', 'linux-x86-64'))
         with self.assertRaises(SystemExit) as stop:
-            self.nb.target_sources('amiga')
-        self.assertIn('amiga', str(stop.exception), 'the message says which name was not found')
-        self.assertIn('linux-x86-64', str(stop.exception), 'and names the ports the repo has')
+            self.nb.port_sources()
+        self.assertIn('port/linux-x86-64', str(stop.exception))
+        self.assertNotIn('other', str(stop.exception), 'it lists no other port')
 
 
 class TemplatePorts(unittest.TestCase):

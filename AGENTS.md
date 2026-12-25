@@ -60,7 +60,7 @@ The runtime's C (`template/port/runtime/`) is tested in C, the same way:
   Linux. Run one: `make -C tests/c TESTS=build/test_<file>`. A new test is added to `TESTS` in `tests/c/Makefile`.
 - A test reaches a file's static functions by including the file (`#include "nlib.c"`), and gives the few
   functions it calls from the rest of the runtime as stand-ins in the test. `tests/c/check.h` has `CHECK`,
-  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on the Mac the
+  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on an Intel Mac the
   tests link with a small page zero so the low 4 GB can be mapped.
 - They are the one exception to "no compiler". Still no game data: inputs are written in the test (a
   triangle's vertices, a file name, a register value).

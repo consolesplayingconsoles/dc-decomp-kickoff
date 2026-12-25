@@ -28,7 +28,7 @@ The three tasks that bring up a game (setup, build, boot) are in [port/README.md
   `--keep-objects` compiles again only the files whose text changed:
 
   ```
-  docker run --rm -v "$PWD":/work -w /work "$PORT_IMAGE" python3 tools/A-port/linux-x86-64/native_build.py --target linux-x86-64
+  docker run --rm -v "$PWD":/work -w /work "$PORT_IMAGE" python3 tools/A-port/linux-x86-64/native_build.py
   ```
 
 - **The disc's files**, once, into the folder the program reads:
