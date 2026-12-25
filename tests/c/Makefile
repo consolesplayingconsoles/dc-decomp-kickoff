@@ -30,9 +30,18 @@ TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/tes
          $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica \
          $(BUILD)/test_sh4 $(BUILD)/test_hw_fp
 
+ifeq ($(shell uname -s)-$(shell uname -m),Darwin-arm64)
+TESTS += $(BUILD)/test_mac_memory
+endif
+
 .PHONY: test clean
 test: $(TESTS)
 	@status=0; for t in $(TESTS); do $(RUN) ./$$t || status=1; done; exit $$status
+
+# Use the normal 64-bit page zero here, as in a native Mac application.
+MAC_PORT := ../../template/port/macos-arm64
+$(BUILD)/test_mac_memory: test_mac_memory.c check.h $(MAC_PORT)/mac_memory.c $(MAC_PORT)/mac_memory.h | $(BUILD)
+	$(CC) $(CFLAGS) -I$(MAC_PORT) -o $@ $< $(MAC_PORT)/mac_memory.c
 
 $(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
 	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(TARGET)/draw.c $(SDL) $(GL) -lm $(LDMAP)
