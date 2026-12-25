@@ -62,7 +62,7 @@
     <text x="99" y="539"><tspan font-weight="bold">7</tspan>&#160;&#160;Code size reduction</text>
     <text x="99" y="603"><tspan font-weight="bold">8</tspan>&#160;&#160;Build from C</text>
     <text x="99" y="667"><tspan font-weight="bold">9</tspan>&#160;&#160;Runtime repairs</text>
-    <text x="472" y="587" fill="#27500a"><tspan font-weight="bold">A</tspan>&#160;&#160;Native port</text>
+    <text x="472" y="587" fill="#27500a"><tspan font-weight="bold">A</tspan>&#160;&#160;Native ports</text>
     <text x="360" y="363" text-anchor="middle" font-size="15">&#8635;</text>
     <text x="360" y="427" text-anchor="middle" font-size="15">&#8635;</text>
     <g fill="#27500a">

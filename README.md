@@ -1,4 +1,13 @@
-# dc-decomp-kickoff
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/graphics/logo-dark.svg">
+    <img src="docs/graphics/logo.svg" alt="Kickoff" width="360">
+  </picture>
+</p>
+
+<h1 align="center">dc-decomp-kickoff</h1>
+
+## Overview
 
 dc-decomp-kickoff is a **full decomp toolset** for Dreamcast games, from your disc and a Katana SDK to a game that plays on real hardware and beyond (mods, translations, native ports...). Its tools name the functions, write the C, prove it against the original on an SH-4 simulator and build the game from it. Documentation and tested prompt files guide your AI agent through each game's own quirks, such as unusual assembly, edge cases and runtime bugs.
 
@@ -43,7 +52,7 @@ The process was worked out on real Dreamcast decomps and is refined with every g
 Claude uses the dc-decomp-kickoff skill to start the repo and follows these steps. **Following them can guide you all the way to 100%**, and you are free to fork at any moment and
 follow your own strategy. Every step ends by printing the decomp's progress.
 
-![The nine steps, where each one goes back to, and the decomp-based projects](docs/flow.svg)
+![The nine steps, where each one goes back to, and the decomp-based projects](docs/graphics/flow.svg)
 
   
 | #  | Step                                    | You provide                          | What it does                                                                                                                                                                                  |
@@ -91,7 +100,7 @@ complete.
 ### Complete
 
 Game name links to the author's repository. A game is listed as complete if:
-- 100% of the game's code functions have covered equivalent C
+- 100% of the game's code functions have covered equivalent C, or the game has a full matching build
 - It runs stable on Flycast
 
 `Status` shows if it also runs on Dreamcast or has a native port.
@@ -123,7 +132,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | Started | Game | What it is | Evidence |
 |---|---|---|---|
 | 2026-10-05 | [Boku Doraemon](https://github.com/consolesplayingconsoles/boku-doraemon-decomp) | A translation POC. | [Evidence](docs/evidence.md#boku-doraemon) |
-| 2026-10-07 | [Virtua Fighter 3tb](https://github.com/celsowm/vf3-decomp) | SDK function names for an existing decomp ([the merged PR](https://github.com/celsowm/vf3-decomp/pull/1)). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
+| 2026-10-07 | Virtua Fighter 3tb | SDK function names for an existing decomp, celsowm's (a merged PR). | [Evidence](docs/evidence.md#virtua-fighter-3tb) |
 | 2026-10-07 | Phantasy Star Online Ver. 2 | **Not compatible**. Its code loads from over 600 files at runtime, so the kickoff stops at step 1. | [Evidence](docs/evidence.md#phantasy-star-online-ver-2) |
 | 2026-10-13 | [Illbleed](https://github.com/consolesplayingconsoles/illbleed-decomp) | A second translation POC. Translation being done by corrigo. | [Evidence](docs/evidence.md#illbleed) |
 | 2026-10-15 | [Sonic Adventure](https://github.com/consolesplayingconsoles/sonic-adventure-decomp) | An experiment in matching decompilation. | [Evidence](docs/evidence.md#sonic-adventure) |

@@ -18,7 +18,7 @@ told once, in that step's own README beside the tools. What an agent does is in 
 |---|---|
 | [sdk-releases.md](sdk-releases.md) | The Katana SDK releases, the compiler each ships, prototypes and dev kit dumps |
 | [memory-map.md](memory-map.md) | Dreamcast addresses worth labelling on sight |
-| [flow.svg](flow.svg) | The nine steps, where each one goes back to, and the decomp-based projects |
+| [flow.svg](graphics/flow.svg) | The nine steps, where each one goes back to, and the decomp-based projects |
 
 ## Evidence
 
