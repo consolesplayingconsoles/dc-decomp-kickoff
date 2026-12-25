@@ -60,7 +60,7 @@ The runtime's C (`template/port/runtime/`) is tested in C, the same way:
   Linux. Run one: `make -C tests/c TESTS=build/test_<file>`. A new test is added to `TESTS` in `tests/c/Makefile`.
 - A test reaches a file's static functions by including the file (`#include "nlib.c"`), and gives the few
   functions it calls from the rest of the runtime as stand-ins in the test. `tests/c/check.h` has `CHECK`,
-  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on the Mac the
+  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on an Intel Mac the
   tests link with a small page zero so the low 4 GB can be mapped.
 - They are the one exception to "no compiler". Still no game data: inputs are written in the test (a
   triangle's vertices, a file name, a register value).
@@ -107,5 +107,9 @@ game repo, so the rules both need are written in both on purpose. A change to su
 change, in the same words (the tool paths differ: `scripts/tools/` in the skill, `tools/` in a game). The same holds for the step
 tables and the decomp-based projects tables: `README.md`, `SKILL.md`, `template/AGENTS.md` and `template/README.md` list the same
 steps and the same decomp-based projects, under the same numbers, letters and titles.
+
+What belongs to one step is not such a rule: it is written once, in that step's README (`scripts/tools/<step>/README.md`), with its
+equivalence path and its matching path, and `SKILL.md` and `template/AGENTS.md` point to it. `SKILL.md` keeps each step's actions
+and their order.
 
 `docs/` and the step READMEs are the other way round: a thing is explained once there, and the others link to it.

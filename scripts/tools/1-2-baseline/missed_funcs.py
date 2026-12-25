@@ -15,6 +15,8 @@ the gap after a function's analysed end:
     unless that word sits in the same function's own bytes (its switch jump table);
   - a typical function start (saving r8-r14 or pr, or making stack room);
   - a tiny leaf: a literal-pool load straight followed by rts (getters, setters);
+  - code right after a function's last rts and its delay slot that runs to an rts of its own, and that
+    the function does not load as its literal pool (a routine with no prologue that nothing points to);
   - an address a word elsewhere points at INSIDE a function's analysed body, where code starts
     right after an rts or looks like a function start: two functions the analysis merged into one
     (typical for entries of a function-pointer table in the data area, reached only through data).

@@ -1,6 +1,6 @@
 /* hw.c: the Dreamcast's hardware below the library's C, as far as the game's C reaches it.
 
-   The native build (tools/A-port/native_build.py) turns each load and store the game's C makes at a constant hardware
+   The native build (tools/A-port/linux-x86-64/native_build.py) turns each load and store the game's C makes at a constant hardware
    register address into a call to port_mmio_r* / port_mmio_w* here; Kamui's kmiReadRegister / kmiWriteRegister (the
    PowerVR's registers by offset) come here too. Registers without a model act as memory: the windows runner.c maps at
    their P2 addresses hold their values.
@@ -24,7 +24,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <xmmintrin.h>
 
 #include "port.h"
 #include "game.h"
@@ -138,6 +137,8 @@ unsigned long port_interrupts;
 void interp_save(void);
 void interp_restore(void);
 void port_game_irq(int evt);           /* game.c */
+unsigned port_game_fp_enter(void);     /* the port's: sets the game's float rules, gives back what was there */
+void port_game_fp_leave(unsigned was); /* the port's: puts that back */
 
 /* run the handlers of the interrupts the status register lets through, one after another */
 void hw_deliver(void)
@@ -165,8 +166,7 @@ void hw_deliver(void)
         }
         in_interrupt = 1;
         int sr = port_sr;
-        unsigned csr = _mm_getcsr();
-        _mm_setcsr((csr & ~0x6000u) | 0x6000u | 0x8040u);   /* the game's float rules */
+        unsigned fp = port_game_fp_enter();                    /* the game's float rules */
         port_sr = (sr & ~0xF0) | 0xF0;                         /* the exception code's mask: 15 */
         REG(0xFF000028u) = (uint32_t)evt;                      /* INTEVT */
         REG(GAME_INTEVT_COPY) = (uint32_t)evt;                 /* where the game's exception code keeps it (game.h) */
@@ -175,7 +175,7 @@ void hw_deliver(void)
         ((void (*)(int))fn)(evt);
         interp_restore();
         port_sr = sr;
-        _mm_setcsr(csr);
+        port_game_fp_leave(fp);
         in_interrupt = 0;
     }
 }
@@ -381,7 +381,7 @@ void hw_bus_write(uint32_t a, const void *src, uint32_t n) { bus_write(a, src, n
    which may hold stores not yet flushed); only the pages the game touches take memory.
 
    PORT_DEBUG_SQ: a flush into the opaque modifier list whose first word is a parameter kind no game writes there (types 2,
-   3 and 6) is logged with its destination, its words and the host call stack (tools/A-port/where.sh names them) */
+   3 and 6) is logged with its destination, its words and the host call stack (tools/A-port/linux-x86-64/where.sh names them) */
 #include <execinfo.h>
 #define SQ_MARK 0x7FA5C3E1u
 #define SQ_BASE 0xE0000000u

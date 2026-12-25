@@ -69,6 +69,15 @@ def tools_hash(sdk, rel):
     return h.hexdigest()
 
 
+def files_hash(paths):
+    """What a compile step reads beside the C, its headers and the compiler tools_hash covers: the bytes of each file, under
+    its name. One that is not there says so, and is another key once it is."""
+    h = hashlib.sha256()
+    for f in paths:
+        h.update(os.path.basename(f).encode() + b'\0' + (open(f, 'rb').read() if os.path.exists(f) else b'missing') + b'\0')
+    return h.hexdigest()
+
+
 def key(text, flags, headers='', script='', name=''):
     h = hashlib.sha256()
     for part in (name, script, flags, headers):          # name: the compiler writes the file's name into the object (its module)

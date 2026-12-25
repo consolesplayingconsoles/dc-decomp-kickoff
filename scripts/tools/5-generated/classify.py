@@ -6,9 +6,10 @@
 Reads each function's disassembly and says "ok" or "blocked: <why>" before anyone writes C:
   FPU register banks, matrix and vector instructions (frchg, fschg, ftrv, fipr, XMTRX), prefetch, trapa, sleep, tas: SHC's own intrinsics
   (umachine.h / smachine.h in the SDK: ftrv, fipr, mtrx4mul, ld_ext, st_ext, add4, sub4, get_fpscr, set_fpscr, prefetch, tas, trapa, sleep): not blocked
-  fsrra, fsca: the simulator has no such instruction
-  system registers and cache (ldc, stc, ocbi, pref, movca, trapa, sleep, GBR/VBR moves): not C; moving SR to or
-  from a register is fine (SHC's get_imask/set_imask, get_cr/set_cr; the simulator keeps SR)
+  fsrra, fsca: not blocked; the simulator gives the hardware's own bits for them (tools/sim/sh4fpu.py)
+  ldtlb (the MMU): blocked, the only one
+  cache instructions (ocbi, ocbp, ocbwb): not blocked, the generator writes an inline-assembly helper for each; GBR and VBR moves:
+  not blocked (intrinsics); moving SR to or from a register is fine (SHC's get_imask/set_imask, get_cr/set_cr; the simulator keeps SR)
   fipr, fmac: ok, but the cases use values that are exact in float (fipr sums with one rounding)
 No C form: a control register this compiler has no intrinsic for (a banked register, DBR, SSR, SPC, SGR: not in smachine.h or
 umachine.h, which hold the intrinsics for SR, VBR, GBR, sleep, trapa, tas and prefetch). no_c_form() names the instruction, and
@@ -17,6 +18,8 @@ No C form, by register convention: a function that reads r0-r3 or r8-r14 it neve
 (bt, bf, movt, rotcl, rotcr, addc, subc, negc, div1 before anything sets it), takes that register or flag from its caller or from a helper
 it calls. Assembly routines did this; SHC reaches them from C through #pragma inline_asm and #pragma regsave/noregsave (see the messages in
 shc/bin/shcerr.msg), and C itself has no way to take a flag as an argument or return one.
+No C form, by what its callers read: a function some caller calls and then reads r1-r7 from, on every path, without writing it
+(left_for_caller). The convention lets a callee change those registers, so its C promises nothing about them.
 A function that takes a variable argument list, or passes the address of its own stack area on, cannot
 be told from the disassembly: the first case that differs shows it.
 """
@@ -57,12 +60,23 @@ def register_inputs(exe, base, a, sz):
     import re
     defs, uses = set(), set()
     pure = ('mov', 'mov.b', 'mov.w', 'mov.l', 'mova', 'movt', 'sts', 'stc', 'neg', 'not', 'extu.b', 'extu.w', 'exts.b', 'exts.w', 'swap.b', 'swap.w', 'float')
-    for pc in sorted(reachable(exe, base, a, sz)):
+    reached = sorted(reachable(exe, base, a, sz))
+    text = lambda pc: shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)[0].split(';')[0].strip()
+    saved = set()                                                # the registers the function pushes: a pop into one of them is its restore
+    for pc in reached:
+        m = re.fullmatch(r'mov\.l r(\d+),@-r15', text(pc))
+        if m:
+            saved.add(int(m.group(1)))
+    for pc in reached:
         t = shdis.decode(struct.unpack_from('<H', exe, pc - base)[0], pc)[0]
         mn, _, ops = t.partition(' ')
         ops = ops.split(';')[0].strip()
         if mn in ('bsr', 'jsr', 'bsrf'):
             defs.add(0)                                          # the callee leaves its return value in r0
+        m = re.fullmatch(r'mov\.l @r15\+,r(\d+)', text(pc))
+        if m and int(m.group(1)) not in saved:
+            defs.add(int(m.group(1)))                            # a pop into a register the function never pushed: a load of a value it
+                                                                 # pushed from another register, so the register is written
         if not ops or '@-r15' in ops or '@r15+' in ops:
             continue
         parts = [x.strip() for x in re.split(r',(?![^(]*\))', ops)]
@@ -129,7 +143,10 @@ def entry_input(exe, base, a, sz):
             parts = [x.strip() for x in re.split(r',(?![^(]*\))', ops)]
             last = parts[-1]
             dest = last if re.fullmatch(r'r\d+', last) and not mn.startswith(('cmp', 'tst', 'lds', 'ldc', 'jmp', 'jsr', 'bsr', 'bra')) else None
+            zeroing = mn in ('xor', 'sub', 'subc') and len(parts) == 2 and parts[0] == parts[1]        # xor r1,r1: sets it, reads nothing
             for k, x in enumerate(parts):
+                if zeroing:
+                    break                                            # the result does not depend on what the register held
                 if len(parts) == 2 and x == parts[0] and re.fullmatch(r'r\d+', x) and re.search(r'@\(?[^,]*r15', parts[1]) and mn.startswith('mov'):
                     continue                                         # a store to the stack frame: a spill
                 for r in re.findall(r'\br(\d+)\b', x):
@@ -354,10 +371,148 @@ def callee_keeps(exe, base, a, sz):
     return None
 
 
+def _table_at(exe, base, b, by):
+    """The listed functions of a table that starts at b: its words run from b while each is an even address inside the image
+    (code functions.txt does not list may sit between them), at most 256 of them. The reading is TimeLincoln's (asmcallers.py)."""
+    norm = lambda v: (v & 0x1FFFFFFF) | (base & 0xE0000000)
+    out = []
+    for _ in range(256):
+        if not 0 <= b - base <= len(exe) - 4:
+            break
+        w = struct.unpack_from('<I', exe, b - base)[0]
+        if not w or w & 1 or not 0 <= norm(w) - base < len(exe):
+            break
+        if norm(w) in by:
+            out.append(norm(w))
+        b += 4
+    return out
+
+
+def _table_called(exe, base, a, pc, ops, reach, by):
+    """The listed functions a call through a register at pc may reach, when the register was loaded from a table of function
+    addresses: an entry loaded from a base (mov.l @rB / @(r0,rB) / @(disp,rB)), the base a pool constant, moved between registers
+    or with an index added on the way. [] when the code does not say."""
+    import re
+    m = re.match(r'@?r(\d+)', ops.strip())
+    if not m:
+        return []
+    want, loaded, disp = 'r' + m.group(1), False, 0
+    norm = lambda v: (v & 0x1FFFFFFF) | (base & 0xE0000000)
+    for k in range(pc - 2, max(a, pc - 128) - 2, -2):
+        if k not in reach:
+            continue
+        t = shdis.decode(struct.unpack_from('<H', exe, k - base)[0], k)
+        mn, _, o = t[0].split(';')[0].strip().partition(' ')
+        o = o.strip()
+        if not re.search(r',%s$' % want, o):
+            continue                                                # this instruction does not write the register followed
+        if not loaded:
+            ld = re.fullmatch(r'@\((r0|\d+),(r\d+)\),%s|@(r\d+)\+?,%s' % (want, want), o) if mn == 'mov.l' else None
+            if not ld:
+                return []
+            want, loaded = ld.group(2) or ld.group(3), True
+            disp = int(ld.group(1)) if ld.group(1) and ld.group(1) != 'r0' else 0
+        elif mn == 'mov.l' and '(' in o and 'pc)' in o and t[1] is not None:
+            return _table_at(exe, base, norm(struct.unpack_from('<I', exe, t[1] - base)[0]) + disp, by)
+        elif mn == 'mov' and re.fullmatch(r'r\d+,%s' % want, o):
+            want = o.split(',')[0]                                  # the base came from another register
+        elif mn == 'add':
+            continue                                                # an index added: still the table
+        else:
+            return []
+    return []
+
+
+def left_for_caller(exe, base, funcs):
+    """{function: (caller, address of the read, register)} for each function of funcs [(address, size, name)] that some caller in
+    funcs calls and then reads r1-r7 without having written it: the caller takes what the function left there. The calling
+    convention lets a callee change those registers, so C promises nothing about them and the check of a function's C does not
+    compare them: such a function is not written as C. r0 is the result and is not listed. Only a register the call left on every
+    path to the read counts: compiled C reads one it left unset on some path, which relies on nothing. A call through a table
+    of function addresses is a call of every listed function of the table. The compiler's own runtime helpers are not listed."""
+    norm = lambda v: (v & 0x1FFFFFFF) | (base & 0xE0000000)
+    by = {norm(a): n for a, sz, n in funcs}
+    word = lambda pc: struct.unpack_from('<H', exe, pc - base)[0]
+    import re
+    out = {}
+
+    def step(a, end, reach, pc, st):
+        """one instruction at pc (with its delay slot) from the state st {register: the functions whose call left it}:
+        (the reads of a left register [(address, register, functions)], the state after, the addresses that follow)"""
+        st = dict(st)
+        reads = []
+        t, _, _, tgt = shdis.decode(word(pc), pc)
+        mn, _, ops = t.partition(' ')
+        delay = mn in ('bra', 'bsr', 'bt/s', 'bf/s', 'jsr', 'jmp', 'rts', 'rte', 'braf', 'bsrf')
+        steps = [(mn, ops, pc)]
+        if delay and pc + 2 < end:
+            t2 = shdis.decode(word(pc + 2), pc + 2)[0]; m2, _, o2 = t2.partition(' ')
+            steps = [(m2, o2, pc + 2), (mn, ops, pc)]               # the delay slot runs before the branch takes effect
+        for m_, o_, at in steps:
+            u, d = _uses_defs(m_, o_)
+            for r in sorted(r for r in u if r in st):
+                reads.append((at, r, st.pop(r)))
+            if d is not None:
+                st.pop(d, None)
+            mm = re.search(r'@r15\+,r(\d+)', o_)                    # a pop restores the register it names
+            if mm:
+                st.pop(int(mm.group(1)), None)
+        if mn in ('bsr', 'jsr', 'bsrf'):
+            ta = _call_target(exe, base, a, pc, mn, ops, tgt, reach)
+            called = [norm(ta)] if ta is not None and norm(ta) in by else \
+                (_table_called(exe, base, a, pc, ops, reach, by) if mn == 'jsr' else [])
+            who = frozenset(c for c in called if not shcruntime.is_runtime(by[c]))
+            st = {r: who for r in range(1, 8)} if who else {}
+        nxt = []
+        if mn in ('bt', 'bf', 'bt/s', 'bf/s', 'bra') and tgt is not None and a <= tgt < end:
+            nxt.append(tgt)
+        if mn not in ('bra', 'rts', 'rte', 'jmp', 'braf'):
+            nxt.append(pc + (4 if delay else 2))
+        return reads, st, [n for n in nxt if a <= n < end and n in reach]
+
+    for a, sz, _name in funcs:
+        if not 0 <= a - base or a - base + sz > len(exe):
+            continue
+        end = a + sz
+        reach = reachable(exe, base, a, sz)
+        ins = {}                                                    # what the calls left on every path to each instruction
+        work = [(a, {})] if a in reach else []
+        while work:
+            pc, st = work.pop()
+            if pc in ins:
+                both = {r: ins[pc][r] | st[r] for r in ins[pc] if r in st}
+                if both == ins[pc]:
+                    continue
+                st = both
+            ins[pc] = st
+            _reads, after, nxt = step(a, end, reach, pc, st)
+            work.extend((n, after) for n in nxt)
+        for pc in sorted(ins):
+            for at, r, who in step(a, end, reach, pc, ins[pc])[0]:
+                for callee in sorted(who):
+                    out.setdefault(callee, (a, at, r))
+    return out
+
+
+_LEFT = None
+def _left(exe, base):
+    """left_for_caller over the functions functions.txt lists; read once."""
+    global _LEFT
+    if _LEFT is None:
+        funcs = []
+        if os.path.exists('functions.txt'):
+            for line in open('functions.txt'):
+                p = line.split()
+                if len(p) >= 4 and p[0] == 'F':
+                    funcs.append(((int(p[1], 16) & 0x1FFFFFFF) | (base & 0xE0000000), int(p[2]), p[3]))
+        _LEFT = (left_for_caller(exe, base, funcs), {a: n for a, sz, n in funcs})
+    return _LEFT
+
+
 def double_precision(exe, base, a, sz, depth=0):
     """True when the function runs double-precision code: it uses fcnvsd / fcnvds, ORs FPSCR.PR (0x00080000) into FPSCR, or calls a
-    routine that does (it then passes and takes doubles). This project compiles C with -fpu=single (build.sh, equiv.py), where double is
-    single precision: such code has no C form here."""
+    routine that does (it then passes and takes doubles). The build compiles C with -fpu=single (build.sh, equiv.py), where double is
+    single precision: such code is C under another -fpu option (needs_fpu)."""
     import re
     pr = set()
     for pc in sorted(reachable(exe, base, a, sz)):
@@ -384,6 +539,17 @@ def double_precision(exe, base, a, sz, depth=0):
                 if sp and double_precision(exe, base, ta if ta in _SPANS else (ta & 0x1FFFFFFF) | (min(_SPANS) & 0xE0000000), sp, 1):
                     return True
     return False
+
+
+def needs_fpu(exe, base, a, sz):
+    """True when the function runs double-precision code and its compiler entry (the narrowest range of compiler_scan.txt around
+    it) carries no -fpu option that gives it: with -fpu=double or -fpu=mixed there, it is compiled with that and is a function
+    like any other."""
+    if not double_precision(exe, base, a, sz):
+        return False
+    import compiler_scan
+    said = compiler_scan.entry(a)
+    return not (said and any(o in ('-fpu=double', '-fpu=mixed') for o in said.get('options') or ()))
 
 
 def runs_off(exe, base, a, sz):
@@ -660,8 +826,9 @@ def no_c_form(exe, base, a, sz):
     mj = self_mirror_jump(exe, base, a, sz)
     if mj is not None:
         out.append('jumps to its own code through another mirror (%08X): the rest of it runs uncached, which C cannot ask for' % mj)
-    if double_precision(exe, base, a, sz):
-        out.append('runs double-precision code (FPSCR.PR = 1); this project compiles C with -fpu=single')
+    if needs_fpu(exe, base, a, sz):
+        out.append('runs double-precision code (FPSCR.PR = 1): it needs another -fpu option (-fpu=double or -fpu=mixed) than the '
+                   "build's -fpu=single, written in its range of compiler_scan.txt")
     bw = busy_wait(exe, base, a, sz)
     if bw is not None:
         out.append('busy-waits a stack word counted down from %d (about %d instructions a time): a fixed delay the check cannot run; '
@@ -685,6 +852,11 @@ def no_c_form(exe, base, a, sz):
         out.append('passes its arguments on to %08X, which reads a variable number of stack words: C cannot hand those on' % vt)
     if stores_own_pool(exe, base, a, sz):
         out.append('stores into its own code or literal pool (through the address mova gives): C cannot write its own code')
+    left, names = _left(exe, base)
+    lf = left.get((a & 0x1FFFFFFF) | (base & 0xE0000000))
+    if lf:
+        out.append('a caller (%s, at %08X) reads r%d after calling it: C promises nothing about that register at return '
+                   '(a custom convention)' % (names.get(lf[0], '%08X' % lf[0]), lf[1], lf[2]))
     ri = register_inputs(exe, base, a, sz)
     if ri and not out:
         out.append('reads r%s, which it never writes (a custom register convention)' % ', r'.join(str(r) for r in ri))

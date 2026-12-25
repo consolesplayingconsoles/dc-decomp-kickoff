@@ -11,11 +11,17 @@ Three passes per round, over the functions inside the repo's `sdk.txt`:
 1. Masked match. Every unnamed function of 16 bytes or more is compared, word by word, with
    every exported library function, with the fields that depend on where code sits masked:
    pc-relative load displacements, `mova`, branch displacements and the literal-pool words
-   those loads reach (exact, or a 0.85 difflib ratio). Where both sides name a pool word (the
-   repo's functions.txt, globals.txt, symbols.txt; the library map's symbols) the names must
-   agree. Kept if it is the one best candidate and sits in its library's link order between
-   the nearest named neighbours (16 bytes or more); byte-identical twins that tie are settled
-   by that order when exactly one fits.
+   those loads reach, and the words between its instructions that none of them reaches (exact,
+   or a 0.85 difflib ratio). Where both sides name a pool word (the repo's functions.txt,
+   globals.txt, symbols.txt; the library map's symbols) the names must agree; a word the library
+   leaves as 0 (a call into another library, unresolved when it is linked alone) names nothing. Kept if it is the one best candidate and sits in link order between the nearest named
+   neighbours (16 bytes or more) from the same source file of its library (a module of the link
+   map; the files themselves a game links in its own order; a file's code is one block, so a
+   named function further away than the file is long is not such a neighbour). A file with no named function yet:
+   kept when the nearest named function on one side is the same library's, and where two
+   functions then claim one name, the one in the library's order across files has it.
+   Byte-identical twins that tie are settled by the order in their file when exactly one fits,
+   and by the order across files when none of their files has a named function yet.
 2. Position. Between two named neighbours whose distance in the game equals their distance in
    a library, every function the library
    exports between them, by offset: tiny ones included,
@@ -110,6 +116,37 @@ def mask(ws):
     return tuple(out)
 
 
+def mask_function(ws):
+    """mask() for one function from its entry: a word between its instructions that none of them reaches or loads (a pool
+    it branches over, which its neighbours load from) is not compared either. A function that jumps through a register
+    cannot be followed and keeps mask() as it is; so does everything after the last instruction reached."""
+    out = list(mask(ws))
+    seen, todo = set(), [0]
+    while todo:
+        i = todo.pop()
+        while 0 <= i < len(ws) and i not in seen:
+            seen.add(i)
+            w = ws[i]
+            hi, top = w >> 12, w >> 8
+            if w & 0xF0FF in (0x402B, 0x0023):          # jmp @Rn, braf Rn
+                return tuple(out)
+            if hi == 0xA:                               # bra: the delay slot, then the target
+                seen.add(i + 1)
+                i += 2 + ((w & 0xFFF) ^ 0x800) - 0x800
+                continue
+            if w in (0x000B, 0x002B):                   # rts, rte
+                seen.add(i + 1)
+                break
+            if top in (0x89, 0x8B, 0x8D, 0x8F):         # bt, bf, bt/s, bf/s: the target as well
+                todo.append(i + 2 + ((w & 0xFF) ^ 0x80) - 0x80)
+            i += 1
+    last = max(i for i in seen if i < len(ws))
+    for i in range(last):
+        if i not in seen:
+            out[i] = None
+    return tuple(out)
+
+
 def pool_longs(buf, off, n, at=None):
     """{instruction index: the long it loads} for the n instruction words at buf[off:]. at: the address of buf[off]; a
     load's target is rounded down to a multiple of 4 of the address, so a function that starts 2 past one reads its
@@ -133,8 +170,28 @@ def bare(name):
     return name[1:] if name.startswith('_') else name
 
 
+RANGE_LINE = re.compile(r"^\S*\s+H'([0-9A-Fa-f]{8})\s+-\s+H'([0-9A-Fa-f]{8})\s+H'[0-9A-Fa-f]{8}\s*$")
+MODULE_LINE = re.compile(r"^\s+(\S+)\s+(\S+)\s*$")
+
+
+def map_modules(lines):
+    """the link map's section list: each range of a section with the module (one source file's object) it came from,
+    as (start, end, module). A map without that list gives none."""
+    out = []
+    for k, line in enumerate(lines[:-1]):
+        m = RANGE_LINE.match(line)
+        if m:
+            n = MODULE_LINE.match(lines[k + 1])
+            if n:
+                out.append((int(m.group(1), 16), int(m.group(2), 16), n.group(2)))
+    return out
+
+
+LENGTH = {}     # (table, library, module): the bytes the link map gives that source file
+
+
 def load_tables(dirs):
-    libs, order = [], {}
+    libs, order, files = [], {}, {}
     for d in dirs:
         table = os.path.basename(os.path.normpath(d))
         for mp in sorted(glob.glob(os.path.join(d, 'link', '*.map'))):
@@ -159,13 +216,17 @@ def load_tables(dirs):
                         ents.append((a, bare(m.group(1))))
             ents.sort()
             order[(table, lib)] = {n: a for a, n in ents}
+            mods = map_modules(open(mp, errors='replace').read().replace('\r', '').split('\n'))
+            files[(table, lib)] = {n: next((mod for s, e, mod in mods if s <= a <= e), None) for a, n in ents}
+            for s, e, mod in mods:              # how long a file's code can be: all its ranges together
+                LENGTH[(table, lib, mod)] = LENGTH.get((table, lib, mod), 0) + e - s + 1
             for k, (a, name) in enumerate(ents):
                 for va, off, fs in segs:
                     if va <= a < va + fs:
                         nxt = ents[k + 1][0] if k + 1 < len(ents) else va + fs
                         libs.append((table, lib, name, f, off + a - va, min(nxt, va + fs) - a, allsyms))
                         break
-    return libs, order
+    return libs, order, files
 
 
 def load_repo(repo):
@@ -197,28 +258,49 @@ def load_repo(repo):
     return funcs, inside, extra
 
 
-def one_round(exe, base, funcs, inside, extra, libs, index, order):
+def one_round(exe, base, funcs, inside, extra, libs, index, order, files):
     gnames = dict(extra)
     gnames.update({a: n for a, _, n in funcs if not unnamed(n)})
     used = {n for _, _, n in funcs}
     anchors = [(a, n) for a, sz, n in funcs if not unnamed(n) and sz >= MIN_SIZE]
 
     def fits(a, name, key, both):
-        """Link order against the nearest named neighbours: both needed to settle twins,
-        one enough for a single best match."""
-        d = order[key]
+        """Link order against the nearest named neighbours from the same source file of the library (a game links a
+        library's files in its own order): both needed to settle twins, one enough for a single best match. A single
+        best match whose file has no named function in the game yet is kept on its code when the nearest named function
+        on one side of it is the same library's. Returns 0 (no), 2 (in order) or 1 (kept, and not in the library's order
+        across files either: where two functions claim one name, the other one has it). For a twin: 2 in order in its
+        file, 1 in the order across files (its file has no named function), -1 not settled, 0 no."""
+        d, f = order[key], files.get(key, {})
+        mine = f.get(name)
+        reach = LENGTH.get(key + (mine,), 1 << 32)      # a file's code is one block: nothing of it is further away
+        prev = next((n for fa, n in reversed(anchors) if a - reach < fa < a and n in d and f.get(n) == mine), None)
+        nxt = next((n for fa, n in anchors if a < fa < a + reach and n in d and f.get(n) == mine), None)
+        if prev or nxt:
+            right = (not prev or d[prev] < d[name]) and (not nxt or d[name] < d[nxt])
+            if both and not (prev and nxt):
+                return -1 if right else 0       # a twin with one neighbour of its file, on the right side: not settled
+            return 2 * right
+        if mine is None:
+            return 0
+        if both:                # twins in files with no named function yet: the order across files, a neighbour on each side
+            prev = next((n for fa, n in reversed(anchors) if fa < a and n in d), None)
+            nxt = next((n for fa, n in anchors if fa > a and n in d), None)
+            return int(bool(prev and nxt and d[prev] < d[name] < d[nxt]))
+        k = bisect.bisect_left(anchors, (a, ''))
+        beside = [n for _, n in anchors[max(0, k - 1):k] + anchors[k:k + 1]]
+        if not any(n in d for n in beside):
+            return 0
         prev = next((n for fa, n in reversed(anchors) if fa < a and n in d), None)
         nxt = next((n for fa, n in anchors if fa > a and n in d), None)
-        if (both and not (prev and nxt)) or not (prev or nxt):
-            return False
-        return (not prev or d[prev] < d[name]) and (not nxt or d[name] < d[nxt])
+        return 2 if (not prev or d[prev] < d[name]) and (not nxt or d[name] < d[nxt]) else 1
 
     found = []
     for a, sz, name in funcs:
         if not unnamed(name) or sz < MIN_SIZE or not inside(a):
             continue
         n = sz // 2
-        g = mask(words(exe, a - base, n))
+        g = mask_function(words(exe, a - base, n))
         gp = pool_longs(exe, a - base, n, a)
         cands = {}
         for i in index.get(g[:4], ()):
@@ -226,13 +308,15 @@ def one_round(exe, base, funcs, inside, extra, libs, index, order):
             if avail < sz * 0.8:
                 continue
             m = min(n, avail // 2)
-            lw = mask(words(buf, off, m))
+            lw = mask_function(words(buf, off, m))
             r = 1.0 if lw == g and m == n else SequenceMatcher(None, g, lw, autojunk=False).ratio()
             if r < MIN_RATIO:
                 continue
             lp = pool_longs(buf, off, m)
             agree = clash = 0
             for k in set(gp) & set(lp):
+                if not lp[k]:               # left unresolved by a library linked alone (a call into another library): no name
+                    continue
                 gn, ln = gnames.get(gp[k]), lsyms.get(lp[k])
                 if gn and ln:
                     if bare(gn) == bare(ln):
@@ -251,12 +335,16 @@ def one_round(exe, base, funcs, inside, extra, libs, index, order):
         tied = [b for b in best if b[1][0] == top]
         if len(tied) == 1:
             nm, (_, key) = tied[0]
-            if nm not in used and fits(a, nm, key, False):
-                found.append((a, nm, 'match', key, top[0]))
+            how = nm not in used and fits(a, nm, key, False)
+            if how:
+                found.append((a, nm, 'match', key, top[0], how == 1))
         else:
-            ok = [(nm, key) for nm, (_, key) in tied if nm not in used and fits(a, nm, key, True)]
+            how = [(fits(a, nm, key, True), nm, key) for nm, (_, key) in tied if nm not in used]
+            ok = [(nm, key) for h, nm, key in how if h == 2]
+            if not ok and not any(h == -1 for h, _, _ in how):      # no twin's own file says anything: the order across files
+                ok = [(nm, key) for h, nm, key in how if h == 1]
             if len(ok) == 1 and len({nm for nm, _ in tied}) > 1:
-                found.append((a, ok[0][0], 'twin, link order', ok[0][1], top[0]))
+                found.append((a, ok[0][0], 'twin, link order', ok[0][1], top[0], False))
     return found
 
 
@@ -383,13 +471,13 @@ def main(argv):
     repo, exe_path, tables = argv[1], argv[2], argv[3:]
     base = int(open(os.path.join(repo, 'BASE')).read().strip(), 16)
     exe = open(exe_path, 'rb').read()
-    libs, order = load_tables(tables)
+    libs, order, files = load_tables(tables)
     if not libs:
         sys.exit('[ERROR] no linked libraries in %s (sdk_sigs.sh output folders: link/*.map + link/*.elf)' % ' '.join(tables))
     index = {}
     for i, lib in enumerate(libs):
         if lib[5] >= 8:
-            index.setdefault(mask(words(lib[3], lib[4], 4)), []).append(i)
+            index.setdefault(mask_function(words(lib[3], lib[4], lib[5] // 2))[:4], []).append(i)
     where = {(t, l, nm): (buf, off) for t, l, nm, buf, off, _, _ in libs}
     mods = load_listings(listing_dirs)
     flist, inside, extra = load_repo(repo)
@@ -400,12 +488,15 @@ def main(argv):
     while True:
         rnd += 1
         flist = sorted([a, sz, n] for a, (sz, n) in funcs.items())
-        props = {}
-        for a, nm, how, (t, l), sc in one_round(exe, base, flist, inside, extra, libs, index, order):
+        props, loose = {}, set()
+        for a, nm, how, (t, l), sc, unordered in one_round(exe, base, flist, inside, extra, libs, index, order, files):
             props.setdefault(a, set()).add((nm, how, '%s/%s' % (t, l), sc))
+            if unordered:
+                loose.add((a, nm))
         for src in (by_position(exe, base, funcs, inside, order, where), by_listing(exe, base, funcs, mods)):
             for a, s_ in src.items():
                 props.setdefault(a, set()).update(s_)
+                loose -= {(a, x[0]) for x in s_}
         used = {n for _, n in funcs.values()}
 
         def pick(scores):
@@ -428,6 +519,10 @@ def main(argv):
         chosen = {}
         for nm, addrs in by_name.items():
             a = pick(addrs)
+            if a is None:               # two functions claim the name: the one that is also in the library's order has it
+                firm = {x: sc for x, sc in addrs.items() if (x, nm) not in loose}
+                if firm and len(firm) < len(addrs):
+                    a = pick(firm)
             if a is not None:
                 chosen[a] = nm
         n_round = 0

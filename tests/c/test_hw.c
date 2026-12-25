@@ -33,6 +33,8 @@ int port_sr, port_fr15;
 void interp_save(void) {}
 void interp_restore(void) {}
 void port_game_irq(int evt) { (void)evt; }
+unsigned port_game_fp_enter(void) { return 0; }
+void port_game_fp_leave(unsigned was) { (void)was; }
 const struct port_entry *port_lookup(uint32_t addr) { (void)addr; return 0; }
 void pvr_ta_write(const void *data, uint32_t bytes) { (void)data; (void)bytes; }
 void pvr_ta_list_init(void) {}

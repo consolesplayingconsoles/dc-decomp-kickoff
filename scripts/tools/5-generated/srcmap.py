@@ -9,18 +9,41 @@ literal-pool word placed inside the other (SHC shares one pool among the functio
 too. The runs this evidence ties together are the cells. A cell that starts at an address that is 2 mod 4 is joined to the
 one before it: a file starts 4-aligned. Cells are the finest split the evidence allows: two cells next to each other may
 still be one file (two functions of one file need not share anything), so a cell is a lower bound on a file, not a file.
+Only a word a function's code reaches is read as an instruction: a pool word that looks like a `bsr` ties nothing.
 
 Writes one line per cell: `<start> <end> <functions> <first function> <last function>` (end exclusive).
 """
+import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
+_tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
+import toolpath  # noqa: E402,F401
 import bisect
 import os
 import re
-import subprocess
+import struct
 import sys
 
-SHDIS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sim', 'shdis.py')
+import shdis
+
 PAT = re.compile(r'^([0-9a-f]{8}) [0-9a-f]{4}\s+(mov\.[lw]\s+@\(0x([0-9a-f]+),pc\)|mova\s+@\(0x([0-9a-f]+),pc\)|'
                  r'(?:bsr|bra|bt|bf|bt/s|bf/s)\s+0x([0-9a-f]+))', re.M)
+
+
+def code_text(exe, base, funcs):
+    """The disassembly build_cells reads, one line for each word the code of a function reaches (shdis.reachable): pools, tables
+    and padding are left out, so nothing in them is taken for a call, a branch or a load. exe: the executable's bytes, loaded
+    at base; funcs: [(address, size, name)], in either mirror of the base."""
+    out = []
+    for a, size, _ in funcs:
+        here = (base & 0x1FFFFFFF) | (a & 0xE0000000)          # the base in the mirror this function is listed in
+        if a < here or a + size - here > len(exe):
+            continue
+        for pc in sorted(shdis.reachable(exe, here, a, a + size)):
+            w = struct.unpack_from('<H', exe, pc - here)[0]
+            text, _, _, target = shdis.decode(w, pc)
+            if target is not None and not text.startswith('mova'):
+                text += ' 0x%08x' % target
+            out.append('%08x %04x  %s' % (pc, w, text))
+    return '\n'.join(out)
 
 
 def build_cells(funcs, dis):
@@ -80,9 +103,11 @@ def main(argv):
         if len(p) >= 4 and p[0] == 'F' and int(p[2]) > 0:
             funcs.append((int(p[1], 16), int(p[2]), p[3]))
     funcs.sort()
-    lo, hi = funcs[0][0], funcs[-1][0] + funcs[-1][1]
-    dis = subprocess.run([sys.executable, SHDIS, '%08x' % lo, '%08x' % hi], capture_output=True, text=True).stdout
-    merged, links = build_cells(funcs, dis)
+    with open('1ST_READ.BIN', 'rb') as fh:
+        exe = fh.read()
+    with open('BASE') as fh:
+        base = int(fh.read().strip(), 16)
+    merged, links = build_cells(funcs, code_text(exe, base, funcs))
     write_cells(funcs, merged, out)
     print('%d functions, %d crossing links, %d cells -> %s' % (len(funcs), links, len(merged), out))
 

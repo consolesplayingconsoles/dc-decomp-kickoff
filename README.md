@@ -9,41 +9,25 @@
 
 ## Overview
 
-dc-decomp-kickoff is a **full decomp toolset** for Dreamcast games, from your disc and a Katana SDK to a game that plays on real hardware and beyond (mods, translations, native ports...). Its tools name the functions, write the C, prove it against the original on an SH-4 simulator and build the game from it. Documentation and tested prompt files guide your AI agent through each game's own quirks, such as unusual assembly, edge cases and runtime bugs.
+dc-decomp-kickoff is a **full multi-port decomp toolset** for Sega Dreamcast games. Its equivalence and matching pipelines take your disc and a Katana SDK to proven C and a game that plays on real hardware, with support for [native ports, mods and language translations](#decomp-based-projects).
 
 **Welcome to 1998!**
 
-What you get, in short (every tool, step by step, is in the [tools tables](docs/README.md#tools-step-by-step)):
+What you get (every tool, step by step, is in the [tools tables](docs/README.md#tools-step-by-step)):
 
-* **Byte-identical rebuild**, one assembly file per function
-* **Functions named** from SDK signatures and your optional sources
-* **SDK code** looked up in what other decomps have done, with [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide)
+* **Byte-identical rebuild**, one assembly file per function, with functions named from SDK signatures
+* **Compilers, options and SDK code** identified with [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide)
+* **[Equivalent C](docs/equivalent-pipeline.md)**, checked in an SH-4 simulator trained on a real Dreamcast
+* **Matching C** that rebuilds the original bytes
 * **Text, model, texture and audio maps**, browsable in [Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer)
-  * Visualizations of model skeletons and animations
-  * Custom per-game plugin support for models, text, textures and audio
-  * Side by side C/SH-4 assembly comparison per function
-  * Text visualization for translators (translators please reach out with feature requests)
-* **Equivalent C** checked on test cases in an SH-4 simulator, or **matching C** that rebuilds the original bytes
-* **SH-4 simulator** trained on a real Dreamcast over the coder's cable
-  * A more complete training on a NAOMI board (the same SH-4), over a much faster NetDIMM and OpenJVS setup (future versions)
-* **Builds the game** and a disc image from the C
-* **Runtime repair** with Flycast GDB (with extra debug functions if using the [flycast-debug fork](https://github.com/consolesplayingconsoles/flycast-debug))
-* **Runtime repair** over a serial debugger (coder's cable required, experimental)
-* **Agent plan, rules and tools** in [`AGENTS.md`](template/AGENTS.md)
+* **Runtime repair** with [Flycast GDB](https://github.com/consolesplayingconsoles/flycast-debug) or a [serial debugger](scripts/tools/9-runtime/README.md#serial-debugger-serial_debugpy-dbg_patch_templatepy-serial_payload) on the console
 
 What the decomp then enables (the [decomp-based projects](#decomp-based-projects)):
 
-* **A. Native port** tooling (experimental)
-  * Build tools
-  * Runtime scaffold
-  * 16:9 widescreen
-  * Increased framerate (future versions)
-  * Video and mod settings support (future versions)
-* **B. Game mods** as layers over the decomp, starting from a sample mod
-* **C. Optimizations** of the game's own code
-* **D. Language translations**, from the text maps (no C needed)
-
-C and D come with the setup and the build only: the specialist tools are still to be written. If translating or optimizing games is what you do, your experience is welcome: please [contribute](CONTRIBUTING.md).
+* **A. [Native ports](scripts/tools/A-port/README.md)**: a multi-port setup, one folder per target on a shared runtime (early stage, contributors welcome)
+* **B. [Game mods](template/examples/sample-mod/README.md)** as layers over the decomp, starting from a sample mod
+* **C. [Optimizations](scripts/tools/C-optimizations/README.md)** of the game's own code (early stage, contributors welcome)
+* **D. [Language translations](scripts/tools/D-translation/README.md)**, from the text maps (no C needed; early stage, contributors welcome)
 
 The process was worked out on real Dreamcast decomps and is refined with every game that goes through it, so each decomp is easier than the last.
 
@@ -62,7 +46,7 @@ follow your own strategy. Every step ends by printing the decomp's progress.
 | 3  | **Asset mapping**                       |                                      | Writes the text, model, texture and audio maps.                                                                                                                                               |
 | 4 (optional)  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
 | 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
-| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in [`AGENTS.md`](template/AGENTS.md).                         |
+| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function passes the check. The plan is in [`AGENTS.md`](template/AGENTS.md).                         |
 | 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code, so the build from C fits where the original code was; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
 | 9  | **Runtime repairs**                     | Flycast GDB, coder's cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. After a tools update, a read-only survey lists the generated functions worth generating again. |
@@ -77,10 +61,12 @@ What a decomp makes possible. They are not steps, so they have letters and no or
 
 |   | Decomp-based project     | You provide                | What it is |
 |---|--------------------------|----------------------------|------------|
-| A | **Native port**          | Your disc (`.gdi`)         | Native port tooling on top of the checked C, for running the game outside the console as an x86-64 Linux program (experimental). For a port, every SDK function needs C except the hardware drivers. |
+| A | **Native ports**         | Your disc (`.gdi`)         | Native port tooling on top of the checked C, for running the game somewhere else. Crazy Taxi runs as an x86-64 Linux program; the ports are at an early stage and contributions are welcome ([README](scripts/tools/A-port/README.md)). For a port, every SDK function needs C except the hardware drivers. |
 | B | **Game mods**            | Your disc (`.gdi`)         | A layer of source changes over the decomp, built by the decomp's own build into a copy of your disc. The decomp itself stays untouched. Every repo starts with one that builds the base game, [`examples/sample-mod/`](template/examples/sample-mod/README.md). |
-| C | **Optimizations**        | Your disc (`.gdi`)         | Changes to the game's own code for speed, as a mod. |
+| C | **Optimizations**        | Your disc (`.gdi`)         | Changes to the game's own code for speed, as a mod. At an early stage; contributions are welcome ([README](scripts/tools/C-optimizations/README.md)). |
 | D | **Language translation** | Your disc (`.gdi`)         | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is, and the game is rebuilt with the changed text and written into a copy of your disc. |
+
+C and D come with the setup and the build only: the specialist tools are still to be written. If translating or optimizing games is what you do, your experience is welcome: please [contribute](CONTRIBUTING.md).
 
 ## What it reads
 
@@ -116,6 +102,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-08 | [Crazy Taxi (NAOMI)](https://github.com/consolesplayingconsoles/crazy-taxi-naomi-decomp) | ![Crazy Taxi NAOMI progress](https://raw.githubusercontent.com/consolesplayingconsoles/crazy-taxi-naomi-decomp/main/badges/progress.svg) | NAOMI. |  |
 | 2026-12-13 | [Power Stone 2](https://github.com/FrescoFlacko/power-stone-2) |  | Matching C, by FrescoFlacko. |  |
 | 2026-12-20 | [Bangai-O](https://github.com/TimeLincoln/bangaio) | ![Bangai-O progress](https://raw.githubusercontent.com/TimeLincoln/bangaio/main/badges/progress.svg) | By TimeLincoln. Native port for Linux and Windows. |  |
+| 2026-12-22 | [Power Stone](https://github.com/FrescoFlacko/power-stone) |  | Matching C, by FrescoFlacko. |  |
 
 ### In progress 
 
@@ -126,6 +113,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-12 | [Donald Duck: Goin' Quackers](https://github.com/Subarasheese/donald_dc-decomp) | ![Donald Duck progress](https://raw.githubusercontent.com/Subarasheese/donald_dc-decomp/main/badges/progress.svg) |  |  |
 | 2026-12-20 | [Crazy Taxi (NAOMI) for MiSTer](https://gitlab.com/catallo/crazy-taxi-naomi-port) |  | NAOMI, by catallo. Runs natively on the MiSTer. |  |
 | 2026-12-22 | [Crazy Taxi and Crazy Taxi 2](https://github.com/SirGiggles2/crazy-taxi-matching) |  | Matching C, by SirGiggles2. |  |
+| 2026-12-22 | [SoulCalibur](https://github.com/FrescoFlacko/soulcalibur) |  | Matching C, by FrescoFlacko. |  |
 
 ### Experiments
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The port's setup step that names the game's own versions of host C library functions (scripts/tools/A-port/libc_names.py).
+"""The port's setup step that names the game's own versions of host C library functions (scripts/tools/A-port/linux-x86-64/libc_names.py).
 No game data, no compiler: the map only, in a temp repo. Stdlib only.
 
     map        a game function named like a host library function (rand) is in the map as game_<name>, at its address;
@@ -34,9 +34,9 @@ class LibcNames(unittest.TestCase):
         cls.saved_modules = {k: sys.modules.get(k) for k in MODULES}
         for k in cls.saved_modules:
             sys.modules.pop(k, None)
-        sys.path.insert(0, os.path.join(cls.tmp, 'tools', 'A-port'))      # its `import native_build` is the temp repo's
+        sys.path.insert(0, os.path.join(cls.tmp, 'tools', 'A-port', 'linux-x86-64'))      # its `import native_build` is the temp repo's
         spec = importlib.util.spec_from_file_location('libc_names_under_test',
-                                                      os.path.join(cls.tmp, 'tools', 'A-port', 'libc_names.py'))
+                                                      os.path.join(cls.tmp, 'tools', 'A-port', 'linux-x86-64', 'libc_names.py'))
         cls.ln = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.ln)
 

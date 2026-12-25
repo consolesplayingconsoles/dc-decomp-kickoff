@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""--keep-objects: the port build does not recompile a file only because its own scripts changed (scripts/tools/A-port/native_build.py).
+"""--keep-objects: the port build does not recompile a file only because its own scripts changed (scripts/tools/A-port/linux-x86-64/native_build.py).
 No game data, no compiler. Stdlib only.
 
     default   a compiled file older than the build's scripts is compiled again: a change to them may change what any file
@@ -52,7 +52,7 @@ class KeepObjects(unittest.TestCase):
         for k in saved:
             sys.modules.pop(k, None)
         spec = importlib.util.spec_from_file_location('native_build_keep_objects',
-                                                      os.path.join(self.tmp, 'tools', 'A-port', 'native_build.py'))
+                                                      os.path.join(self.tmp, 'tools', 'A-port', 'linux-x86-64', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
 

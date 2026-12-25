@@ -43,7 +43,8 @@ x86_64 without Docker, `DC_LOCAL=1` runs the tools through `wibo` instead.
 2. Get the tools (once):
 
    ```
-   git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   git clone https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   v=$(cat KICKOFF); git -C ../dc-decomp-kickoff checkout "${v##*+}"   # a tag, or the commit after the + of a dev version
    ```
 
    ```
@@ -81,7 +82,7 @@ They come from [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc
 | Check a change to the C | `python3 tools/sim/equiv.py src/<file>.c` |
 | Trace a crash on the running game | `tools/9-runtime/` |
 <!-- delete this row if there is no port -->
-| Build the native port | `tools/10-port/` |
+| Build the native port | `tools/A-port/` |
 | Name a function | `python3 tools/common/rename.py` |
 | Name a model, sound or picture | [`models.txt`](models.txt), then `tools/3-assets/model_map.py` |
 | Read the progress | `make progress` |

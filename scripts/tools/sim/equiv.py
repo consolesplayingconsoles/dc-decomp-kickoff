@@ -92,7 +92,74 @@ def functions():
     return out
 
 
-def sdk_env():
+def compile_with(cfile):
+    """(release, [flags]): what the file is compiled with, as the build compiles it (tools/common/compiler_scan.py, settled):
+    its header's release and options, else its range's, else the repo's default's, laid over the check's flags."""
+    import compiler_scan
+    said = compiler_scan.settled(cfile, FLAGS.split())
+    return said['release'], said['flags']
+
+
+CW_FLAGS = __import__('compiler_scan').CODEWARRIOR_FLAGS      # CodeWarrior's own options, before a range's
+
+
+def compiler_of(cfile):
+    """The compiler the file is compiled with: codewarrior for a unit in a CodeWarrior range (compiler_scan.txt), else shc.
+    A compiler is never replaced by another."""
+    import compiler_scan
+    return compiler_scan.settled(cfile, FLAGS.split())['compiler']
+
+
+def codewarrior_at(release):
+    """(the CodeWarrior program of a release as the container that compiles sees it, the docker arguments that mount what
+    holds it). It comes with the user's SDK: under SDK_PATH (/sdk) or in the folder of releases (DC_SDK_ROOT, /sdkroot). One
+    that is not there ends the run by name. For a release whose compiler is a plugin of the CodeWarrior program, it is the
+    plugin."""
+    import compiler_scan
+    sdk, _ = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    program = os.path.abspath(compiler_scan.place_codewarrior(release, sdk, root))
+    if (program + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(program, sdk).replace(os.sep, '/'), []
+    return '/sdkroot/' + os.path.relpath(program, root).replace(os.sep, '/'), ['-v', root + ':/sdkroot:ro']
+
+
+def codewarrior_steps(cfile, me, at, rel, options, release=None):
+    """The shell steps that compile a CodeWarrior unit to the object the linker is given (build/equiv/<stem>.obj): CodeWarrior
+    (at: its program in the container) with its own options and the range's after them, its ELF object read into assembly
+    source (tools/common/cw_object.py, mounted at /cwtools), and the source assembled by asmsh (rel: the SDK's tools). It is
+    given the file's own folder for its headers, and SHC's built-ins before the file (tools/common/cw_builtins.h). A release whose compiler is a plugin is run by the wrapper, looked for first."""
+    import compiler_scan
+    stem = os.path.splitext(os.path.basename(cfile))[0]
+    words = compiler_scan.codewarrior_words(release, at)
+    plugin = len(words) > 1 and words[1] == '-dll'
+    run = (compiler_scan.WRAPPER_CHECK + ' wibo "%s" -dll "%s" %s "%s"' % ((words[0], at) + tuple(compiler_scan.PLUGIN_C))
+           if plugin else 'wibo "%s"' % at)
+    flags = ' '.join(words[5 if plugin else 1:] + list(options)
+                     + ['-I' + (os.path.dirname(os.path.relpath(cfile)) or '.').replace(os.sep, '/')])
+    return ('%s %s -prefix "Z:\\cwtools\\cw_builtins.h" -o build/equiv/%s.o %s > build/equiv/%s.shc.log 2>&1 '
+            '|| { cat build/equiv/%s.shc.log; exit 1; }; '
+            'python3 -I /cwtools/cw_object.py build/equiv/%s.o build/equiv/%s.s || exit 1; '
+            'wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
+            '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; '
+            % (run, flags, stem, os.path.relpath(cfile).replace(os.sep, '/'), me, me, stem, stem, rel, stem, stem, me, me))
+
+
+def proved_with(cfile, said=True):
+    """The line of a function's entry in docs/equivalent.md that says what compiled its file: the compiler and release its
+    header, its range or the repo's default names, and the flags. A pass holds for the compiler that produced it. said: not used."""
+    release, flags = compile_with(cfile)
+    if compiler_of(cfile) == 'codewarrior':
+        return 'compiled with `codewarrior` %s, `%s`' % (release, ' '.join(
+            __import__('compiler_scan').codewarrior_flags(release).split() + flags))
+    return 'compiled with `shc` %s, `%s`' % (release, ' '.join(flags))
+
+
+def sdk_env(release=None):
+    """(the SDK folder, where the compiler's folder is under it). No release: the repo's own compiler, the first under SDK_PATH.
+    A release named: the compiler under SDK_PATH that says it is that release (tools/common/compiler_scan.py, place); one that
+    is not there ends the run: nothing is compiled with another in its name."""
     env = dict(os.environ)
     if not env.get('SDK_PATH') and os.path.exists('.env'):
         for line in open('.env'):
@@ -102,8 +169,25 @@ def sdk_env():
     sdk = env.get('SDK_PATH') or sys.exit('[ERROR] no SDK_PATH (.env or environment)')
     for root, _, files in os.walk(sdk):
         if any(f.lower() == 'shc.exe' for f in files):
+            if release:
+                import compiler_scan
+                root = compiler_scan.place(release, sdk, root)
             return os.path.abspath(sdk), os.path.relpath(root, sdk)
     sys.exit('[ERROR] no shc.exe under %s' % sdk)
+
+
+def compiler_at(release):
+    """(the folder of the compiler to run as the container that compiles sees it, the docker arguments that mount what holds it).
+    SDK_PATH is mounted at /sdk; a release found in the folder of releases (DC_SDK_ROOT) is under /sdkroot."""
+    import compiler_scan
+    sdk, rel = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    mounts = ['-v', root + ':/sdkroot:ro'] if root else []
+    folder = os.path.abspath(compiler_scan.place(release, sdk, os.path.join(sdk, rel)))
+    if (folder + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(folder, sdk).replace(os.sep, '/'), mounts
+    return '/sdkroot/' + os.path.relpath(folder, root).replace(os.sep, '/'), mounts
 
 
 def compiler_path(cfile):
@@ -112,33 +196,55 @@ def compiler_path(cfile):
     return os.path.relpath(cfile).replace(os.sep, '\\')
 
 
+def shc_call(cfile, me, rel, obj, *extra, flags=None, at=None):
+    """(the lines of the compiler's command file, the command that runs it). The compiler stops with "Command parameter buffer
+    overflow" on a long command line, and the file's path is in it twice, so the source, the output and every option go in a
+    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file.
+    rel: the compiler's folder under the SDK, or at: its folder as the container sees it (compiler_at); flags: the flags to
+    compile with, the check's own when not given (compile_with)."""
+    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + (FLAGS.split() if flags is None else list(flags))
+    return lines, 'wibo "%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (at or '/sdk/' + rel, me)
+
+
 def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
+    release, flags = compile_with(cfile)
+    cw = compiler_of(cfile) == 'codewarrior'
+    if cw:                                 # CodeWarrior's program, and the reader of its objects, mounted beside the SDK
+        cw_at, mounts = codewarrior_at(release)
+        mounts = mounts + ['-v', os.path.dirname(os.path.abspath(sys.modules['compiler_scan'].__file__)) + ':/cwtools:ro']
+        at = '/sdk/' + rel
+    else:
+        at, mounts = compiler_at(release)  # the compiler alone may be another release's: the assembler and the linker are the repo's
     stem = os.path.splitext(os.path.basename(cfile))[0]
     os.makedirs('build/equiv', exist_ok=True)
-    tw = 'Z:' + ('/sdk/' + rel).replace('/', '\\')
+    tw = 'Z:' + at.replace('/', '\\')
     me = '%s.%d' % (stem, os.getpid())      # the compiler's temp folder and the logs are per run: compiles may run side by side
     sub = ['elf', 'start P(%08X)' % SCRATCH, 'output build\\equiv\\%s.elf' % stem,
            'print build\\equiv\\%s.map' % stem, 'input build\\equiv\\%s.obj' % stem]
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
+    for kind in ('elf', 'bin', 'map'):       # an earlier run's: a link that fails writes none, and they would be read as this run's
+        if os.path.exists('build/equiv/%s.%s' % (stem, kind)):
+            os.remove('build/equiv/%s.%s' % (stem, kind))
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
-    first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" wibo "/sdk/%s/shc.exe" "%s" '
-             '-object="build\\equiv\\%s.obj" %s > build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; '
-             % (me, rel, compiler_path(cfile), stem, FLAGS, me, me))
-    if inline:
-        first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" wibo "/sdk/%s/shc.exe" "%s" -code=asm '
-                 '-object="build\\equiv\\%s.s" %s > build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; '
-                 'wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
-                 '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; '
-                 % (me, rel, compiler_path(cfile), stem, FLAGS, me, me, rel, stem, stem, me, me))
+    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
+                          flags=flags, at=at)
+    open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
+    first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
+             '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))
+    if cw:
+        first = codewarrior_steps(cfile, me, cw_at, rel, flags, release)
+    elif inline:                             # C with assembly text: shc to assembly source, then asmsh
+        first += ('wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
+                  '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; ' % (rel, stem, stem, me, me))
     steps = ('set -e; mkdir -p build/tmp/%s; ' % me + first +
              'wibo "/sdk/%s/lnk.exe" -subcommand="build\\equiv\\%s.sub" > build/equiv/%s.lnk.log 2>&1 || true; '
              'wibo "/sdk/%s/elf2bin.exe" -s %08X "build\\equiv\\%s.elf" "build\\equiv\\%s.bin" > build/equiv/%s.elf2bin.log 2>&1 || true; '
              'rm -rf build/tmp/%s'
              % (rel, stem, me, rel, SCRATCH, stem, stem, me, me))
-    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro', '-v', os.getcwd() + ':/app', '-w', '/app',
+    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + mounts + ['-v', os.getcwd() + ':/app', '-w', '/app',
                         '-e', 'TW=' + tw, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', steps],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if r.returncode:
@@ -150,6 +256,7 @@ def compile_link(cfile, defines):
         if k != 'lnk' and os.path.exists('build/equiv/%s.%s.log' % (me, k)):
             os.remove('build/equiv/%s.%s.log' % (me, k))
     os.remove('build/equiv/%s.lnk.log' % me)
+    os.remove('build/equiv/%s.shc.sub' % me)
     undefined = re.findall(r'UNDEFINED EXTERNAL SYMBOL\((?:\w+\.)?_?([^)\s]+)\)', log) or \
         re.findall(r'\(E\) UNDEFINED EXTERNAL SYMBOL\s*"?(\w+)', log)
     if undefined or not os.path.exists('build/equiv/%s.bin' % stem):
@@ -943,6 +1050,9 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     the compiled C (one of its own functions or data) to the game's address of the same name."""
     arity = arity or {}
     fix = lambda h: '%08X' % back.get(int(h, 16), int(h, 16))
+    # a 4-byte value that is the address of one of the file's own names (a stored callback, a table's address put in a struct): the
+    # game's address of that name, as for a call's target and arguments. Other sizes are compared as they are.
+    own = lambda size, h: fix(h) if size == 4 else h
     for k in ('error', 'out', 'kept_changed', 'calls', 'writes', 'devices', 'cache', 'sr', 'seq_used', 'xf'):
         x, y = a.get(k), b.get(k)
         if k == 'kept_changed' and not a.get('error'):      # r8-r14 and r15 handed back as they came: C that writes one without saving it
@@ -965,7 +1075,10 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
                           pushed_words(xs[i]) if i < len(xs) else 0, thru[i] if i < len(xs) else None) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
             x = final(x)                 # is the compiler's business (devices keep their order)
-            y = final([[fix(w[0])] + w[1:] for w in y])
+            y = final([[fix(w[0]), w[1], own(w[1], w[2])] for w in y])
+        if k == 'devices' and y:         # each access is [kind, address, size, value]; a value the function wrote
+            y = [list(d[:3]) + [own(d[2], d[3])] + list(d[4:]) if len(d) >= 4 and d[0] == 'w' else list(d) for d in y]
+            x = [list(d) for d in x or []]
         if k == 'cache':                  # the operation and its 32-byte line; a line of the stack is the frame layout's
             line = lambda h: stackish('%08X' % (int(h, 16) & ~31))
             x, y = [[o, line(h)] for o, h in x or []], [[o, line(fix(h))] for o, h in y or []]
@@ -1398,7 +1511,7 @@ def main(argv):
         if ok:
             unrun[fn] = unrun_text(total, seen)
             evidence[fn] = (start, size, cfile, counts,
-                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:]])
+                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:], proved_with(cfile)])
         report(fn)
     if quiet:
         print('%d EQUIVALENT, %d DIFFERS, %d without cases or not compiled' % (
