@@ -285,7 +285,7 @@ void adxt_start_fname(uint32_t h, uint32_t name)
     char path[1024];
     if (!a)
         return;
-    const char *n = (const char *)(uintptr_t)name;
+    const char *n = (const char *)guest_addr(name);
     if (!port_data_path(n, path, sizeof path)) {
         fprintf(stderr, PORT_NAME ": %s is not in the data folder\n", n);
         a->stat = ADXT_STAT_ERROR;
@@ -304,7 +304,7 @@ void adxt_start_mem(uint32_t h, uint32_t data)
     struct adxt *a = player(h);
     if (!a || !data)
         return;
-    const unsigned char *p = (const unsigned char *)(uintptr_t)data;
+    const unsigned char *p = (const unsigned char *)guest_addr(data);
     size_t size = (size_t)be16(p + 2) + 4 + (size_t)be32(p + 12) / 32 * 18 * (p[7] ? p[7] : 1) + 18 * 2;
     unsigned char *buf = malloc(size);
     memcpy(buf, p, size);
@@ -370,9 +370,9 @@ void adxt_get_time(uint32_t h, uint32_t ncount, uint32_t tscale)
 {
     struct adxt *a = player(h);
     if (ncount)
-        *(int32_t *)(uintptr_t)ncount = a ? a->played : 0;
+        *(int32_t *)guest_addr(ncount) = a ? a->played : 0;
     if (tscale)
-        *(int32_t *)(uintptr_t)tscale = a && a->rate ? a->rate : 44100;
+        *(int32_t *)guest_addr(tscale) = a && a->rate ? a->rate : 44100;
 }
 
 int32_t adxt_get_num_smpl(uint32_t h) __asm__("ADXT_GetNumSmpl");

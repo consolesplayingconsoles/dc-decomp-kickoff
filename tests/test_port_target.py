@@ -77,7 +77,7 @@ class TemplatePorts(unittest.TestCase):
     def test_every_port_of_the_template_is_a_skeleton_with_its_readme(self):
         root = os.path.join(SKILL, 'template', 'port')
         ports = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d not in ('runtime', 'third_party'))
-        self.assertEqual(ports, ['linux-x86-64'], 'a port is in the template when it has code to copy')
+        self.assertEqual(ports, ['linux-x86-64', 'macos-arm64'], 'a port is in the template when it has code to copy')
         for name in ports:
             self.assertTrue(os.path.exists(os.path.join(root, name, 'README.md')), 'port/%s has a README.md' % name)
             self.assertTrue([f for f in os.listdir(os.path.join(root, name)) if f.endswith('.c')], 'port/%s has code' % name)

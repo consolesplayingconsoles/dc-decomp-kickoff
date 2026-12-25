@@ -15,8 +15,8 @@
 
 #include "port.h"
 
-#define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-#define PTR(a) ((void *)(uintptr_t)(uint32_t)(a))
+#define U32(a) (*(volatile uint32_t *)guest_addr(a))
+#define PTR(a) ((void *)guest_addr(a))
 
 static int bios_debug;
 

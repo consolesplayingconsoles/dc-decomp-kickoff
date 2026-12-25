@@ -17,9 +17,9 @@
 
 #include "port.h"
 
-#define RAM ((uint8_t *)(uintptr_t)0xA0800000u)
+#define RAM ((uint8_t *)guest_addr(0xA0800000u))
 #define RAM_MASK 0x1FFFFFu
-#define REGS ((uint8_t *)(uintptr_t)0xA0700000u)
+#define REGS ((uint8_t *)guest_addr(0xA0700000u))
 
 static inline uint16_t reg16(uint32_t off) { return *(volatile uint16_t *)(REGS + off); }
 static inline void set_reg16(uint32_t off, uint16_t v) { *(volatile uint16_t *)(REGS + off) = v; }

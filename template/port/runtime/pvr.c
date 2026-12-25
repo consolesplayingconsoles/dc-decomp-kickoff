@@ -28,10 +28,10 @@
 #include "port.h"
 #include "render.h"
 
-#define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
+#define REG(a) (*(volatile uint32_t *)guest_addr(a))
 #define PVR 0xA05F8000u
-#define VRAM64 ((uint8_t *)(uintptr_t)0xA4000000u)
-#define VRAM32 ((uint8_t *)(uintptr_t)0xA5000000u)
+#define VRAM64 ((uint8_t *)guest_addr(0xA4000000u))
+#define VRAM32 ((uint8_t *)guest_addr(0xA5000000u))
 #define VRAM_MASK 0x007FFFFFu
 
 unsigned port_host_fp_enter(void);
@@ -318,7 +318,7 @@ static struct tex *texture(uint32_t tcw, uint32_t tsp)
     uint64_t hsh = fnv(VRAM64 + start, bytes, 0xCBF29CE484222325ull);
     if (fmt == 5 || fmt == 6) {
         uint32_t palbase = fmt == 5 ? ((tcw >> 21) & 63) * 16 : ((tcw >> 25) & 3) * 256;
-        hsh = fnv((const uint8_t *)(uintptr_t)(0xA05F9000u + palbase * 4), (fmt == 5 ? 16 : 256) * 4, hsh);
+        hsh = fnv((const uint8_t *)guest_addr(0xA05F9000u + palbase * 4), (fmt == 5 ? 16 : 256) * 4, hsh);
     }
     if (t->gl && hsh == t->hash)
         return t;

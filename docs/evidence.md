@@ -154,6 +154,8 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - Crazy Taxi: [Decomp-based project A: the port built the Virtua Tennis way, from boot to play (2026-11-19)](evidence/crazy-taxi.md#decomp-based-project-a-the-port-built-the-virtua-tennis-way-from-boot-to-play-2026-11-19)
 - Crazy Taxi: [Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#decomp-based-project-a-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
 - Charge 'N Blast: [Decomp-based project A: from a black screen to the title, through the interpreter and a renderer's own register convention (2026-12-22)](evidence/charge-n-blast.md#decomp-based-project-a-from-a-black-screen-to-the-title-through-the-interpreter-and-a-renderers-own-register-convention-2026-12-22)
+- Jet Set Radio: [Decomp-based project A: shared console RAM above the Mac page zero (2026-12-23)](evidence/jet-set-radio.md#decomp-based-project-a-shared-console-ram-above-the-mac-page-zero-2026-12-23)
+- Jet Set Radio: [Decomp-based project A: shared runtime access to translated RAM (2026-12-24)](evidence/jet-set-radio.md#decomp-based-project-a-shared-runtime-access-to-translated-ram-2026-12-24)
 
 **Decomp-based project D: Language translation**
 
@@ -272,6 +274,8 @@ File: [docs/evidence/jet-set-radio.md](evidence/jet-set-radio.md)
 - [Step 9: a hang on the title screen, from a copy the generator removed (2026-11-30)](evidence/jet-set-radio.md#step-9-a-hang-on-the-title-screen-from-a-copy-the-generator-removed-2026-11-30)
 - [Step 9: loading screen that never ends on the console, found through the serial payload (2026-12-01)](evidence/jet-set-radio.md#step-9-loading-screen-that-never-ends-on-the-console-found-through-the-serial-payload-2026-12-01)
 - [Step 9: a sound slot taken twice, from a call moved past a read of its buffer (2026-12-02)](evidence/jet-set-radio.md#step-9-a-sound-slot-taken-twice-from-a-call-moved-past-a-read-of-its-buffer-2026-12-02)
+- [Decomp-based project A: shared console RAM above the Mac page zero (2026-12-23)](evidence/jet-set-radio.md#decomp-based-project-a-shared-console-ram-above-the-mac-page-zero-2026-12-23)
+- [Decomp-based project A: shared runtime access to translated RAM (2026-12-24)](evidence/jet-set-radio.md#decomp-based-project-a-shared-runtime-access-to-translated-ram-2026-12-24)
 
 ## Charge 'N Blast
 

@@ -93,7 +93,7 @@ int main(void)
     console_map(0xA4000000u, 0x800000);               /* video memory, 64- and 32-bit paths */
     console_map(0xA5000000u, 0x800000);
     REG(PVR + 0x02C) = 0x4D33C8;                     /* the region array, as read at the pause */
-    uint32_t *ra = (uint32_t *)(uintptr_t)(0xA5000000u + 0x4D33C8);
+    uint32_t *ra = (uint32_t *)guest_addr(0xA5000000u + 0x4D33C8);
     ra[0] = 0x10000000u;
     ra[6] = 0x80800000u;                             /* the second entry: other words, the last-entry bit set */
     REG(PVR + 0x068) = 0x01FF0000u;                  /* FB_X_CLIP 0..511 */
@@ -101,7 +101,7 @@ int main(void)
     REG(PVR + 0x04C) = 0x80;                         /* 1024 bytes a line */
     REG(PVR + 0x048) = 9;                            /* FB_W_CTRL: RGB565 */
     render_to_texture(0x530080);
-    const uint16_t *tex = (const uint16_t *)(uintptr_t)(0xA4000000u + 0x530080);
+    const uint16_t *tex = (const uint16_t *)guest_addr(0xA4000000u + 0x530080);
     CHECK(tex[0] == 0xFFFF && tex[511] == 0xFFFF, "texture: the first line, 512 wide, got %04X %04X", tex[0], tex[511]);
     CHECK(tex[480 * 512 + 511] == 0xFFFF, "texture: the last pixel, line 480, got %04X", tex[480 * 512 + 511]);
     CHECK(tex[481 * 512] == 0, "texture: nothing past the clip area, got %04X", tex[481 * 512]);

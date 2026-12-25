@@ -6,6 +6,7 @@
 #
 # On Linux (or in the port image, template/port/Dockerfile) the same command; Xvfb gives the OpenGL tests a screen there.
 
+MAC_PORT := ../../template/port/macos-arm64
 RUNTIME := ../../template/port/runtime
 TARGET  := ../../template/port/linux-x86-64
 BUILD   := build
@@ -16,23 +17,45 @@ WFLAGS  := $(BASE) -DPORT_ASPECT_W=16 -DPORT_ASPECT_H=9     # PORT_WIDESCREEN=1:
 
 ifeq ($(shell uname -s),Darwin)
 CC      := cc
-LDMAP   := -Wl,-pagezero_size,0x1000          # the console's addresses are below 4 GB: a small page zero leaves them free
+ifeq ($(shell uname -m),arm64)
+# Link the mapper with normal page zero, just as in the Mac port.
+LDMAP   := $(MAC_PORT)/mac_memory.c
+MAPDEPS := $(MAC_PORT)/mac_memory.c $(MAC_PORT)/mac_memory.h
+else
+LDMAP   := -Wl,-pagezero_size,0x1000
+endif
 GL      := -framework OpenGL
 RUN     :=
 else
 CC      := clang-16
-LDMAP   :=
+# The Linux port links without PIE so the pad record fits in a console word.
+PLATFORM_LDFLAGS := -no-pie
 GL      := -lGL
 RUN     := xvfb-run -a -s "-screen 0 1280x960x24"
 endif
 
 TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/test_bios $(BUILD)/test_vmu $(BUILD)/test_nlib \
          $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica \
-         $(BUILD)/test_sh4 $(BUILD)/test_hw_fp
+         $(BUILD)/test_sh4 $(BUILD)/test_hw_fp $(BUILD)/test_interp $(BUILD)/test_files $(BUILD)/test_game \
+         $(BUILD)/test_shim $(BUILD)/test_adx
+
+ifneq ($(MAPDEPS),)
+TESTS += $(BUILD)/test_mac_memory
+endif
 
 .PHONY: test clean
 test: $(TESTS)
 	@status=0; for t in $(TESTS); do $(RUN) ./$$t || status=1; done; exit $$status
+
+$(TESTS): $(RUNTIME)/port.h $(MAPDEPS)
+$(BUILD)/test_interp: $(RUNTIME)/interp.h
+$(BUILD)/test_files: $(RUNTIME)/files.c
+$(BUILD)/test_game: $(RUNTIME)/game.c
+$(BUILD)/test_shim: $(RUNTIME)/shim.c
+$(BUILD)/test_adx: $(RUNTIME)/adx.c $(RUNTIME)/sound.h
+
+$(BUILD)/test_mac_memory: test_mac_memory.c check.h $(MAC_PORT)/mac_memory.c $(MAC_PORT)/mac_memory.h | $(BUILD)
+	$(CC) $(CFLAGS) -I$(MAC_PORT) -o $@ $< $(MAC_PORT)/mac_memory.c
 
 $(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
 	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(TARGET)/draw.c $(SDL) $(GL) -lm $(LDMAP)
@@ -51,7 +74,7 @@ $(BUILD)/test_boot: test_boot.c test_boot_game.h check.h $(RUNTIME)/boot.c | $(B
 	$(CC) $(CFLAGS) -include test_boot_game.h -o $@ test_boot.c $(RUNTIME)/boot.c $(LDMAP)
 
 $(BUILD)/test_platform: test_platform.c test_platform_game.h check.h $(TARGET)/platform.c | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ test_platform.c $(SDL) $(GL) -lm $(LDMAP)
+	$(CC) $(CFLAGS) $(PLATFORM_LDFLAGS) -o $@ test_platform.c $(SDL) $(GL) -lm $(LDMAP)
 
 # platform.c without nlib.c: a game without the NAOMI library
 $(BUILD)/test_platform_nonlib: test_platform_nonlib.c test_platform_nonlib_game.h check.h $(TARGET)/platform.c | $(BUILD)
