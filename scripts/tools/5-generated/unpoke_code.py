@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Take the code out of what a test case may change. Run in the repo.
 
-    python3 tools/6-agentic/unpoke_code.py                            report
-    python3 tools/6-agentic/unpoke_code.py --apply                    rewrite tests/*/*.json
-    python3 tools/6-agentic/unpoke_code.py --apply tests/a/F.json ... only those case files
-    python3 tools/6-agentic/unpoke_code.py --same-fault tests/a/F.json ...   mark every case of those files same_fault
-    python3 tools/6-agentic/unpoke_code.py --drop-faulting tests/a/F.json ...  take out the cases the original faults on
+    python3 tools/5-generated/unpoke_code.py                            report
+    python3 tools/5-generated/unpoke_code.py --apply                    rewrite tests/*/*.json
+    python3 tools/5-generated/unpoke_code.py --apply tests/a/F.json ... only those case files
+    python3 tools/5-generated/unpoke_code.py --same-fault tests/a/F.json ...   mark every case of those files same_fault
+    python3 tools/5-generated/unpoke_code.py --drop-faulting tests/a/F.json ...  take out the cases the original faults on
 
 The cases give some memory words made-up values, and a read of the original's own literal pools was one of those places: the
 original then compared against, or computed with, a value the console never holds. On the console the code is read-only, and a
 build from the C reads none of it (tools/6-agentic/poolconst.py turns those reads into constants), so a case that changes a pool word
-tests something that cannot happen. This removes every poke into the game and library code (sdk.txt's game code and NAOMI
-ranges: where the repo's C has no stores), from the "poke" entries of the cases, and gives every poked image word that holds a
-code address (a jump table's entry) the image's value back (code_pointers). Functions are checked again afterwards; one that
-only passed because of a made-up pool value fails then, which is the point. Name the files to limit the changes, and the
-re-checks, to their functions.
+tests something that cannot happen. This removes every poke into the code (strip: every function functions.txt lists, with
+its pool, and layout.txt's `code` region when there is one), from the "poke" entries of the cases, and gives every poked image
+word that holds a code address (a jump table's entry) the image's value back (code_pointers). Functions are checked again
+afterwards; one that only passed because of a made-up pool value fails then, which is the point. Name the files to limit the
+changes, and the re-checks, to their functions.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
@@ -26,7 +26,80 @@ import sys
 
 import layout  # noqa: E402
 
-LO, HI = layout.region('code') or (0, 0)            # the code the cases may not write to (layout.txt; none: nothing taken out)
+_AREA = {}
+
+
+def code_area():
+    """The code a case may not change, as (starts, ends): sorted, merged spans of physical addresses (0C...). Every function
+    functions.txt lists, with its pool, and layout.txt's `code` region when the repo has one. Read again when
+    either file changes."""
+    import bisect  # noqa: F401
+    key = tuple((f, os.stat(f).st_mtime_ns, os.stat(f).st_size) if os.path.exists(f) else (f,)
+                for f in ('functions.txt', layout.PATH))
+    if _AREA.get('key') != key:
+        spans = []
+        if os.path.exists('functions.txt'):
+            with open('functions.txt', errors='replace') as fp:
+                for line in fp:
+                    p = line.split()
+                    if len(p) >= 3 and p[0] == 'F':
+                        try:
+                            a = (int(p[1], 16) & 0x1FFFFFFF)
+                            spans.append((a, a + int(p[2])))
+                        except ValueError:
+                            pass
+        region = layout.region('code')
+        if region and region[1]:
+            spans.append((region[0] & 0x1FFFFFFF, region[1] & 0x1FFFFFFF))
+        merged = []
+        for a, b in sorted(spans):
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            elif b > a:
+                merged.append([a, b])
+        _AREA.update(key=key, area=([a for a, _ in merged], [b for _, b in merged]))
+    return _AREA['area']
+
+
+def _overlaps(a, n, area):
+    """The parts of [a, a+n) (physical) that are code: [(start, end)], in order."""
+    import bisect
+    starts, ends = area
+    out = []
+    i = max(bisect.bisect_right(starts, a) - 1, 0)
+    while i < len(starts) and starts[i] < a + n:
+        lo, hi = max(starts[i], a), min(ends[i], a + n)
+        if lo < hi:
+            out.append((lo, hi))
+        i += 1
+    return out
+
+
+def in_code(address, size=1):
+    """Whether any byte of the span is code, in any mirror of the address."""
+    return bool(_overlaps(address & 0x1FFFFFFF, size, code_area()))
+
+
+def strip(poke):
+    """The pokes with every byte that lies in the code taken out: a block that runs into a function keeps the part before it
+    and the part after it, each under its own address. The code is read-only on the console, so a case that changes a word of
+    it (a literal pool the original reads a constant from) tests something that cannot happen. A dict with nothing in the
+    code comes back equal."""
+    area = code_area()
+    out = {}
+    for k, h in poke.items():
+        a = int(k, 16)
+        n = len(h) // 2
+        cut = _overlaps(a & 0x1FFFFFFF, n, area)
+        if not cut:
+            out[k] = h
+            continue
+        phys, at = a & 0x1FFFFFFF, a & 0x1FFFFFFF
+        for lo, hi in cut + [(phys + n, phys + n)]:
+            if at < lo:
+                out[('%08x' if k != k.upper() else '%08X') % (a + (at - phys))] = h[2 * (at - phys):2 * (lo - phys)]
+            at = hi
+    return out
 
 
 def code_pointers(poke, image, base, spans):
@@ -121,10 +194,10 @@ def main(argv):
                 p = c.get('poke')
                 if not p:
                     continue
-                for k in [k for k in p if LO <= (0x0C000000 | (int(k, 16) & 0x1FFFFFFF)) < HI]:
-                    # a poke starts at its key and runs for its length: any overlap with the code range counts
-                    del p[k]
-                    hit += 1
+                kept = strip(p)
+                hit += sum(1 for k in p if kept.get(k) != p[k])
+                p.clear()
+                p.update(kept)
                 q = code_pointers(p, image, base, spans)
                 hit += sum(1 for k in p if q[k] != p[k])
                 p.update(q)

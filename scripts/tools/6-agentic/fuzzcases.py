@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, os.path.join(HERE, '..', '5-generated', 'gen_equiv'))
 import sh4sim
 import directed
+import unpoke_code
 
 SCRATCH = 0x0CF00000          # zeroed RAM the pointers handed out point into (the case pokes nothing there)
 
@@ -105,6 +106,8 @@ def mutate(case, run0, rng):
         else:
             r = 'r%d' % rng.randint(4, 7)
             c.setdefault('regs', {})[r] = '%08X' % value(rng, ptrs)
+    if c.get('poke'):
+        c['poke'] = unpoke_code.strip(c['poke'])      # a block drawn beside a function may run into it
     return c
 
 

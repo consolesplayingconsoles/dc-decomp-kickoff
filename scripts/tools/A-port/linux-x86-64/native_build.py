@@ -1,5 +1,5 @@
-"""native_build.py [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native game from the C in src/ as an
-x86-64 Linux program, with this port's own C (port/linux-x86-64/, beside the runtime the host ports share).
+"""native_build.py [--jobs N] [--only PATTERN] [--compile-only] [--syntax-only] [--keep-objects]: builds the native game from the
+C in src/ as an x86-64 Linux program, with this port's own C (port/linux-x86-64/, beside the runtime the host ports share).
 
 Steps:
   compile  every src/game/**/*.c with the host compiler into build/native/obj/ (errors listed per file in build/native/errors.txt)
@@ -428,16 +428,32 @@ def needs_compile(obj_time, input_times, tool_times, keep_objects):
     return obj_time <= max(list(input_times) + ([] if keep_objects else list(tool_times)))
 
 
+def prepared(src):
+    """(the file the compiler is given, its own flags): the source, or the copy with the build's text changes"""
+    text = native_text(src)
+    if text is not None:
+        src = os.path.join(OUT, 'src', os.path.basename(src))
+        os.makedirs(os.path.dirname(src), exist_ok=True)
+        with open(src, 'w') as f:
+            f.write(text)
+    # an SDK source unit: its headers, and machine.h's compiler side (clang says it is GCC, which picks SH-4 assembly there)
+    extra = ['-U__GNUC__'] + ['-I' + d for d in SDK_INC[os.path.basename(src)]] if os.path.basename(src) in SDK_INC else []
+    return src, extra
+
+
+def check_one(src):
+    """--syntax-only: the file through the build's compiler, flags and text changes, up to its errors; no object is written"""
+    src, extra = prepared(src)
+    r = subprocess.run(GAME_CC + GAME_FLAGS + extra + ['-fsyntax-only', src], capture_output=True, text=True)
+    return src, r.returncode, r.stderr
+
+
 def compile_one(src):
     o = obj_of(src)
     if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(src), os.path.getmtime(PRELUDE)],
                          [os.path.getmtime(__file__), os.path.getmtime(sh4abi.__file__)], KEEP_OBJECTS):
         return src, 0, ''
-    text = native_text(src)
-    if text is not None:
-        src = os.path.join(OUT, 'src', os.path.basename(src))
-        os.makedirs(os.path.dirname(src), exist_ok=True)
-        open(src, 'w').write(text)
+    src, extra = prepared(src)
     # through LLVM IR, so that the game's memory behaves as on the console:
     #  - every load and store left after the locals become registers is volatile: the game spins on words its interrupts
     #    change and expects each access it wrote to happen, in order (SHC does no more than that); this also keeps clang
@@ -445,8 +461,6 @@ def compile_one(src):
     #  - every alignment the code claims above 4 is capped there: the console's data guarantees no more (a global array
     #    sits wherever the image put it), where the x86-64 ABI would give large arrays 16
     base = o[:-2]
-    # an SDK source unit: its headers, and machine.h's compiler side (clang says it is GCC, which picks SH-4 assembly there)
-    extra = ['-U__GNUC__'] + ['-I' + d for d in SDK_INC[os.path.basename(src)]] if os.path.basename(src) in SDK_INC else []
     r = subprocess.run(GAME_CC + GAME_FLAGS + extra + ['-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', src, '-o', base + '.0.ll'],
                        capture_output=True, text=True)
     if r.returncode == 0:
@@ -622,6 +636,8 @@ def main():
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--only')
     ap.add_argument('--compile-only', action='store_true')
+    ap.add_argument('--syntax-only', action='store_true',
+                    help='only say which files do not compile for the host (errors.txt): no object, no link')
     ap.add_argument('--keep-objects', action='store_true',
                     help='do not recompile a file only because the build scripts changed')
     a = ap.parse_args()
@@ -635,7 +651,7 @@ def main():
     failed = []
     print('compile: %d game files' % len(srcs), flush=True)
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for i, (src, rc, err) in enumerate(ex.map(compile_one, srcs), 1):
+        for i, (src, rc, err) in enumerate(ex.map(check_one if a.syntax_only else compile_one, srcs), 1):
             if rc:
                 failed.append((src, err))
             if i % 100 == 0 or i == len(srcs):
@@ -643,8 +659,9 @@ def main():
     with open(os.path.join(OUT, 'errors.txt'), 'w') as f:
         for src, err in failed:
             f.write('### %s\n%s\n' % (os.path.relpath(src, ROOT), err))
-    print('compile: %d of %d game files built, %d failed (build/native/errors.txt)' % (len(srcs) - len(failed), len(srcs), len(failed)))
-    if a.compile_only or a.only:
+    print('compile: %d of %d game files %s, %d failed (build/native/errors.txt)'
+          % (len(srcs) - len(failed), len(srcs), 'compile' if a.syntax_only else 'built', len(failed)))
+    if a.compile_only or a.syntax_only or a.only:
         return 1 if failed else 0
 
     built = [s for s in srcs if os.path.exists(obj_of(s)) and s not in {f for f, _ in failed}]

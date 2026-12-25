@@ -48,6 +48,10 @@ What it looks at, for the functions of functions.txt that src/*.c defines (match
                      and whose file is compiled with another release or other flags now (its header or its range in
                      compiler_scan.txt changed since). A pass holds for the compiler that produced it. Printed, not counted, never
                      dropped: the function keeps its pass until it is checked again. An entry without that line is not reported
+  reads code         C that reads a constant from an address inside a listed function, or from the literal pool after one, with the
+                     addresses. The value is right while the original executable is in memory and is anything in a build from the C,
+                     where other code lies there. Printed, not counted, never dropped: tools/6-agentic/poolconst.py turns the
+                     single words into constants
 C that leaves src/: generated C (src/gen_*.c) is dropped with its cases, so the generator writes it again; hand-written C moves to
 partial/<file>.c, where progress.py counts it as partial work. Nothing written by hand is deleted.
 """
@@ -344,6 +348,57 @@ def data_called():
     return [(data[a], a, why) for a, why in sorted(how.items()) if a in data]
 
 
+POOL = 256           # a gap after a function this long is its literal pool; further on lies data no entry names
+AT = re.compile(r'\*\(\s*[\w ]+?\*\s*\)\s*(?:0[xX]([0-9A-Fa-f]{7,8})\b|' + DEREF.pattern.split(r'\s*', 1)[1] + ')')
+STORED = re.compile(r'\s*(?:<<|>>|[-+*/%&|^])?=(?!=)')
+
+
+def code_at(entries):
+    """A function: address -> the name of the function it lies in, or whose pool it lies in (the gap after it up to the next
+    entry of functions.txt, POOL bytes at most); None for any other address. entries: functions.txt's lines."""
+    import bisect
+    rows = []
+    for l in entries:
+        p = l.split()
+        if len(p) > 3 and p[0] in 'FD':
+            rows.append((int(p[1], 16) & 0x1FFFFFFF, int(p[2]), p[0], p[3]))
+    rows.sort()
+    starts = [r[0] for r in rows]
+
+    def at(a):
+        i = bisect.bisect_right(starts, a & 0x1FFFFFFF) - 1
+        if i < 0 or rows[i][2] != 'F' or (a & 0x1FFFFFFF) >= rows[i][0] + rows[i][1] + POOL:
+            return None
+        return rows[i][3]
+    return at
+
+
+def code_reads():
+    """[(function, path, [(address, the function it lies in)])]: C that reads memory at an address of the game's code, written as a
+    number: alone or as the base of a table. An address any C stores to is a variable, wherever it lies."""
+    with open('functions.txt') as fp:
+        at = code_at(fp)
+    found, stored = {}, set()
+    for f in layout.c_files():
+        with open(f, errors='replace') as fp:
+            text = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), fp.read(), flags=re.S)
+        heads = [(m.start(), m.group(1)) for m in DEF.finditer(text)]
+        for m in AT.finditer(text):
+            words = [m.group(1)] if m.group(1) else re.findall(r'\b0[xX]([0-9A-Fa-f]{7,8})\b', m.group(2))
+            name = next((n for s, n in reversed(heads) if s < m.start()), None)
+            for a in (int(w, 16) for w in words):
+                if STORED.match(text, m.end()):
+                    stored.add(a & 0x1FFFFFFF)
+                elif name and at(a):
+                    found.setdefault((name, f), {})[a] = at(a)
+    out = []
+    for (name, f), reads in sorted(found.items()):
+        kept = [(a, n) for a, n in sorted(reads.items()) if a & 0x1FFFFFFF not in stored]
+        if kept:
+            out.append((name, f, kept))
+    return out
+
+
 def other_compiler():
     """[(function, file, compiled with then, compiled with now)]: the entries of docs/equivalent.md written with one compiler whose
     file is compiled with another now. The release the repo's own compiler said it was is not compared."""
@@ -547,6 +602,9 @@ def main():
         print('own table: %s calls what it reads from inside itself, in src/%s.c' % (name, stem))
     for name, path, was, now in other_compiler():          # not counted and never dropped: the function keeps its pass
         print('other compiler: %s in %s was %s and is %s now' % (name, path, was, now))
+    heartbeat.phase('reads of the code')
+    for name, path, reads in code_reads():          # not counted: right while the original executable is in memory
+        print('reads code: %s in %s at %s' % (name, path, ', '.join('%08X (%s)' % r for r in reads)))
     for name, a, why in data_called():          # not counted: the entry's kind is for a person to correct
         print('data entry: %s %08X is used as code (%s)' % (name, a, why))
     print('consistent' if not total else '%d out of step' % total)

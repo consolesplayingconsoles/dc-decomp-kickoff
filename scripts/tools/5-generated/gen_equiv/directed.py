@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import ledger
 import sh4sim
+import unpoke_code
 
 M = 0xFFFFFFFF
 MAX_NEW = 24                 # new cases kept per function
@@ -254,6 +255,8 @@ def apply(case, prov, want, size_bits=None):
         return c
     if prov[0] in ('mem', 'fmem') and CTX['range'] and prov[1] < CTX['range'][1] and CTX['range'][0] < prov[1] + prov[2]:
         return None                                          # the function's own bytes (a constant in its pool): code, not an input
+    if prov[0] in ('mem', 'fmem') and unpoke_code.in_code(prov[1], prov[2]):
+        return None                                          # a word of any other function (its pool): code as well
     if prov[0] == 'mem':
         addr, size, off = prov[1], prov[2], prov[3]
         v = (want - off) & ((1 << (8 * size)) - 1)

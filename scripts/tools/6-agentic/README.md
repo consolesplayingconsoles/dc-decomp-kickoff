@@ -18,8 +18,8 @@ One function at a time: read the original, write C, write cases that reach its b
   function the random draw cannot cover.
 - **Literal pools.** [poollist.py](poollist.py) says what a function's pool holds; [poolconst.py](poolconst.py) and
   [codeaddr.py](codeaddr.py) turn reads of the original's pools and addresses of its functions into constants and names, so
-  the C does not depend on where the original code sits. [unpoke_code.py](unpoke_code.py) takes the code out of what a case
-  may change.
+  the C does not depend on where the original code sits. [unpoke_code.py](../5-generated/unpoke_code.py) takes the code out of
+  what a case may change.
 - **Outliers.** [parts.py](parts.py) cuts a function too big for one reading along its dominator tree, has the generator read
   each part, and leaves the join to be written by hand.
 - **Live data.** [gdbsnap.py](gdbsnap.py) takes RAM snapshots of regions of the running game and says what changed between
@@ -211,7 +211,6 @@ Seen on Virtua Tennis cameraExec (14.6 KB, twelve camera modes, one part per cas
 | [fuzzcases.py](fuzzcases.py) | Grow a function's cases by coverage-guided mutation of the original's inputs (the original runs only). Try it when: A function's cases leave instructions unrun. Measure: Instructions run before and after: a new case is kept only when it runs one no kept case ran. |
 | [poolconst.py](poolconst.py) | Turn the C's reads of the original code's literal pools into constants (or the function's name). Try it (`--apply`) when: The C reads constants from the original's literal pools by address, which a build from C breaks. Measure: Reads turned into constants. |
 | [poollist.py](poollist.py) | What a function's literal pool holds, as functions, RAM addresses (named, or MISSING) and numbers: which of it still has no name. Try it when: Writing a function by hand, to see what its literal pool holds. Measure: Pool values, and the RAM addresses `symbols.txt` is missing. |
-| [unpoke_code.py](unpoke_code.py) | Take the code out of what a test case may change (`layout.txt` `code`). Try it (`--apply`, `--drop-faulting`) when: Cases poke the original's own literal pool or code, or the original faults on a case. Measure: Case files fixed; faulting cases taken out. |
 | [parts.py](parts.py) | An outlier function in parts: `map` cuts it along its dominator tree (`state/parts/<name>/parts.txt`), `read` has the generator read each part in a scratch copy (`<part>.c`, the material for the join by hand). With `map\|read <function>`: try it (`PROMPT_parts.md`) when: One function far larger than the rest, or a timeout of its own. Measure: Parts of at most 600 instructions, and each part's C. |
 | [casesearch.py](casesearch.py) | Hand cases for a function the random draw cannot cover. |
 
