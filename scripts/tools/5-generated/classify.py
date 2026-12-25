@@ -511,8 +511,8 @@ def _left(exe, base):
 
 def double_precision(exe, base, a, sz, depth=0):
     """True when the function runs double-precision code: it uses fcnvsd / fcnvds, ORs FPSCR.PR (0x00080000) into FPSCR, or calls a
-    routine that does (it then passes and takes doubles). This project compiles C with -fpu=single (build.sh, equiv.py), where double is
-    single precision: such code has no C form here."""
+    routine that does (it then passes and takes doubles). The build compiles C with -fpu=single (build.sh, equiv.py), where double is
+    single precision: such code is C under another -fpu option (needs_fpu)."""
     import re
     pr = set()
     for pc in sorted(reachable(exe, base, a, sz)):
@@ -539,6 +539,17 @@ def double_precision(exe, base, a, sz, depth=0):
                 if sp and double_precision(exe, base, ta if ta in _SPANS else (ta & 0x1FFFFFFF) | (min(_SPANS) & 0xE0000000), sp, 1):
                     return True
     return False
+
+
+def needs_fpu(exe, base, a, sz):
+    """True when the function runs double-precision code and its compiler entry (the narrowest range of compiler_scan.txt around
+    it) carries no -fpu option that gives it: with -fpu=double or -fpu=mixed there, it is compiled with that and is a function
+    like any other."""
+    if not double_precision(exe, base, a, sz):
+        return False
+    import compiler_scan
+    said = compiler_scan.entry(a)
+    return not (said and any(o in ('-fpu=double', '-fpu=mixed') for o in said.get('options') or ()))
 
 
 def runs_off(exe, base, a, sz):
@@ -815,8 +826,9 @@ def no_c_form(exe, base, a, sz):
     mj = self_mirror_jump(exe, base, a, sz)
     if mj is not None:
         out.append('jumps to its own code through another mirror (%08X): the rest of it runs uncached, which C cannot ask for' % mj)
-    if double_precision(exe, base, a, sz):
-        out.append('runs double-precision code (FPSCR.PR = 1); this project compiles C with -fpu=single')
+    if needs_fpu(exe, base, a, sz):
+        out.append('runs double-precision code (FPSCR.PR = 1): it needs another -fpu option (-fpu=double or -fpu=mixed) than the '
+                   "build's -fpu=single, written in its range of compiler_scan.txt")
     bw = busy_wait(exe, base, a, sz)
     if bw is not None:
         out.append('busy-waits a stack word counted down from %d (about %d instructions a time): a fixed delay the check cannot run; '

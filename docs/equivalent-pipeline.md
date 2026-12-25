@@ -91,7 +91,7 @@ Every function that is not done is in one of these states, each named for the fi
 | Done | the check passed |
 
 Functions the compiler has no C for (control registers the SDK headers have no intrinsic for, registers other than r4-r7 read
-as inputs, double precision under `-fpu=single`) are counted apart as "No C form" and leave the denominator.
+as inputs, double precision in a range of `compiler_scan.txt` that carries no `-fpu=double` or `-fpu=mixed`) are counted apart as "No C form" and leave the denominator.
 
 ## Step 4: boosts
 

@@ -93,11 +93,67 @@ def functions():
 
 
 def compile_with(cfile):
-    """(release or None, [flags]): what the file is compiled with, as the build compiles it (tools/common/compiler_scan.py,
-    settled): its header's release and options, else its range's, laid over the check's flags. None is the repo's own compiler."""
+    """(release, [flags]): what the file is compiled with, as the build compiles it (tools/common/compiler_scan.py, settled):
+    its header's release and options, else its range's, else the repo's default's, laid over the check's flags."""
     import compiler_scan
     said = compiler_scan.settled(cfile, FLAGS.split())
     return said['release'], said['flags']
+
+
+CW_FLAGS = __import__('compiler_scan').CODEWARRIOR_FLAGS      # CodeWarrior's own options, before a range's
+
+
+def compiler_of(cfile):
+    """The compiler the file is compiled with: codewarrior for a unit in a CodeWarrior range (compiler_scan.txt), else shc.
+    A compiler is never replaced by another."""
+    import compiler_scan
+    return compiler_scan.settled(cfile, FLAGS.split())['compiler']
+
+
+def codewarrior_at(release):
+    """(the CodeWarrior program of a release as the container that compiles sees it, the docker arguments that mount what
+    holds it). It comes with the user's SDK: under SDK_PATH (/sdk) or in the folder of releases (DC_SDK_ROOT, /sdkroot). One
+    that is not there ends the run by name. For a release whose compiler is a plugin of the CodeWarrior program, it is the
+    plugin."""
+    import compiler_scan
+    sdk, _ = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    program = os.path.abspath(compiler_scan.place_codewarrior(release, sdk, root))
+    if (program + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(program, sdk).replace(os.sep, '/'), []
+    return '/sdkroot/' + os.path.relpath(program, root).replace(os.sep, '/'), ['-v', root + ':/sdkroot:ro']
+
+
+def codewarrior_steps(cfile, me, at, rel, options, release=None):
+    """The shell steps that compile a CodeWarrior unit to the object the linker is given (build/equiv/<stem>.obj): CodeWarrior
+    (at: its program in the container) with its own options and the range's after them, its ELF object read into assembly
+    source (tools/common/cw_object.py, mounted at /cwtools), and the source assembled by asmsh (rel: the SDK's tools). It is
+    given the file's own folder for its headers, and SHC's built-ins before the file (tools/common/cw_builtins.h). A release whose compiler is a plugin is run by the wrapper, looked for first."""
+    import compiler_scan
+    stem = os.path.splitext(os.path.basename(cfile))[0]
+    words = compiler_scan.codewarrior_words(release, at)
+    plugin = len(words) > 1 and words[1] == '-dll'
+    run = (compiler_scan.WRAPPER_CHECK + ' wibo "%s" -dll "%s" %s "%s"' % ((words[0], at) + tuple(compiler_scan.PLUGIN_C))
+           if plugin else 'wibo "%s"' % at)
+    flags = ' '.join(words[5 if plugin else 1:] + list(options)
+                     + ['-I' + (os.path.dirname(os.path.relpath(cfile)) or '.').replace(os.sep, '/')])
+    return ('%s %s -prefix "Z:\\cwtools\\cw_builtins.h" -o build/equiv/%s.o %s > build/equiv/%s.shc.log 2>&1 '
+            '|| { cat build/equiv/%s.shc.log; exit 1; }; '
+            'python3 -I /cwtools/cw_object.py build/equiv/%s.o build/equiv/%s.s || exit 1; '
+            'wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
+            '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; '
+            % (run, flags, stem, os.path.relpath(cfile).replace(os.sep, '/'), me, me, stem, stem, rel, stem, stem, me, me))
+
+
+def proved_with(cfile, said=True):
+    """The line of a function's entry in docs/equivalent.md that says what compiled its file: the compiler and release its
+    header, its range or the repo's default names, and the flags. A pass holds for the compiler that produced it. said: not used."""
+    release, flags = compile_with(cfile)
+    if compiler_of(cfile) == 'codewarrior':
+        return 'compiled with `codewarrior` %s, `%s`' % (release, ' '.join(
+            __import__('compiler_scan').codewarrior_flags(release).split() + flags))
+    return 'compiled with `shc` %s, `%s`' % (release, ' '.join(flags))
 
 
 def sdk_env(release=None):
@@ -154,7 +210,13 @@ def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
     release, flags = compile_with(cfile)
-    at, mounts = compiler_at(release)      # the compiler alone may be another release's: the assembler and the linker are the repo's
+    cw = compiler_of(cfile) == 'codewarrior'
+    if cw:                                 # CodeWarrior's program, and the reader of its objects, mounted beside the SDK
+        cw_at, mounts = codewarrior_at(release)
+        mounts = mounts + ['-v', os.path.dirname(os.path.abspath(sys.modules['compiler_scan'].__file__)) + ':/cwtools:ro']
+        at = '/sdk/' + rel
+    else:
+        at, mounts = compiler_at(release)  # the compiler alone may be another release's: the assembler and the linker are the repo's
     stem = os.path.splitext(os.path.basename(cfile))[0]
     os.makedirs('build/equiv', exist_ok=True)
     tw = 'Z:' + at.replace('/', '\\')
@@ -163,13 +225,18 @@ def compile_link(cfile, defines):
            'print build\\equiv\\%s.map' % stem, 'input build\\equiv\\%s.obj' % stem]
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
+    for kind in ('elf', 'bin', 'map'):       # an earlier run's: a link that fails writes none, and they would be read as this run's
+        if os.path.exists('build/equiv/%s.%s' % (stem, kind)):
+            os.remove('build/equiv/%s.%s' % (stem, kind))
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
     lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
                           flags=flags, at=at)
     open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
     first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
              '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))
-    if inline:                               # C with assembly text: shc to assembly source, then asmsh
+    if cw:
+        first = codewarrior_steps(cfile, me, cw_at, rel, flags, release)
+    elif inline:                             # C with assembly text: shc to assembly source, then asmsh
         first += ('wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
                   '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; ' % (rel, stem, stem, me, me))
     steps = ('set -e; mkdir -p build/tmp/%s; ' % me + first +
@@ -1444,7 +1511,7 @@ def main(argv):
         if ok:
             unrun[fn] = unrun_text(total, seen)
             evidence[fn] = (start, size, cfile, counts,
-                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:]])
+                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:], proved_with(cfile)])
         report(fn)
     if quiet:
         print('%d EQUIVALENT, %d DIFFERS, %d without cases or not compiled' % (

@@ -137,6 +137,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | [functions.txt](functions.txt)            | Every function: address, size, name (`FUN_<addr>` = not named yet). The source of truth for boundaries; [asm/](asm/) is generated from it     |
 | [globals.txt](globals.txt)              | Named globals: address and the original name                                                                                            |
 | [symbols.txt](symbols.txt)              | Addresses the C units use that no file defines yet (RAM, data inside asm)                                                               |
+| [compiler_scan.txt](compiler_scan.txt)  | Which compiler built the game: the two defaults, and the parts another compiler or other options built                                  |
 | [sdk.txt](sdk.txt)                  | The bundled Sega SDK's code (for [tools/progress.py](tools/progress.py))                                                                                   |
 | [models.txt](models.txt), [model-map/](model-map/) | What is known about the game's 3D models: tables whose layout is understood (read by [tools/3-assets/model_map.py](tools/3-assets/model_map.py)), and the map built from them |
 | [BASE](BASE)                     | Link address                                                                                                                            |

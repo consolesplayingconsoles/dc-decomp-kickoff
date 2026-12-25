@@ -47,7 +47,7 @@ This repo follows the steps of the dc-decomp-kickoff skill: six to proven C for 
 each by its title before you start it (`=== Step N of 9: <title> ===`), and end it by printing the results
 (`python3 tools/progress.py`, with generated and hand-written C apart). The user decides at each boundary whether to go on.
 
-**The steps are linear**: one after the other, none skipped, reordered or merged. The only steps left out are an optional one (step 4) and the ones the repo's mode does not have (`matching` mode: steps 1 to 4, then one step, Matching C). A step can go back to an earlier one, as the diagram shows ([`flow.svg`](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/flow.svg), "Back to an earlier step").
+**The steps are linear**: one after the other, none skipped, reordered or merged. The only steps left out are an optional one (step 4) and the ones the repo's mode does not have (`matching` mode: steps 1 to 4, then one step, Matching C). A step can go back to an earlier one, as the diagram shows ([`flow.svg`](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/graphics/flow.svg), "Back to an earlier step").
 
 In `matching` mode steps 1 to 4 are the same and the rest is one step: **5. Matching C**, the *Matching* section below (one original
 source file at a time; where you have the SDK's own library source, `tools/5-generated/sdk_source.py <folder>` reproduces library functions
@@ -106,7 +106,7 @@ want to play it, mod it or port it, not by someone starting a decompilation, so 
    (delete the other and every marker), delete each section marked "delete if" that does not apply, and keep the `progress` block as it is (the pre-commit hook updates it).
    Where the old README has text of the user's own (a section, a wording, a table, a link) keep it in its place; take the template's order and sections for the rest. Show the user
    what changed before committing.
-2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK.
+2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK. It fetches each SHC release the repo names as well (`@shc <release>` in a unit's header, a range or a default of `compiler_scan.txt`) and writes `DC_SDK_ROOT`. CodeWarrior comes with the user's SDK only: a repo with a CodeWarrior range or default keeps asking for the SDK, and its README says the Katana SDK is needed, and why, where the template says none is.
 3. Do not commit `tools/`: it stays git-ignored and the README says where to get it.
 4. Commit all of it together, through the pre-commit hook.
 

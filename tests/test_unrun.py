@@ -39,6 +39,7 @@ class TestUnrun(unittest.TestCase):
         for d in ('src', os.path.join('tests', 'f')):
             os.makedirs(os.path.join(self.tmp, d))
         for name, data in (('1ST_READ.BIN', CODE), ('BASE', b'8C010000\n'), ('functions.txt', b'F 8c010000 16 f\n'),
+                           ('compiler_scan.txt', b'default game shc 5.1r13\ndefault sdk shc 5.1r13\n'),
                            (os.path.join('src', 'f.c'), b'int f(int a4)\n{\n}\n'), ('driver.py', DRIVER.encode())):
             with open(os.path.join(self.tmp, name), 'wb') as f:
                 f.write(data)

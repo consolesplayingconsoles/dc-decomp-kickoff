@@ -44,6 +44,10 @@ What it looks at, for the functions of functions.txt that src/*.c defines (match
                      FUN_8c01219e: the stack word holding 0x8C287ACC came out as 0x12, each player's CPU flag was read from 0x26 + 4i,
                      and a CPU opponent paused the exhibition as player 2). The proof passed, its cases never running that path.
                      Reported, never dropped: the original's code is the reference for the right value
+  other compiler     a function whose entry in docs/equivalent.md says what compiled its file when it passed (tools/sim/equiv.py),
+                     and whose file is compiled with another release or other flags now (its header or its range in
+                     compiler_scan.txt changed since). A pass holds for the compiler that produced it. Printed, not counted, never
+                     dropped: the function keeps its pass until it is checked again. An entry without that line is not reported
 C that leaves src/: generated C (src/gen_*.c) is dropped with its cases, so the generator writes it again; hand-written C moves to
 partial/<file>.c, where progress.py counts it as partial work. Nothing written by hand is deleted.
 """
@@ -340,6 +344,40 @@ def data_called():
     return [(data[a], a, why) for a, why in sorted(how.items()) if a in data]
 
 
+def other_compiler():
+    """[(function, file, compiled with then, compiled with now)]: the entries of docs/equivalent.md written with one compiler whose
+    file is compiled with another now. The release the repo's own compiler said it was is not compared."""
+    import equiv
+    out = []
+    if not os.path.exists('docs/equivalent.md'):
+        return out
+    own = re.compile(r"(the repo's `shc`) \([^)]*\)")
+    asked = {}
+
+    def compiled_now(path):
+        """what the file is compiled with now, asked once a file. A file whose functions were built by more than one compiler
+        has no answer (a build stops there): this report says so and goes on"""
+        if path not in asked:
+            try:
+                asked[path] = equiv.proved_with(path, said=False)
+            except SystemExit:
+                asked[path] = 'built by more than one compiler'
+        return asked[path]
+    for entry in open('docs/equivalent.md', errors='replace').read().split('\n### ')[1:]:
+        head = re.match(r'(\S+) \(`[0-9A-Fa-f]{8}`, \d+ bytes, `([^`]+)`\)', entry)
+        then = re.search(r'^- (compiled with .*)$', entry, re.M)
+        if not head or not then or not os.path.exists(head.group(2)):
+            continue
+        was, now = own.sub(r'\1', then.group(1)), compiled_now(head.group(2))
+        if was.startswith("compiled with the repo's `shc`, "):       # written before a repo named its default: any SHC, the same flags
+            now_ = re.sub(r'^compiled with `shc` \S+, ', "compiled with the repo's `shc`, ", now)
+            if was == now_:
+                continue
+        if was != now:
+            out.append((head.group(1), head.group(2), was, now))
+    return out
+
+
 def survey():
     heartbeat.phase('reading src/ and tests/')
     funcs = {l.split()[3] for l in open('functions.txt') if l.startswith('F ') and len(l.split()) > 3}
@@ -507,6 +545,8 @@ def main():
     heartbeat.phase('own tables')
     for name, stem in own_tables(definitions()):          # generated C of these is under `stale size`; C written by hand is its author's
         print('own table: %s calls what it reads from inside itself, in src/%s.c' % (name, stem))
+    for name, path, was, now in other_compiler():          # not counted and never dropped: the function keeps its pass
+        print('other compiler: %s in %s was %s and is %s now' % (name, path, was, now))
     for name, a, why in data_called():          # not counted: the entry's kind is for a person to correct
         print('data entry: %s %08X is used as code (%s)' % (name, a, why))
     print('consistent' if not total else '%d out of step' % total)

@@ -541,7 +541,9 @@ def hoist_builtins(text):
     return re.sub(r'(^\{\n)(.*?)(\n\}$)', one, text, flags=re.M | re.S)
 
 
-_BARE_STK = re.compile(r'^\s*\*\(volatile (?:unsigned )?(?:int|short|char|float) \*\)\(\(int\)stk \+ \d+\);$')
+# a bare read of a slot; a float's is read into a discarded local (gen_drv.unused_loads)
+_BARE_STK = re.compile(r'^\s*(?:\*\(volatile (?:unsigned )?(?:int|short|char|float) \*\)\(\(int\)stk \+ \d+\);'
+                       r'|\{ float vf_ = \*\(volatile float \*\)\(\(int\)stk \+ \d+\); \(void\)vf_; \})$')
 _DEAD_STORE = re.compile(r'^\s*\*\((?:unsigned )?(?:int|short|char|float) \*\)\(\(?\(int\)stk \+ \d+\)\)? = ([^;]*);$')
 
 

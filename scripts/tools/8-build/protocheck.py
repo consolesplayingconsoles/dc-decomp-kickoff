@@ -298,7 +298,9 @@ def scan_cast(srcdir='src'):
     return out
 
 
-LOADS = re.compile(r'((?:^[ \t]*\*\s*\(\s*volatile\b[^;={}\n]*;[ \t]*\n)+)[ \t]*(?:[A-Za-z_]\w*\s*=\s*)?([A-Za-z_]\w*)\s*\(', re.M)
+# a load as a statement of its own: `*(volatile int *)(x);`, or for a float `{ float vf_ = *(volatile float *)(x); (void)vf_; }`
+_LOAD = r'(?:\*\s*\(\s*volatile\b[^;={}\n]*;|\{ float vf_ = \*\(volatile float \*\)[^;={}\n]*; \(void\)vf_; \})'
+LOADS = re.compile(r'((?:^[ \t]*' + _LOAD + r'[ \t]*\n)+)[ \t]*(?:[A-Za-z_]\w*\s*=\s*)?([A-Za-z_]\w*)\s*\(', re.M)
 
 
 def scan_discarded(srcdir='src'):
@@ -317,7 +319,7 @@ def scan_discarded(srcdir='src'):
             if m.group(2) in ('if', 'while', 'for', 'switch', 'return', 'sizeof') or n is None or n < 4:
                 continue
             inside = [d.group(1) for d in found if d.end() <= m.start()]
-            out.append((inside[-1] if inside else '?', f, m.group(2), m.group(1).count(';')))
+            out.append((inside[-1] if inside else '?', f, m.group(2), m.group(1).count('\n')))      # one load a line
     return out
 
 

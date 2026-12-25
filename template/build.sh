@@ -86,14 +86,30 @@ STEPS='
       +*) fillopts="$fillopts --${x#+}";;
       *) ;; esac; done
     [ -z "$pieces" ] || fillopts="$fillopts --name=$on"
-    if [ ! -f "$o" ] || [ "src/$name.c" -nt "$o" ] || [ src -nt "$o" ]; then
+    # made again when what it was made from is newer: the unit, src/, the flags, what compiler_scan.txt says, and what a CodeWarrior unit is given
+    if [ ! -f "$o" ] || [ "src/$name.c" -nt "$o" ] || [ src -nt "$o" ] || [ "$ff" -nt "$o" ] || [ compiler_scan.txt -nt "$o" ] || [ "$R/tools/common/cw_builtins.h" -nt "$o" ] || [ "$R/tools/common/cw_object.py" -nt "$o" ]; then
       # the compiler and the flags: the header says them, else the range in compiler_scan.txt, over the flags of the build; a release named is the
       # compiler under the SDK that says it is that release. The comparer and the check ask the same
       said="$(python3 "$R/tools/common/compiler_scan.py" --unit "src/$name.c" "$ff" "$S" "$T")" || { echo "$said"; exit 1; }
       at="$(printf "%s\n" "$said" | head -n 1)"; flags="$(printf "%s\n" "$said" | tail -n +2)"
+      case "$at" in
+      (cw:*)   # a unit in a CodeWarrior range: the CodeWarrior program of the SDK; its object is read into the assembly source SHC would have written
+        cwi=""; for d in src modules events sdk/include sdk; do [ -d "$R/$d" ] && cwi="$cwi -I$d"; done
+        cwh="Z:$(printf "%s" "$R/tools/common/cw_builtins.h" | tr / "\\\\")"   # the built-ins of SHC, given before the file
+        wibo "${at#cw:}" $flags $cwi -prefix "$cwh" -o "build/obj/c_$on.o" "src/$name.c" > build/shc.log 2>&1 || { cat build/shc.log; exit 1; }
+        python3 "$R/tools/common/cw_object.py" "build/obj/c_$on.o" "build/obj/c_$on.s" || exit 1;;
+      (cwp:*)   # a release whose compiler is a plugin of the CodeWarrior program: the wrapper of the tools image runs it (tools/tools-image/mwccwrap),
+        # told the language outright: the plugin takes it from the name of the file, which the wrapper hands over in another form
+        [ -f "${MWCCWRAP:-/opt/mwccwrap/mwccwrap.exe}" ] || { echo "[ERROR] src/$name.c is compiled by a CodeWarrior plugin, which mwccwrap runs, and mwccwrap is not at ${MWCCWRAP:-/opt/mwccwrap/mwccwrap.exe}: the tools image builds it (docker rmi dc-tools, and it is built again), or MWCCWRAP says where it is"; exit 1; }
+        cwi=""; for d in src modules events sdk/include sdk; do [ -d "$R/$d" ] && cwi="$cwi -I$d"; done
+        cwh="Z:$(printf "%s" "$R/tools/common/cw_builtins.h" | tr / "\\\\")"
+        wibo "${MWCCWRAP:-/opt/mwccwrap/mwccwrap.exe}" -dll "${at#cwp:}" -pragma "cplusplus off" $flags $cwi -prefix "$cwh" -o "build/obj/c_$on.o" "src/$name.c" > build/shc.log 2>&1 || { cat build/shc.log; exit 1; }
+        python3 "$R/tools/common/cw_object.py" "build/obj/c_$on.o" "build/obj/c_$on.s" || exit 1;;
+      (*)
       shc="$(find "$at" -maxdepth 1 -iname shc.exe -print -quit)"; shcw="Z:$(printf "%s" "$at" | tr / "\\\\")"
       SHC_LIB="$shcw" SHC_INC="$shcw" SHC_TMP="$SHCT" wibo "$shc" "src\\$sw.c" -code=asm -object="build\\obj\\c_$on.s" \
-        $flags $INC > build/shc.log 2>&1 || { cat build/shc.log; exit 1; }
+        $flags $INC > build/shc.log 2>&1 || { cat build/shc.log; exit 1; };;
+      esac
       # code at <start>-<end>; with @data, the constant data (C section) as its own piece at <dstart>-<dend>; @ddata/@bdata the D and B sections
       if [ "$dstart" = - ]; then
         python3 "$R/tools/1-2-baseline/fill.py" "build/obj/c_$on.s" "build/obj/c_${on}_f.s" "$start" "$end" $fillopts || exit 1

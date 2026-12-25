@@ -50,8 +50,8 @@ what they accept.
    scripts stay in the skill): a tool the target no longer has is removed, one it adds is copied in, the repo's own files stay.
    A tool edited in this repo (it differs from the from-version's copy) is not overwritten: show the user the diff between their
    copy and the target's, and merge what they accept.
-5. **Template files**: `build.sh`, `setup.sh`, `get_compilers.py`, `disc.sh`, `textures.sh`, `Makefile`, `port/` (the shared runtime; a port's own code in `port/<port>/` is the repo's), `README.md`, `CLAUDE.md`, `examples/` (the
-   starting mod only: a decomp's own mods are its own), `models.txt` (header comments only: the rules are the repo's),
+5. **Template files**: `build.sh`, `setup.sh`, `get_compilers.py`, `disc.sh`, `textures.sh`, `Makefile`, `port/` (the shared runtime is replaced whole: remove the repo's copy of it and copy the target's in, with no merge; a port's own code in `port/<port>/` is the repo's. Warn the user: the runtime was reshaped to be shared by several ports, so the repo's own port code may need corrections where it joins the runtime), `README.md`, `CLAUDE.md`, `examples/` (the
+   starting mod only: a decomp's own mods are its own), `models.txt` (header comments only: the rules are the repo's), `compiler_scan.txt` (header comments only, when the repo has none: its lines are the repo's; a repo that defines no default writes its two `default` lines now, with the compiler it has built with, for SHC the release `python3 tools/common/compiler_scan.py --own "$SDK_PATH"` prints: the tools that compile C stop without them),
    `template/gitignore` as `.gitignore` and `template/env.sample` as `.env.sample`. For each, show the user the diff between the
    repo's file and the target's (its placeholders filled as at kickoff) and apply what they accept; never guess a merge of the
    repo's own wording. A new template file is copied in and filled.

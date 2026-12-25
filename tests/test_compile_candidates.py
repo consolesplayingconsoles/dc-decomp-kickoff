@@ -35,6 +35,8 @@ SPEED = ['-cpu=sh4', '-fpu=single', '-optimize=1', '-include=src', '-speed']
 MIXED = ['-cpu=sh4', '-optimize=1', '-size', '-include=src']
 TO = '   # to 8c020000: find 3\n'
 A = 0x0C010000
+OWN = '9.9r11'                # the release the repo's default names
+SAID = 'default game shc 9.9r11\ndefault sdk shc 9.9r11\n'
 
 
 class Repo(unittest.TestCase):
@@ -44,6 +46,7 @@ class Repo(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.repo)
         os.mkdir('src')
+        self.scan('')
 
     def unit(self, words=''):
         with open('src/u.c', 'w') as f:
@@ -52,7 +55,7 @@ class Repo(unittest.TestCase):
 
     def scan(self, text):
         with open('compiler_scan.txt', 'w') as f:
-            f.write(text)
+            f.write(text + SAID)                    # the repo's two defaults, after the lines of the test
 
     def got(self, cfile=None):
         return [(c['release'], c['flags']) for c in compiler_scan.candidates(A, cfile, DEFAULTS)]
@@ -60,10 +63,10 @@ class Repo(unittest.TestCase):
 
 class Who(Repo):
     def test_nothing_said_is_the_default_alone(self):
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS)], 'the repo\'s compiler and flags, as they are')
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS)], 'the compiler the repo\'s default names, the flags as they are')
 
     def test_no_file_and_no_scan_is_the_default_alone(self):
-        self.assertEqual(self.got(), [(None, DEFAULTS)])
+        self.assertEqual(self.got(), [(OWN, DEFAULTS)])
 
     def test_a_range_is_the_one_candidate(self):
         self.scan('8c010000 8c020000 shc 5.1r08 -speed\n')
@@ -76,7 +79,7 @@ class Who(Repo):
 
     def test_a_header_with_only_an_option_wins_too(self):
         self.scan('8c010000 8c020000 shc 5.1r08\n')
-        self.assertEqual(self.got(self.unit('-fpu=mixed')), [(None, MIXED)],
+        self.assertEqual(self.got(self.unit('-fpu=mixed')), [(OWN, MIXED)],
                          'a header that says anything about the compile is the whole answer')
 
     def test_a_range_wins_over_a_hint(self):
@@ -87,8 +90,8 @@ class Who(Repo):
         self.scan('8c010000 8c020000 shc 5.1r08\n')
         self.assertIn('compiler_scan.txt line 1', compiler_scan.candidates(A, None, DEFAULTS)[0]['from'])
         self.assertEqual(compiler_scan.candidates(A, self.unit('@shc 5.0r26'), DEFAULTS)[0]['from'], 'src/u.c')
-        os.remove('compiler_scan.txt')
-        self.assertEqual(compiler_scan.candidates(A, None, DEFAULTS)[0]['from'], 'default')
+        self.scan('')
+        self.assertIn('compiler_scan.txt line 1', compiler_scan.candidates(A, None, DEFAULTS)[0]['from'], 'the default\'s line')
 
 
 class Header(Repo):
@@ -109,41 +112,41 @@ class Header(Repo):
 class Hints(Repo):
     def test_a_flag_hint_is_tried_first_and_the_default_next(self):
         self.scan('hint 8c010000 flags/pools -extra=a=800   # to 8c020000: find 3, against 0\n')
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS + ['-extra=a=800']), (None, DEFAULTS)])
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS + ['-extra=a=800']), (OWN, DEFAULTS)])
 
     def test_two_flag_hints_join(self):
         self.scan('hint 8c010000 flags/pools -extra=a=800' + TO + 'hint 8c00f000 flags/nop -extra=a=400  # to 8c011000: find 1\n')
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS + ['-extra=a=c00']), (None, DEFAULTS)])
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS + ['-extra=a=c00']), (OWN, DEFAULTS)])
 
     def test_releases_are_tried_in_the_order_written(self):
         self.scan('hint 8c010000 releases/x shc/5.0r31 shc/5.0r32   # to 8c020000: find 2\n')
-        self.assertEqual(self.got(self.unit()), [('5.0r31', DEFAULTS), ('5.0r32', DEFAULTS), (None, DEFAULTS)])
+        self.assertEqual(self.got(self.unit()), [('5.0r31', DEFAULTS), ('5.0r32', DEFAULTS), (OWN, DEFAULTS)])
 
     def test_releases_carry_the_hinted_flags(self):
         self.scan('hint 8c010000 releases/x shc/5.0r31 shc/5.0r32' + TO + 'hint 8c010000 flags/pools -extra=a=800' + TO)
         hinted = DEFAULTS + ['-extra=a=800']
-        self.assertEqual(self.got(self.unit()), [('5.0r31', hinted), ('5.0r32', hinted), (None, DEFAULTS)])
+        self.assertEqual(self.got(self.unit()), [('5.0r31', hinted), ('5.0r32', hinted), (OWN, DEFAULTS)])
 
     def test_a_family_alone_changes_nothing(self):
         self.scan('hint 8c010000 family/shc shc' + TO + 'hint 8c010000 family/cw codewarrior' + TO)
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS)], 'a family names no release: compiled as the default')
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS)], 'a family names no release: compiled as the default')
 
     def test_a_hint_that_ends_before_the_address_does_not_answer(self):
         self.scan('hint 8c00f000 flags/pools -extra=a=800   # to 8c010000: find 3\n')
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS)], 'a hint holds its start and not its end')
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS)], 'a hint holds its start and not its end')
 
     def test_a_hint_with_no_end_answers_for_its_address_only(self):
         self.scan('hint 8c00fffc seen-by-eye -extra=a=800   # mine\n')
-        self.assertEqual(self.got(self.unit()), [(None, DEFAULTS)])
+        self.assertEqual(self.got(self.unit()), [(OWN, DEFAULTS)])
         self.scan('hint 8c010000 seen-by-eye -extra=a=800   # mine\n')
-        self.assertEqual(self.got(self.unit())[0], (None, DEFAULTS + ['-extra=a=800']))
+        self.assertEqual(self.got(self.unit())[0], (OWN, DEFAULTS + ['-extra=a=800']))
 
 
 class Settled(Repo):
     def test_a_hint_is_not_an_answer(self):
         self.scan('hint 8c010000 flags/pools -extra=a=800' + TO)
         got = compiler_scan.settled(self.unit(), DEFAULTS)
-        self.assertEqual((got['release'], got['flags']), (None, DEFAULTS),
+        self.assertEqual((got['release'], got['flags']), (OWN, DEFAULTS),
                          'a guess orders what to try; it is not what a unit is built with')
 
     def test_the_range_around_the_unit_answers(self):
@@ -154,14 +157,14 @@ class Settled(Repo):
     def test_the_header_answers_first(self):
         self.scan('8c010000 8c020000 shc 5.1r04 -speed\n')
         got = compiler_scan.settled(self.unit('-fpu=mixed'), DEFAULTS)
-        self.assertEqual((got['release'], got['flags']), (None, MIXED))
+        self.assertEqual((got['release'], got['flags']), (OWN, MIXED))
 
     def test_a_file_that_is_no_unit_is_the_default(self):
         self.scan('8c010000 8c020000 shc 5.1r04 -speed\n')
         with open('src/g.c', 'w') as f:
             f.write('int f(void) { return 1; }\n')
         got = compiler_scan.settled('src/g.c', DEFAULTS)
-        self.assertEqual((got['release'], got['flags']), (None, DEFAULTS), 'no @unit line: no address of its own to look up')
+        self.assertEqual((got['release'], got['flags']), (OWN, DEFAULTS), 'it defines no function the game lists: the default')
 
 
 R11 = b'SH SERIES C/C++ Compiler Ver. 9.9(Release11)'

@@ -34,7 +34,9 @@ A rule is a text file of `key value` lines; `#` starts a comment:
                         file        one original source file at a time, as far as the code shows one: the functions a
                                     `bsr`, a branch or a shared pool ties together (tools/5-generated/srcmap.py). A
                                     compiler and its options are chosen for a source file, so this is the stretch for a
-                                    rule about either; a file that shows nothing stays undecided
+                                    rule about either; a file that shows nothing stays undecided. The file is a guess,
+                                    and one guess can cover two source files: the stretch printed runs from the first
+                                    function with a `find` to the last, and the functions around them stay undecided
                         <bytes>     blocks of that many bytes of address (default 0x10000)
     when            when the rule decides for a stretch: `find` or `against`, a comparison (>=, <=, >, <, ==) and a
                     number, joined by `and` (default: find >= 1)
@@ -291,6 +293,7 @@ def scan(rules, exe, base, funcs, start=None, end=None):
                 cell[f[0]] = len(extent)
             extent.append((listed[first][0], listed[last][0] + listed[last][1]))
     counts = [{} for _ in rules]
+    shown = [{} for _ in rules]                             # a rule's file: its first and last function with a find
     after = None                                            # where the code of the function before this one ends
     for a, size, _ in listed:
         before, after = after, None
@@ -300,13 +303,16 @@ def scan(rules, exe, base, funcs, start=None, end=None):
             continue
         code = shdis.reachable(exe, base, a, a + size)
         after = max(code) + 2 if code else None
-        for rule, count in zip(rules, counts):
+        for rule, count, seen in zip(rules, counts, shown):
             for i, key in enumerate(('find', 'against')):
                 for pattern in rule[key]:
                     for pc in _hits(pattern, exe, base, a, size, code, before):
                         count.setdefault(cell[a] if rule['over'] == 'file' else pc // rule['over'], [0, 0])[i] += 1
+                        if rule['over'] == 'file' and key == 'find':
+                            lo, hi = seen.get(cell[a], (a, a + size))
+                            seen[cell[a]] = (min(lo, a), max(hi, a + size))
     names = {rule['name']: i for i, rule in enumerate(rules)}
-    done, busy = {}, set()
+    done, busy, whole = {}, set(), {}                       # whole: the files a rule decided for, for the rules that need it
 
     def decided(i):
         """[[start, end, find, against]] for rule i, stretches side by side joined."""
@@ -320,16 +326,22 @@ def scan(rules, exe, base, funcs, start=None, end=None):
         for other in rule['needs']:
             if other not in names:
                 sys.exit('[ERROR] rule %s needs rule %s, which is not among the rules read' % (rule['name'], other))
-            inside.append(decided(names[other]))
-        got, before = [], None
+            decided(names[other])
+            inside.append(whole[names[other]])
+        got, before, whole[i] = [], None, []
         for k in sorted(counts[i]):                         # k: a file, or a block of addresses
             n = dict(zip(('find', 'against'), counts[i][k]))
             lo, hi = extent[k] if rule['over'] == 'file' else (k * rule['over'], (k + 1) * rule['over'])
             if not all(TESTS[op](n[what], than) for what, op, than in rule['when']):
                 continue
-            if not all(any(a <= lo and hi <= b for a, b, _, _ in spans) for spans in inside):
+            if not all(any(a <= lo and hi <= b for a, b in spans) for spans in inside):
                 continue
-            if before == k - 1:
+            if whole[i] and whole[i][-1][1] == lo:
+                whole[i][-1] = (whole[i][-1][0], hi)
+            else:
+                whole[i].append((lo, hi))
+            lo, hi = shown[i].get(k, (lo, hi)) if rule['over'] == 'file' else (lo, hi)
+            if before == k - 1 and got[-1][1] == lo:
                 got[-1][1:] = [hi, got[-1][2] + n['find'], got[-1][3] + n['against']]
             else:
                 got.append([lo, hi, n['find'], n['against']])

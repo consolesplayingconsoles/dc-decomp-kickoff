@@ -43,6 +43,7 @@ class TestResultRegister(unittest.TestCase):
             os.makedirs(os.path.join(tmp, d))
         files = {'1ST_READ.BIN': words(*original), 'BASE': b'%08X\n' % B,
                  'functions.txt': b'F %08x %d f\n' % (B, 2 * len(original)),
+                 'compiler_scan.txt': b'default game shc 5.1r13\ndefault sdk shc 5.1r13\n',
                  os.path.join('src', 'f.c'): ('%s f(void)\n{\n}\n' % declared).encode(),
                  os.path.join('tests', 'f', 'f.json'): b'{"dev": [{}]}', 'driver.py': DRIVER.encode()}
         if caller:

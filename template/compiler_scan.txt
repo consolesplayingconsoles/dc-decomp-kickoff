@@ -1,0 +1,12 @@
+# Which compiler built this game (read by tools/common/compiler_scan.py, for every tool that compiles C).
+#
+# The defaults, one for the game's own code and one for the library code (the C under sdk/, the addresses sdk.txt lists).
+# Nothing compiles C until both are written:
+#   default game <compiler> <release> [options]
+#   default sdk <compiler> <release> [options]
+# compiler: shc or codewarrior. release: as its folder is named (5.1r13, r9).
+#
+# A part another compiler or other options built, as a range of addresses; the narrowest range around an address wins:
+#   <start hex> <end hex> <compiler> <release> [options]     # how it is known
+#
+# The hint lines are written by tools/1-2-baseline/compiler_rules.py --write: places worth a look, they settle nothing.

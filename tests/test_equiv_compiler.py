@@ -32,6 +32,8 @@ class Repo(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.repo)
         os.mkdir('src')
+        with open('compiler_scan.txt', 'w') as f:
+            f.write('default game shc 9.9r11\ndefault sdk shc 9.9r11\n')
         was = os.environ.pop('SDK_PATH', None)
         if was is not None:
             self.addCleanup(os.environ.__setitem__, 'SDK_PATH', was)
@@ -51,8 +53,8 @@ class Repo(unittest.TestCase):
 
 
 class With(Repo):
-    def test_a_plain_file_is_compiled_as_before(self):
-        self.assertEqual(equiv.compile_with(self.unit()), (None, equiv.FLAGS.split()))
+    def test_a_plain_file_is_compiled_as_the_repos_default_says(self):
+        self.assertEqual(equiv.compile_with(self.unit()), ('9.9r11', equiv.FLAGS.split()))
 
     def test_the_header_option_replaces_the_flag_it_contradicts(self):
         release, flags = equiv.compile_with(self.unit('-speed'))
@@ -63,7 +65,7 @@ class With(Repo):
         self.assertEqual(equiv.compile_with(self.unit('@shc 5.0r26'))[0], '5.0r26')
 
     def test_the_range_answers_for_a_unit_inside_it(self):
-        with open('compiler_scan.txt', 'w') as f:
+        with open('compiler_scan.txt', 'a') as f:
             f.write('8c010000 8c020000 shc 5.1r04 -round=zero\n')
         release, flags = equiv.compile_with(self.unit())
         self.assertEqual(release, '5.1r04')

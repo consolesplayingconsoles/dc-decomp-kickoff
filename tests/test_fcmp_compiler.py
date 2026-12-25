@@ -45,9 +45,8 @@ class FcmpCompiler(unittest.TestCase):
         """(the words the compiler was run with, what the comparer printed) for a unit with these header words."""
         with open(os.path.join(self.repo, 'src', 'u.c'), 'w') as f:
             f.write('/* @unit 0C010000-0C010040%s */\nint f(void) { return 1; }\n' % (' ' + words if words else ''))
-        if scan:
-            with open(os.path.join(self.repo, 'compiler_scan.txt'), 'w') as f:
-                f.write(scan)
+        with open(os.path.join(self.repo, 'compiler_scan.txt'), 'w') as f:
+            f.write('default game shc 9.9r11\ndefault sdk shc 9.9r11\n' + (scan or ''))
         env = dict(os.environ, PATH=os.path.join(self.repo, 'fake') + os.pathsep + os.environ['PATH'])
         for name in ('SDK_PATH', 'FCMP_DIR'):
             env.pop(name, None)

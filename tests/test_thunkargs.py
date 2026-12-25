@@ -58,6 +58,7 @@ class TestThunkArguments(unittest.TestCase):
         img[CALLEE:CALLEE + 2 * len(callee)] = words(callee)
         files = {'1ST_READ.BIN': bytes(img), 'BASE': b'8C010000\n', 'driver.py': DRIVER.encode(),
                  'functions.txt': b'F %08x %d caller\nF %08x %d callee\n' % (B, 2 * len(code), B + CALLEE, 2 * len(callee)),
+                 'compiler_scan.txt': b'default game shc 5.1r13\ndefault sdk shc 5.1r13\n',
                  os.path.join('src', 'f.c'): b'int callee(void);\nvoid caller(void)\n{\n    callee();\n}\n',
                  os.path.join('src', 't.c'): b'int callee(void)\n{\n    return 0;\n}\n',
                  os.path.join('tests', 'f', 'caller.json'): b'{"dev": [{"calls": [{}]}]}'}

@@ -4,8 +4,9 @@
     python3 tools/5-generated/sdk_source.py <source folder> [<source folder> ...]
 
 A source folder is a dump of the SDK's library C (the Shinobi or Kamui library source, or another release's). For every
-function of functions.txt that a .c file there defines, the file is compiled with the SDK's own shc (same flags as
-build.sh), linked at a scratch address with every outside name at the game's address, and the function's bytes are
+function of functions.txt that a .c file there defines, the file is compiled with the compiler that built that part of
+the game (compiler_scan.txt: the range around its first function, else `default sdk`), with the flags of build.sh
+and that speaker's options, linked at a scratch address with every outside name at the game's address, and the function's bytes are
 compared with the executable's. A function whose bytes are identical (a literal pool that sits a few bytes apart still
 counts: the instructions are identical) is verified against the SDK source.
 
@@ -87,8 +88,8 @@ def functions():
     return out
 
 
-def run(sdk, cmd):
-    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro', '-v', os.getcwd() + ':/w', '-w', '/w',
+def run(sdk, cmd, mounts=()):
+    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + list(mounts) + ['-v', os.getcwd() + ':/w', '-w', '/w',
                         '-e', 'TW=Z:\\sdk\\' + RELWIN, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', cmd],
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
     return r.stdout
@@ -185,8 +186,35 @@ def include_dirs(path, tree, incs):
     return [rel(d) for d in dirs + incs] + [rel(os.path.join(i, 'SHC')) for i in incs]
 
 
-def build(sdk, rel, path, tree, incs, stem, defines):
-    """shc, lnk and elf2bin from inside the work folder, so every path the tools see is short."""
+def compiler_of(address):
+    """(compiler, release or None, flags): what built the library code at address, as compiler_scan.txt says it for every
+    tool that compiles: the range around the address, else the repo's default for library code (`default sdk`); a repo that
+    defines none ends the run. The options of the speaker are laid over the flags. Another compiler
+    than SHC is named with no flags: its code is not compiled with SHC."""
+    import compiler_scan
+    said = compiler_scan.entry(address) or compiler_scan.default('sdk')
+    if said is None:
+        compiler_scan._last([], 'sdk')              # ends the run: the default of the library code is not defined
+    if said['compiler'] != 'shc':
+        return said['compiler'], said['release'], []
+    return 'shc', said['release'], compiler_scan.merge(FLAGS.split(), said['options'], said['from'], said['release'])
+
+
+def command(work, tmp, rel, src, stem, inc, extra, at=None, flags=None):
+    """The compile, the link and the conversion of one source file, run from inside the work folder. rel: the folder of the
+    SDK's tools under /sdk. at: the folder of another release's compiler as the container sees it, its passes beside it;
+    flags: what to compile with (compiler_of); the SDK's own compiler and this tool's flags when not given."""
+    lib = '$TW' if at is None else 'Z:' + at.replace('/', '\\')
+    return ('cd /w/%s; SHC_LIB="%s" SHC_INC="Z:\\sdk\\shc\\include" SHC_TMP="%s" wibo %s/shc.exe "%s" -object="out\\%s.obj" '
+            '%s%s -include="%s" > out/%s.shc.log 2>&1; echo shc=$?; wibo /sdk/%s/lnk.exe -subcommand="out\\%s.sub" > out/%s.lnk.log 2>&1; '
+            'wibo /sdk/%s/elf2bin.exe -s %08X "out\\%s.elf" "out\\%s.bin" >/dev/null 2>&1; true'
+            % (work, lib, tmp, at or '/sdk/' + rel, src, stem, FLAGS if flags is None else ' '.join(flags), extra, ','.join(inc),
+               stem, rel, stem, stem, rel, SCRATCH, stem, stem))
+
+
+def build(sdk, rel, path, tree, incs, stem, defines, release=None, flags=None):
+    """shc, lnk and elf2bin from inside the work folder, so every path the tools see is short. release and flags: the
+    compiler the file is tried with (compiler_of); the SDK's own when no release is named."""
     inc = include_dirs(path, tree, incs)
     extra = ' -define=_STRICT_UNION_=1' if 'kamui' in path.lower() else ''
     work = os.path.join(WORK, 'work')
@@ -196,11 +224,11 @@ def build(sdk, rel, path, tree, incs, stem, defines):
     open(os.path.join(work, 'out', stem + '.sub'), 'w').write('\n'.join(sub) + '\n')
     src = os.path.relpath(path, work).replace('/', '\\')
     tmp = ('Z:\\w\\' + os.path.join(WORK, 'work', 'out', 'tmp').replace('/', '\\'))
-    cmd = ('cd /w/%s; SHC_LIB="$TW" SHC_INC="Z:\\sdk\\shc\\include" SHC_TMP="%s" wibo /sdk/%s/shc.exe "%s" -object="out\\%s.obj" %s%s '
-           '-include="%s" > out/%s.shc.log 2>&1; echo shc=$?; wibo /sdk/%s/lnk.exe -subcommand="out\\%s.sub" > out/%s.lnk.log 2>&1; '
-           'wibo /sdk/%s/elf2bin.exe -s %08X "out\\%s.elf" "out\\%s.bin" >/dev/null 2>&1; true'
-           % (work, tmp, rel, src, stem, FLAGS, extra, ','.join(inc), stem, rel, stem, stem, rel, SCRATCH, stem, stem))
-    return run(sdk, cmd), os.path.join(work, 'out')
+    at, mounts = None, []
+    if release is not None:
+        import equiv
+        at, mounts = equiv.compiler_at(release)       # the folder of that release, and what mounts it
+    return run(sdk, command(work, tmp, rel, src, stem, inc, extra, at, flags), mounts), os.path.join(work, 'out')
 
 
 def definitions(path):
@@ -250,7 +278,11 @@ def main(argv):
                 continue
             n_files += 1
             stem = 'f%04d' % n_files
-            out, outdir = build(sdk, rel, path, tree, incs, stem, {})
+            compiler, release, flags = compiler_of(min(funcs[n][0][0] for n in wanted))      # what built this part of the game
+            if compiler != 'shc':
+                report.append((path, 'not compiled', 'built by %s %s (compiler_scan.txt)' % (compiler, release), len(wanted)))
+                continue
+            out, outdir = build(sdk, rel, path, tree, incs, stem, {}, release, flags)
             if 'shc=0' not in out or not os.path.exists(os.path.join(outdir, stem + '.obj')):
                 log = open(os.path.join(outdir, stem + '.shc.log'), errors='replace').read().replace('\r', '\n')
                 report.append((path, 'not compiled', (log.strip().splitlines() or ['?'])[0][:80], len(wanted)))
@@ -259,7 +291,7 @@ def main(argv):
             und = sorted(set(re.findall(r'UNDEFINED EXTERNAL SYMBOL\((?:\w+\.)?_?([^)\s]+)\)', lnk)))
             if und:
                 dummy = {'_' + n: table.get(n, 0x8C800000 + 4 * j) for j, n in enumerate(und)}
-                build(sdk, rel, path, tree, incs, stem, dummy)
+                build(sdk, rel, path, tree, incs, stem, dummy, release, flags)
             binp = os.path.join(outdir, stem + '.bin')
             if not os.path.exists(binp):
                 report.append((path, 'not linked', '', len(wanted)))

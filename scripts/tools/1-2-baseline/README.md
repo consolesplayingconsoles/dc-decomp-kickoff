@@ -73,7 +73,7 @@ no arguments. Reading the code stays the evidence; a live value confirms it or s
 | [movecheck.py](movecheck.py) | Does the executable move: the named split linked with pads between groups and run against the original. Pieces that share a pool, a far branch or a conditional tail jump stay together. |
 | [sdk_identical.py](sdk_identical.py) | Open functions whose bytes are verbatim in the SDK's own compiled library code. Try it when: Functions that look like the SDK's own library code. Measure: Functions byte-identical to the compiled SDK libraries. |
 | [sdk_masked.py](sdk_masked.py) | Name more SDK functions after the signature tables: compare instructions, not hashes; library layout and source listings (statics), link order as the check (stdlib). |
-| `compiler_scan.txt` | In the repo: which compiler built a part of the game, as address ranges, and the hints [compiler_rules.py](compiler_rules.py) writes (read by [../common/compiler_scan.py](../common/compiler_scan.py)). |
+| `compiler_scan.txt` | In the repo: which compiler built a part of the game, as address ranges and the repo's defaults, and the hints [compiler_rules.py](compiler_rules.py) writes (read by [../common/compiler_scan.py](../common/compiler_scan.py)). |
 | [shc_flags.txt](shc_flags.txt) | The shc flags of every C unit (build.sh and tools/common/fcmp.py read them; a unit adds its own in its header). `shc_flags.<x>.txt`: the set a unit's `+<x>flags` picks instead. |
 | [split_asm.py](split_asm.py) | Split a Dreamcast executable into one Hitachi asmsh source per function, and the link order. |
 | [units.py](units.py) | The link order with C units in place of the asm files they replace. |
@@ -150,7 +150,8 @@ A unit may sit in a folder of `src/` (`src/<dir>/<file>.c`): its name is then `<
 the header.
 
 The release and the compiler options are one answer for `build.sh`, `fcmp.py` and `equiv.py`
-(`tools/common/compiler_scan.py`): the header's, else those of the range around the unit in `compiler_scan.txt`, else the build's own.
+(`tools/common/compiler_scan.py`): the header's, else those of the range around the unit in `compiler_scan.txt`, else the repo's default
+for the file's kind ([the compiler of a file](../common/README.md#the-compiler-of-a-file)).
 
 #### The `+` options (all opt-in)
 

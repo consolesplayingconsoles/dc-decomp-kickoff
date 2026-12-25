@@ -14,6 +14,16 @@ known. Two ranges that cross without one being inside the other, and the same ra
     8c2b9000 8c2ba000 shc 5.0r26           # one library's file, inside it
     8c2d0000 8c2e0000 shc 5.1r13 -speed    # a library built for speed
 
+The repo's defaults are what everything else is compiled with: all that no range and no unit header speaks for. Which
+compiler built a game is a fact of the game, so its repo says it, once for the game's own code and once for the library
+code (the C under sdk/ and the addresses sdk.txt lists, which never take the game's default). No compiler is assumed: C
+of a kind whose default is not defined ends the run, saying so:
+    default game <compiler> <release> [options]     # how it is known
+    default sdk <compiler> <release> [options]
+For example:
+    default game codewarrior r9            # the game's code
+    default sdk shc 5.1r13                 # the libraries; the ranges below are the files another release built
+
 A hint is a place worth a look, not an answer: an address that shows a compiler's habit, with what it points to.
     hint <address hex> <quirk> <option> [<option> ...]     # note
 
@@ -42,8 +52,12 @@ check:
                             own compiler; flags are defaults (the build's own flags) with the speaker's options laid over
     settled(cfile, defaults)
                             the one of them a unit is built and checked with: the header's, else the range's around the
-                            unit's start, else the default. Never a hint's: a guess orders what to try, it settles nothing.
-                            A file with no @unit line has no address of its own: the header's words or the default
+                            unit's start, else the repo's default for its kind of code (default game|sdk <compiler>
+                            <release>); with none defined the run ends. Never a hint's: a guess orders what to try, it settles nothing.
+                            A file with no @unit line answers by the ranges its functions are in (functions.txt); functions
+                            of more than one compiler end the run: the file must pick one compiler or be split
+    by_compiler(names, cfile)
+                            [[names]] grouped by the compiler that built each: one C file per group
     merge(flags, options, whose)
                             flags with options laid over them
 
@@ -62,6 +76,7 @@ check:
                             and holds other bytes ends the run. A release the table does not have is taken at its word
 
     python3 tools/common/compiler_scan.py --unit <file.c> <flags file> <sdk> <own>
+    python3 tools/common/compiler_scan.py --own <sdk>      the release the SHC under the SDK says it is (5.1r13)
                             settled() and place() for build.sh, on two lines: the folder of the compiler, then the flags,
                             without the flags file's -include (the build writes its own)
 
@@ -95,7 +110,24 @@ import sys
 
 PATH = 'compiler_scan.txt'
 COMPILERS = ('shc', 'codewarrior')
+KINDS = ('game', 'sdk')                 # the two kinds of code a repo states a default for
 HEAD = re.compile(r'\s*/\*\s*@unit\b.*?\s@shc\s+(\S+).*\*/')
+
+
+_KEPT = {}
+
+
+def _kept(path, read):
+    """read() of a file of the repo, done once for the file as it is: a build asks about every function of every file. A
+    file that changed (its time or its size) or that is another repo's is read again."""
+    try:
+        s = os.stat(path)
+        key = (os.path.abspath(path), s.st_mtime_ns, s.st_size)
+    except OSError:
+        key = (os.path.abspath(path), None, None)
+    if _KEPT.get(path, (None,))[0] != key:
+        _KEPT[path] = (key, read())
+    return _KEPT[path][1]
 
 
 def _mirror(a):
@@ -132,6 +164,14 @@ def _range(where, p, line):
     return start, end, {'compiler': compiler, 'release': release, 'options': p[4:], 'from': where}
 
 
+def _default(where, p, line):
+    if len(p) < 4 or p[1] not in KINDS:
+        sys.exit('[ERROR] %s: want default game|sdk <compiler> <release> [options], got: %s' % (where, line))
+    if p[2] not in COMPILERS:
+        sys.exit('[ERROR] %s: compiler "%s" is none of: %s' % (where, p[2], ', '.join(COMPILERS)))
+    return p[1], {'compiler': p[2], 'release': p[3], 'options': p[4:], 'from': where}
+
+
 def _hint(where, p, note, line):
     try:
         address = _mirror(int(p[1], 16))
@@ -152,11 +192,21 @@ def _hint(where, p, note, line):
 
 
 def _read():
-    """(ranges, hints) of compiler_scan.txt, every line checked: an [ERROR] exit names the line that cannot be read, a range
-    that crosses another, and a range written twice."""
-    rs, hs = [], []
+    return _kept(PATH, _read_file)
+
+
+def _read_file():
+    """(ranges, hints, defaults) of compiler_scan.txt, every line checked: an [ERROR] exit names the line that cannot be read,
+    a range that crosses another, a range written twice and a second default of a kind. defaults: {kind: entry}, of the
+    kinds (game, sdk) a line states."""
+    rs, hs, own = [], [], {}
     for where, p, note, line in _lines():
-        if p[0] == 'hint':
+        if p[0] == 'default':
+            kind, said = _default(where, p, line)
+            if kind in own:
+                sys.exit('[ERROR] %s: the default of the %s code is already stated at %s' % (where, kind, own[kind]['from']))
+            own[kind] = said
+        elif p[0] == 'hint':
             hs.append(_hint(where, p, note, line))
         else:
             rs.append(_range(where, p, line))
@@ -175,7 +225,7 @@ def _read():
                          % (second, first, r[0], r[1], a[0], a[1]))
         around.append(r)
     hs.sort(key=lambda h: (h[0], _number(h[1]['from'])))
-    return rs, hs
+    return rs, hs, own
 
 
 def ranges():
@@ -192,6 +242,56 @@ def hints(start=None, end=None):
     if end is not None:
         out = [h for h in out if h[0] < _mirror(end)]
     return out
+
+
+def default(kind):
+    """The repo's default for a kind of code (game, sdk), {'compiler', 'release', 'options', 'from'}; None when no line of
+    compiler_scan.txt states it."""
+    return _read()[2].get(kind)
+
+
+def library(address=None, cfile=None):
+    """True for library code: a C file under the repo's sdk/ folder, or an address sdk.txt lists (inside a `range` line, or
+    the address of a `func` line)."""
+    if cfile is not None:
+        rel = os.path.relpath(os.path.abspath(cfile), os.getcwd()).replace(os.sep, '/')
+        if rel.split('/')[0] == 'sdk':
+            return True
+    if address is not None:
+        a = _mirror(address)
+        spans, single = _kept('sdk.txt', _library_code)
+        return a in single or any(start <= a < end for start, end in spans)
+    return False
+
+
+def _library_code():
+    """([(start, end)] of the `range` lines, {address} of the `func` lines) of sdk.txt, in the 0C mirror; empty with no file."""
+    spans, single = [], set()
+    if os.path.exists('sdk.txt'):
+        with open('sdk.txt', errors='replace') as fp:
+            for line in fp:
+                p = line.split('#')[0].split()
+                try:
+                    if len(p) >= 3 and p[0] == 'range':
+                        spans.append((_mirror(int(p[1], 16)), _mirror(int(p[2], 16))))
+                    elif len(p) >= 2 and p[0] == 'func':
+                        single.add(_mirror(int(p[1], 16)))
+                except ValueError:
+                    pass
+    return spans, single
+
+
+def _last(defaults, kind='game'):
+    """What is compiled with when nothing else speaks: the repo's default for that kind of code. A repo that does not define
+    it ends the run: no compiler is assumed. Another compiler than SHC takes its own options and none of the build's."""
+    own = default(kind)
+    if own is None:
+        sys.exit('[ERROR] %s: the default compiler of the %s code is not defined (default %s <compiler> <release>)'
+                 % (PATH, kind, kind))
+    if own['compiler'] != 'shc':
+        return {'compiler': own['compiler'], 'release': own['release'], 'flags': list(own['options']), 'from': own['from']}
+    return {'compiler': 'shc', 'release': own['release'],
+            'flags': merge(defaults, own['options'], own['from'], own['release']), 'from': own['from']}
 
 
 def entry(address=None, cfile=None):
@@ -301,16 +401,24 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
     Without guesses, the hints are not read."""
     defaults = list(defaults)
     release, options = _header(cfile)
-    if release or options:
+    kind = 'sdk' if library(address, cfile) else 'game'
+    if release:
         return [{'compiler': 'shc', 'release': release, 'flags': merge(defaults, options, cfile, release), 'from': cfile}]
-    last = {'compiler': 'shc', 'release': None, 'flags': defaults, 'from': 'default'}
+    if options:                                     # options and no release: the default's compiler, the header's options over it
+        base = default(kind) or _last(defaults, kind)
+        if base['compiler'] != 'shc':
+            return [{'compiler': base['compiler'], 'release': base['release'], 'flags': list(base['options']) + options, 'from': cfile}]
+        return [{'compiler': 'shc', 'release': base['release'],
+                 'flags': merge(merge(defaults, base['options'], base['from'], base['release']), options, cfile, base['release']),
+                 'from': cfile}]
     if address is None:
-        return [last]
+        return [_last(defaults, kind)]
     e = entry(address)
     if e:
-        shc = e['compiler'] == 'shc'                # code another compiler built is compiled with the repo's own
-        return [{'compiler': e['compiler'], 'release': e['release'] if shc else None,
-                 'flags': merge(defaults, e['options'], e['from'], e['release']) if shc else defaults, 'from': e['from']}]
+        if e['compiler'] != 'shc':                  # another compiler is never swapped for SHC: its release, its own options
+            return [{'compiler': e['compiler'], 'release': e['release'], 'flags': list(e['options']), 'from': e['from']}]
+        return [{'compiler': 'shc', 'release': e['release'],
+                 'flags': merge(defaults, e['options'], e['from'], e['release']), 'from': e['from']}]
     a = _mirror(address)
     joined, releases, who = [], None, []
     for at, h in hints() if guesses else []:
@@ -327,20 +435,113 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
         if named:
             both = [r for r in releases if r in named] if releases else named
             releases = both or releases + [r for r in named if r not in releases]
+    last = _last(defaults, kind)                    # asked only when no header and no range speaks: it must be defined then
     if not who:
         return [last]
     out = [{'compiler': 'shc', 'release': r, 'flags': merge(defaults, joined, 'hints', r), 'from': ', '.join(who)}
-           for r in releases or [None]]
-    return out if (None, defaults) in [(c['release'], c['flags']) for c in out] else out + [last]
+           for r in releases or [last['release']]]
+    return out if (last['release'], last['flags']) in [(c['release'], c['flags']) for c in out] else out + [last]
+
+
+def _addresses():
+    """{name: address} of the game's functions (functions.txt); {} with no file."""
+    return _kept('functions.txt', _functions)
+
+
+def _functions():
+    out = {}
+    if os.path.exists('functions.txt'):
+        with open('functions.txt', errors='replace') as fp:
+            for line in fp:
+                p = line.split()
+                if len(p) >= 4 and p[0] == 'F':
+                    try:
+                        out[p[3]] = int(p[1], 16)
+                    except ValueError:
+                        pass
+    return out
+
+
+HEADED = re.compile(r'(\w+)\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*$')
+
+
+def defined(text):
+    """The names of the functions C text defines, in order: each body at the top level whose head ends in `name(...)`. The
+    return type may be on the line before and a parameter may be a pointer to a function; a declaration, a call, a table
+    and a typedef are not definitions."""
+    clean = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', text, flags=re.S)
+    clean = re.sub(r'(?m)^[ \t]*#(?:[^\n\\]|\\.|\\\n)*', ' ', clean)
+    clean = re.sub(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'', '0', clean)
+    out, depth, seg = [], 0, 0
+    for i, c in enumerate(clean):
+        if c == '{':
+            if depth == 0:
+                head = clean[seg:i]
+                m = HEADED.search(head)
+                if m and '=' not in head and not re.match(r'\s*typedef\b', head):
+                    out.append(m.group(1))
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                seg = i + 1
+        elif c == ';' and depth == 0:
+            seg = i + 1
+    return out
+
+
+def _said(address, cfile, defaults):
+    """(what the function at address is compiled with, those words for a person: `shc 5.1r13 -fpu=double`)."""
+    answer = candidates(address, cfile, defaults, guesses=False)[0]
+    e = (entry(address) if address is not None else None) or default('sdk' if library(address, cfile) else 'game')
+    words = [answer['compiler'], answer['release']] + list(e['options'] if e else [])
+    return answer, ' '.join(words)
+
+
+def by_compiler(names, cfile=None, defaults=()):
+    """[[names]]: the functions grouped by the compiler and options that built each (the range its address is in, else the
+    default), groups and names in the order given. A tool about to write functions to C files writes one file per group:
+    a file is compiled by one compiler. cfile is where they would go (a file under sdk/ is library code)."""
+    at, out = _addresses(), {}
+    for n in names:
+        answer, _ = _said(at.get(n), cfile, defaults)
+        out.setdefault((answer['compiler'], answer['release'], tuple(answer['flags'])), []).append(n)
+    return list(out.values())
+
+
+def plain(cfile, defaults=()):
+    """True when the C file is compiled as its kind's default says, with nothing of its own: what may share a compile with the
+    other plain files of its kind (the build from C merges them)."""
+    mine = settled(cfile, defaults)
+    usual = _last(list(defaults), 'sdk' if library(None, cfile) else 'game')
+    return (mine['compiler'], mine['release'], list(mine['flags'])) == (usual['compiler'], usual['release'], list(usual['flags']))
 
 
 def settled(cfile, defaults=()):
-    """{'compiler', 'release', 'flags', 'from'}: what the unit cfile is built and checked with."""
+    """{'compiler', 'release', 'flags', 'from'}: what the C file cfile is built and checked with. A unit answers by its header
+    and the range around its start. A file with no @unit line answers by its functions: the compiler of the ranges the
+    functions it defines are in (functions.txt gives their addresses; a function it does not list is not asked about).
+    Functions of more than one compiler end the run: which compiler built a function is a fact of the game, a file is
+    compiled by one, and no tool picks for the file or splits it."""
     start = None
     if cfile is not None and os.path.exists(cfile):
         with open(cfile, errors='replace') as fp:
-            m = re.match(r'\s*/\*\s*@unit\s+([0-9A-Fa-f]{8})-', fp.readline())
+            text = fp.read()
+        m = re.match(r'\s*/\*\s*@unit\s+([0-9A-Fa-f]{8})-', text.split('\n', 1)[0])
         start = int(m.group(1), 16) if m else None
+        if start is None and (ranges() or _read()[2]):       # a repo that says nothing has one answer for every function
+            at, found = _addresses(), {}
+            for n in defined(text):
+                if n in at:
+                    answer, words = _said(at[n], cfile, list(defaults))
+                    key = answer['compiler'], answer['release'], tuple(answer['flags'])
+                    found.setdefault(key, (answer, words, []))[2].append(n)
+            if len(found) > 1:
+                sys.exit('[ERROR] %s: its functions were built by more than one compiler (compiler_scan.txt), and a file is '
+                         'compiled by one:\n%s\nThe file must pick one compiler or be split: the tools do neither.'
+                         % (cfile, '\n'.join('  %s: %s' % (words, ', '.join(ns)) for _, words, ns in found.values())))
+            if found:
+                return list(found.values())[0][0]
     return candidates(start, cfile, defaults, guesses=False)[0]
 
 
@@ -414,7 +615,8 @@ def passes_digest(folder, release):
     rows = []
     for name in PASSES:
         if name not in RELEASES.get(release, ('', '', '', ()))[3]:
-            rows.append('%s.exe %s\n' % (name, _sha(os.path.join(folder, names[name + '.exe'])) if name + '.exe' in names else 'missing'))
+            mine = name + '.exe'
+            rows.append('%s %s\n' % (mine, _sha(os.path.join(folder, names[mine])) if mine in names else 'missing'))
     return hashlib.sha256(''.join(rows).encode()).hexdigest()
 
 
@@ -448,12 +650,102 @@ def place(release, sdk, own, root=None):
         if r == release:
             return verified(folder, release)
     sys.exit('[ERROR] SHC %s is asked for and is not there: not in DC_SDK_ROOT (%s), not under %s (there: %s)'
-             % (release, root or 'not set', sdk, ', '.join(sorted(set(r for r, _ in found if r))) or 'no compiler that says its release'))
+             % (release, root or 'not set', sdk,
+                ', '.join(sorted(set(r for r, _ in found if r))) or 'no compiler that says its release'))
+
+
+def codewarrior(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'codewarrior-releases.tsv')):
+    """{release: (kind, program, SHA-256)} of the table at path: one row per CodeWarrior the Katana SDK brings."""
+    out = {}
+    with open(path) as fp:
+        for line in fp:
+            if line.strip() and not line.startswith('#'):
+                release, kind, program, sha = line.rstrip('\n').split('\t')
+                out[release] = (kind, program, sha)
+    return out
+
+
+CODEWARRIOR = codewarrior()
+# CodeWarrior's own, before a range's
+CODEWARRIOR_FLAGS = '-lang c -Cpp_exceptions off -O4 -proc SH4 -endian little -mw_fp hard'
+# a plugin's: the wrapper takes no processor, byte order or floating point
+CODEWARRIOR_PLUGIN_FLAGS = '-lang c -Cpp_exceptions off -O4'
+# A release whose compiler is a plugin of the CodeWarrior program is run by mwccwrap, which the tools image builds
+# (tools/tools-image/mwccwrap). WRAPPER is how a shell step names it; MWCCWRAP says where another one is.
+WRAPPER = '${MWCCWRAP:-/opt/mwccwrap/mwccwrap.exe}'
+PLUGIN_C = ['-pragma', 'cplusplus off']      # as a shell step writes it: -pragma "cplusplus off"
+WRAPPER_CHECK = ('[ -f "%s" ] || { echo "[ERROR] this unit is compiled by a CodeWarrior plugin, which mwccwrap runs, '
+                 'and mwccwrap is not at %s: the tools image builds it (docker rmi dc-tools, and it is built again), '
+                 'or MWCCWRAP says where it is"; exit 1; };'
+                 % (WRAPPER, WRAPPER))
+
+
+def wrapper():
+    """Where mwccwrap is, for a tool that runs it itself."""
+    return os.environ.get('MWCCWRAP') or '/opt/mwccwrap/mwccwrap.exe'
+
+
+def codewarrior_flags(release):
+    """CodeWarrior's own options for a release, before a range's: a plugin's or the command-line program's."""
+    return CODEWARRIOR_PLUGIN_FLAGS if CODEWARRIOR.get(release, ('driver',))[0] == 'plugin' else CODEWARRIOR_FLAGS
+
+
+def codewarrior_words(release, program):
+    """What is run to compile with a CodeWarrior release, up to the range's options (program: where its file is): the program
+    itself, or the wrapper given the plugin. A plugin is told the language outright (PLUGIN_C): it takes C or C++ from the
+    file's name as the CodeWarrior program hands it over, and the wrapper hands the name over in another form, so a file
+    with a short name was compiled as C++."""
+    if CODEWARRIOR.get(release, ('driver',))[0] == 'plugin':
+        return [WRAPPER, '-dll', program] + PLUGIN_C + CODEWARRIOR_PLUGIN_FLAGS.split()
+    return [program] + CODEWARRIOR_FLAGS.split()
+
+
+def _same_name(a, b):
+    return a.lower().replace('_', ' ') == b.lower().replace('_', ' ')
+
+
+def place_codewarrior(release, sdk, root=None, table=None):
+    """The program of a CodeWarrior release: the file of its name and its bytes under the folder of releases (root, DC_SDK_ROOT
+    when not given) or under sdk. CodeWarrior comes with the SDK the user supplies. None there ends the run by name: a compiler
+    is never replaced by another."""
+    table = CODEWARRIOR if table is None else table
+    if release not in table:
+        sys.exit('[ERROR] CodeWarrior %s is asked for and is none of the releases known: %s' % (release, ', '.join(sorted(table))))
+    _, program, sha = table[release]
+    root = sdk_root() if root is None else root
+    others = []
+    for base in (root, sdk):
+        for folder, _, files in sorted(os.walk(base)) if base and os.path.isdir(base) else []:
+            for f in sorted(files):
+                if _same_name(f, program):
+                    if _sha(os.path.join(folder, f)) == sha:
+                        return os.path.join(folder, f)
+                    others.append(os.path.join(folder, f))
+    sys.exit('[ERROR] CodeWarrior %s (%s) is asked for and is not there: not in DC_SDK_ROOT (%s), not under %s%s'
+             % (release, program, root or 'not set', sdk,
+                ' (a file of that name with other bytes: %s)' % ', '.join(others) if others else ''))
+
+
+def unit_answer(said, sdk, own, program=None):
+    """The two lines build.sh reads for a unit (said: settled): the folder of its SHC and its flags; or, for a unit in a
+    CodeWarrior range, `cw:` and CodeWarrior's program (found in the SDK when not given) and CodeWarrior's own options with
+    the range's after them; `cwp:` and the plugin for a release whose compiler is one."""
+    if said['compiler'] == 'codewarrior':
+        plugin = CODEWARRIOR.get(said['release'], ('driver',))[0] == 'plugin'
+        return '%s:%s\n%s' % ('cwp' if plugin else 'cw', program or place_codewarrior(said['release'], sdk),
+                              ' '.join(codewarrior_flags(said['release']).split() + said['flags']))
+    return '%s\n%s' % (place(said['release'], sdk, own), ' '.join(said['flags']))
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--own':         # the release of the SDK's compiler, for the repo's default lines
+        _found = [r for r, _ in compilers(sys.argv[2]) if r]
+        if not _found:
+            sys.exit('[ERROR] no shc.exe under %s says its release' % sys.argv[2])
+        print(_found[0])
+        sys.exit(0)
     if len(sys.argv) != 6 or sys.argv[1] != '--unit':
         sys.exit(__doc__)
     with open(sys.argv[3]) as _f:
         _said = settled(sys.argv[2], [f for f in _f.read().split() if not f.startswith('-include=')])
-    print('%s\n%s' % (place(_said['release'], sys.argv[4], sys.argv[5]), ' '.join(_said['flags'])))
+    print(unit_answer(_said, sys.argv[4], sys.argv[5]))

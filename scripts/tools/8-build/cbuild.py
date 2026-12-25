@@ -518,6 +518,8 @@ def docker(script):
     sdk, rel = equiv.sdk_env()
     tw = 'Z:' + ('/sdk/' + rel).replace('/', '\\')
     mounts = equiv.compiler_at(None)[1]                 # the folder of releases, for a file compiled with another one
+    import compiler_scan                                # the reader of CodeWarrior's objects, for a file CodeWarrior compiles
+    mounts = mounts + ['-v', os.path.dirname(os.path.abspath(compiler_scan.__file__)) + ':/cwtools:ro']
     return subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + mounts + ['-v', os.getcwd() + ':/app', '-w', '/app',
                            '-e', 'TW=' + tw, '-e', 'REL=' + rel, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', script],
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -543,6 +545,20 @@ one() {
   # the compiler and the flags: the build's, or the file's own (build/cbuild/set/<file>: its compiler's folder, its flags, its flags without the optimizer's)
   C="/sdk/$REL"; CW="$TW"; F="$FLAGS"; FP="$FLAGS_PLAIN"
   if [ -f build/cbuild/set/$s ]; then { read -r C; read -r F; read -r FP; } < build/cbuild/set/$s; CW="Z:$(printf "%s" "$C" | tr / "\\\\")"; fi
+  case "$C" in cw:*|cwp:*)   # CodeWarrior's program, or its plugin run by the wrapper: the ELF object is read into assembly source
+    # (tools/common/cw_object.py), which asmsh assembles; its code and constants go to the sections the build gives SHC (-section=)
+    SEC="$(printf '%s\n' $FLAGS | sed -n 's/^-section=//p' | head -n 1)"
+    CWH="Z:$(printf '%s' "${CWTOOLS:-/cwtools}/cw_builtins.h" | tr / '\\')"   # the built-ins of SHC, given before the file
+    if case "$C" in
+         cwp:*) ( @WRAPPER_CHECK@ ) > build/cbuild/log/$s.log 2>&1 \
+                && wibo "@WRAPPER@" -dll "${C#cwp:}" -pragma "cplusplus off" $F -prefix "$CWH" -o build/cbuild/$OBJD/$s.o build/cbuild/src/$s.c >> build/cbuild/log/$s.log 2>&1;;
+         *) wibo "${C#cw:}" $F -prefix "$CWH" -o build/cbuild/$OBJD/$s.o build/cbuild/src/$s.c > build/cbuild/log/$s.log 2>&1;;
+       esac \
+       && python3 -I "${CWTOOLS:-/cwtools}/cw_object.py" build/cbuild/$OBJD/$s.o build/cbuild/$OBJD/$s.s $SEC >> build/cbuild/log/$s.log 2>&1 \
+       && wibo "/sdk/$REL/asmsh.exe" "build\\cbuild\\$OBJD\\$s.s" -object="build\\cbuild\\$OBJD\\$s.obj" -cpu=sh4 -endian=little >> build/cbuild/log/$s.log 2>&1
+    then rm -f build/cbuild/log/$s.log; else echo "FAIL $s"; fi
+    rm -rf build/tmp/$me; return;;
+  esac
   if grep -q '#pragma inline_asm' build/cbuild/src/$s.c; then
     if SHC_LIB="$CW" SHC_INC="$CW" SHC_TMP="Z:\\app\\build\\tmp\\$me" shc_run "build\\cbuild\\src\\$s.c" -code=asm -object="build\\cbuild\\$OBJD\\$s.s" ${FP:-$F} > build/cbuild/log/$s.log 2>&1 && wibo "/sdk/$REL/asmsh.exe" "build\\cbuild\\$OBJD\\$s.s" -object="build\\cbuild\\$OBJD\\$s.obj" -cpu=sh4 -endian=little >> build/cbuild/log/$s.log 2>&1; then rm -f build/cbuild/log/$s.log; else echo "FAIL $s"; fi
     rm -rf build/tmp/$me; return
@@ -563,26 +579,71 @@ if [ "$PIECES" = 1 ]; then
 fi
 cat $LIST | xargs -P 2 -I{} bash -c 'one {}'
 '''
+import compiler_scan  # noqa: E402  (the wrapper a CodeWarrior plugin is run by: where it is, and the check that it is there)
+COMPILE = COMPILE.replace('@WRAPPER_CHECK@', compiler_scan.WRAPPER_CHECK).replace('@WRAPPER@', compiler_scan.WRAPPER)
 
 
 def own_setting(stem):
-    """Whether the file's header or its range says what it is compiled with (tools/common/compiler_scan.py, settled): it is then
-    built that way, as it was checked, and never merged with other files."""
+    """Whether the file is compiled another way than its kind's default (its header or its range says so:
+    tools/common/compiler_scan.py, plain): it is then built that way, as it was checked, and never merged with other files.
+    The files compiled as the default says share it, whatever the default is, and are merged."""
     import compiler_scan
-    return compiler_scan.settled('%s/src/%s.c' % (OUT, stem))['from'] != 'default'
+    return not compiler_scan.plain('%s/src/%s.c' % (OUT, stem))
+
+
+# what a CodeWarrior object is made with beside the compiler: the header of SHC's built-ins given before the source, and the reader
+# that turns CodeWarrior's object into the assembly source asmsh assembles
+CW_READS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common', n) for n in ('cw_builtins.h', 'cw_object.py')]
+
+
+def codewarrior_reads(marked):
+    """The files the object of a CodeWarrior file depends on beside its C and headers: the compiler's program (marked: `cw:` or
+    `cwp:` and the program as the container sees it, as settings gives it) on this machine, and CW_READS."""
+    import compiler_scan
+    import equiv
+    at = marked.split(':', 1)[1]
+    if at.startswith('/sdkroot/'):
+        program = os.path.join(os.path.abspath(compiler_scan.sdk_root() or ''), at[len('/sdkroot/'):])
+    else:
+        program = os.path.join(equiv.sdk_env()[0], at[len('/sdk/'):])
+    return [program] + CW_READS
+
+
+def object_key(s_, text, own, flags, plain, tools):
+    """The cache key of one C file's object: its text, the headers it may include, its flags, the compile step and the compiler
+    (tools: buildcache.tools_hash). own: settings() of the files compiled another way. A CodeWarrior file's object also depends
+    on codewarrior_reads: a change to the built-ins header, to the reader of the object or to the compiler's program compiles
+    it again."""
+    mine = '\0'.join(own[s_]) if s_ in own else flags + '\0' + plain
+    reads = tools + buildcache.includes_hash(text, [OUT + '/src', 'src'])
+    if s_ in own and own[s_][0].startswith(('cw:', 'cwp:')):
+        reads += buildcache.files_hash(codewarrior_reads(own[s_][0]))
+    return buildcache.key(text, mine, reads, COMPILE, name=s_)
 
 
 def settings(stems, flags, plain=''):
     """{file: (its compiler's folder as the container sees it, its flags, its flags without the optimizer's)} of the files that are not
-    compiled as every other: the header's release and options, else the range's, laid over the build's flags."""
+    compiled by the build's own compiler with the build's flags: the header's release and options, else the range's, else the
+    default's, laid over the build's flags. A file whose answer is the compiler under SDK_PATH and those flags is not listed. A
+    CodeWarrior file: (cw: and CodeWarrior's program, its own options with the range's and the build's folders of headers, '')."""
     import compiler_scan
     import equiv
-    out = {}
+    out, at = {}, {}
+    builds_own = '/sdk/' + equiv.sdk_env()[1].replace(os.sep, '/')
     for s_ in stems:
         path = '%s/src/%s.c' % (OUT, s_)
         said = compiler_scan.settled(path, flags.split())
-        if said['from'] != 'default':
-            out[s_] = (equiv.compiler_at(said['release'])[0], ' '.join(said['flags']),
+        if said['compiler'] == 'codewarrior':           # CodeWarrior's program, marked cw:, and its own options: none of SHC's
+            headers = [d.replace('\\', '/') for f in flags.split() if f.startswith('-include=') for d in f[9:].split(',')]
+            own = compiler_scan.codewarrior_flags(said['release'])      # a plugin is marked cwp:, and has its own
+            out[s_] = (('cwp:' if own == compiler_scan.CODEWARRIOR_PLUGIN_FLAGS else 'cw:') + equiv.codewarrior_at(said['release'])[0],
+                       ' '.join(own.split() + said['flags'] + ['-I' + re.sub('/+', '/', d) for d in headers]), '')
+        else:
+            if said['release'] not in at:
+                at[said['release']] = equiv.compiler_at(said['release'])[0]
+            if at[said['release']] == builds_own and list(said['flags']) == flags.split():
+                continue
+            out[s_] = (at[said['release']], ' '.join(said['flags']),
                        ' '.join(compiler_scan.settled(path, plain.split())['flags']) if plain else '')
     return out
 
@@ -623,8 +684,7 @@ def compile_all(stems=None, objd='obj', flags_edit=None):
     keys = {}
     for s_ in stems:
         text = open('%s/src/%s.c' % (OUT, s_), 'rb').read()
-        mine = '\0'.join(own[s_]) if s_ in own else flags + '\0' + plain
-        keys[s_] = buildcache.key(text, mine, tools + buildcache.includes_hash(text, [OUT + '/src', 'src']), COMPILE, name=s_)
+        keys[s_] = object_key(s_, text, own, flags, plain, tools)
     todo = [s_ for s_ in stems if not buildcache.restore(keys[s_], dest, s_)]
     pkeys = {}
     if all_:                                     # the pieces (assembly files) are keyed by their text alone

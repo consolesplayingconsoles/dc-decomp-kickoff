@@ -16,7 +16,7 @@ bytes, one source file at a time). The repo's `MODE` in `status.txt` says which.
 Every run follows these nine steps, in this order, under these exact titles: six to proven C for every function, then three to build,
 run and stabilise the game from it. They are the milestones of the run, and the README table lists the same nine. What a decomp makes possible after them (the native port, mods, translations, optimizations) is not a step: [Decomp-based projects](#decomp-based-projects). The user can stop after any step or fork into their own strategy.
 
-**The steps are linear**: one after the other, none skipped, reordered or merged. The only steps left out are an optional one (step 4) and the ones the repo's mode does not have (`matching` mode: steps 1 to 4, then one step, Matching C). A step can go back to an earlier one, as the diagram shows ([`docs/flow.svg`](docs/flow.svg), "Back to an earlier step").
+**The steps are linear**: one after the other, none skipped, reordered or merged. The only steps left out are an optional one (step 4) and the ones the repo's mode does not have (`matching` mode: steps 1 to 4, then one step, Matching C). A step can go back to an earlier one, as the diagram shows ([`docs/graphics/flow.svg`](docs/graphics/flow.svg), "Back to an earlier step").
 
 | # | Title                               | What it covers                                                                                          | Where                                                 |
 |---|-------------------------------------|---------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
@@ -250,7 +250,7 @@ other projects, so it asks the user before each one; without it, go on as below.
    data words, exported labels, `objects.txt` in link order.
 - **Make the repo publishable and build it.** A pushed repo holds no game bytes, so it must be
    able to regenerate them from each user's own disc. Into the repo:
-   - copy `template/` (`build.sh`, `setup.sh`, `get_compilers.py`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `KICKOFF`, `status.txt`, `port/` (the native ports' shared runtime and the code of each port that has a skeleton: its README), `examples/` (a starting mod that builds the base game: its README)),
+   - copy `template/` (`build.sh`, `setup.sh`, `get_compilers.py`, `disc.sh`, `textures.sh`, `Makefile`, `models.txt`, `symbols.txt`, `compiler_scan.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `KICKOFF`, `status.txt`, `port/` (the native ports' shared runtime and the code of each port that has a skeleton: its README), `examples/` (a starting mod that builds the base game: its README)),
      and `template/gitignore` as **`.gitignore`**, `template/env.sample` as **`.env.sample`** (shipped without the dot: some installs drop
      dotfiles);
    - copy `scripts/tools/` whole as **`tools/`** (without `__pycache__` and without `1-2-baseline/setup/`, the kickoff's own
@@ -307,6 +307,10 @@ other projects, so it asks the user before each one; without it, go on as below.
    Then `python3 tools/1-2-baseline/checksizes.py --extend --write`, `split_asm.py` and `bash build.sh` (`MATCH`).
    Then, with the rules folder of [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/tree/main/rules):
    `python3 tools/1-2-baseline/compiler_rules.py <rules folder> --write`.
+   Then the repo's two defaults, written once into `compiler_scan.txt`: `default game <compiler> <release>` and
+   `default sdk <compiler> <release>`, the compiler the rules named for the game's code and for the library's. For SHC the
+   release is what `python3 tools/common/compiler_scan.py --own "$SDK_PATH"` prints; for CodeWarrior, the one of the SDK that
+   brings it (`tools/common/codewarrior-releases.tsv`). No compiler is assumed: every tool that compiles C stops until both are defined.
 - **Game build**: `bash disc.sh <original .gdi>` writes `build/disc/`. To change the executable from a modified copy, `tools/1-2-baseline/apply_bin.py <repo> <original>
    <modified>` writes the changes into the asm data words; then `bash build.sh` (it prints DIFFERS,
    expected; `DC_EXPECT_CHANGES=1` makes that exit 0).
@@ -440,7 +444,7 @@ want to play it, mod it or port it, not by someone starting a decompilation, so 
    (delete the other and every marker), delete each section marked "delete if" that does not apply, and keep the `progress` block as it is (the pre-commit hook updates it).
    Where the old README has text of the user's own (a section, a wording, a table, a link) keep it in its place; take the template's order and sections for the rest. Show the user
    what changed before committing.
-2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK.
+2. Take the Katana SDK out of the README, `AGENTS.md` and `.env.sample`: the build uses the compilers `get_compilers.py` fetches (it is in the repo's root, from the template), and `SDK_PATH` may also name the user's own SDK. It fetches each SHC release the repo names as well (`@shc <release>` in a unit's header, a range or a default of `compiler_scan.txt`) and writes `DC_SDK_ROOT`. CodeWarrior comes with the user's SDK only: a repo with a CodeWarrior range or default keeps asking for the SDK, and its README says the Katana SDK is needed, and why, where the template says none is.
 3. Do not commit `tools/`: it stays git-ignored and the README says where to get it.
 4. Commit all of it together, through the pre-commit hook.
 

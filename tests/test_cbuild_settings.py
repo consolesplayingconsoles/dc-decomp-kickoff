@@ -44,6 +44,7 @@ class CbuildSettings(unittest.TestCase):
         open('layout.txt', 'w').write('game 0C020000 0C030000\n')
         open('functions.txt', 'w').write('F 0c020000 16 f\n')
         open('BASE', 'w').write('0C020000\n')
+        open('compiler_scan.txt', 'w').write('default game shc 9.9r11\ndefault sdk shc 9.9r11\n')
         open('1ST_READ.BIN', 'wb').write(b'\x09\x00' * 0x40)
         for folder, release in (('bin', b'11'), ('old', b'04')):
             os.makedirs(os.path.join('sdk', folder))

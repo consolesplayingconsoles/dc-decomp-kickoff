@@ -37,6 +37,7 @@ class TestOneBit(unittest.TestCase):
         # mov.l @(pool,pc),r0 / rts / nop / pad / the pool word
         self.code = struct.pack('<4HI', 0xD001, 0x000B, 0x0009, 0x0009, PRODUCT)
         for name, data in (('1ST_READ.BIN', self.code), ('BASE', b'%08X\n' % B), ('functions.txt', b'F %08x 12 f\n' % B),
+                           ('compiler_scan.txt', b'default game shc 5.1r13\ndefault sdk shc 5.1r13\n'),
                            (os.path.join('tests', 'f', 'f.json'), b'{"dev": [{}]}'), ('driver.py', DRIVER.encode())):
             with open(os.path.join(self.tmp, name), 'wb') as f:
                 f.write(data)

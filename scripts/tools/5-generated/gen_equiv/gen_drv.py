@@ -17,6 +17,25 @@ def build(name,ret,passthru=False):
         import sizes
         return sizes.c_size(n,text,c.protos)
     return framegate.build_gated(_build,size,name,ret,passthru)
+def unused_loads(body,decls):
+    """A load whose value nothing uses: the original made the read anyway (the compiler keeps a read only when it is volatile, a
+    device register or a dummy read), so it is written as a volatile read the compiler cannot drop, and its temporary is declared
+    no more. An integer read is a statement of its own, `*(volatile int *)(x);`. A float read is read into a local that is then
+    discarded, `{ float vf_ = *(volatile float *)(x); (void)vf_; }`: CodeWarrior stops with an internal error on a float value
+    thrown away, and SHC compiles both forms to the same code. protocheck.scan_discarded and rewrites.drop_dead_frame know both."""
+    import collections
+    occ=collections.Counter(re.findall(r'\b[A-Za-z_]\w*\b','\n'.join(body)))
+    for i_,l_ in enumerate(body):
+        m_=re.match(r'^(\s*)([tu]\d+) = \*\(((?:unsigned |signed )?(?:char|short|int)|float) \*\)(.*);$',l_)
+        if m_ and occ[m_.group(2)]==1:
+            if m_.group(3)=='float':
+                body[i_]='%s{ float vf_ = *(volatile float *)%s; (void)vf_; }'%(m_.group(1),m_.group(4))
+            else:
+                body[i_]='%s*(volatile %s *)%s;'%(m_.group(1),m_.group(3),m_.group(4))
+            decls[:]=[d for d in decls if not re.match(r'^(int|float) %s;$'%m_.group(2),d)]
+    return body
+
+
 def _build(name,ret,passthru=False):
     c=G.run(name,passthru)
     ip=sorted(c.iuse); fp=sorted(c.fuse)
@@ -166,14 +185,7 @@ def _build(name,ret,passthru=False):
             drop_.add(nm); decls.remove(d)
     if drop_: text=re.sub(r'\b(%s) = '%'|'.join(map(re.escape,sorted(drop_))),'',text)
     body=text.strip('\n').split('\n')
-    occ=collections.Counter(re.findall(r'\b[A-Za-z_]\w*\b','\n'.join(body)))
-    # a load whose value nothing uses: the original made the read anyway (the compiler keeps a read only when it is volatile, a device
-    # register or a dummy read), so it is written as a volatile read the compiler cannot drop
-    for i_,l_ in enumerate(body):
-        m_=re.match(r'^(\s*)([tu]\d+) = \*\(((?:unsigned |signed )?(?:char|short|int)|float) \*\)(.*);$',l_)
-        if m_ and occ[m_.group(2)]==1:
-            body[i_]='%s*(volatile %s *)%s;'%(m_.group(1),m_.group(3),m_.group(4))
-            decls[:]=[d for d in decls if not re.match(r'^(int|float) %s;$'%m_.group(2),d)]
+    body=unused_loads(body,decls)
     if os.environ.get('GEN_EXT','1')!='0': body=merge_ext(body,decls)
     if os.environ.get('GEN_SIGN','1')!='0': body=sign_idiom(body,decls)
     if os.environ.get('GEN_INLINE','1')!='0': body=inline_single(body,decls)

@@ -43,10 +43,29 @@ import compiler_scan
 # the release and the flags: the unit's own, else its range's, laid over the build's (tools/common/compiler_scan.py, as build.sh and the check)
 said = compiler_scan.settled(cfile, [f for f in FLAGS if not f.startswith('-include=')])
 FL = said['flags']
+OWN = list(FL)                            # a CodeWarrior unit's own options: SHC's folders of headers, added next, are not for it
 FL.append('-include=' + ','.join(['src'] + [d.replace('/', '\\') for d in ('src', 'modules', 'events', 'sdk/include', 'sdk') if os.path.isdir(d)]))
-TC = compiler_scan.place(said['release'], sdk, T)      # the folder of the compiler: the repo's own, or the release the unit names
+CW = said['compiler'] == 'codewarrior'      # a unit in a CodeWarrior range is compiled by the CodeWarrior of the SDK, never by SHC
+if CW:
+    import cw_object
+    program = compiler_scan.place_codewarrior(said['release'], sdk)
+    heads = ['-I' + d for d in ('src', 'modules', 'events', 'sdk/include', 'sdk') if os.path.isdir(d)]
+    words = compiler_scan.codewarrior_words(said['release'], program)
+    if words[0] == compiler_scan.WRAPPER:      # a plugin of the CodeWarrior program: the wrapper of the tools image runs it
+        words[0] = compiler_scan.wrapper()
+        if not os.path.isfile(words[0]):
+            sys.exit('[ERROR] %s is compiled by a CodeWarrior plugin, which mwccwrap runs, and mwccwrap is not at %s: the tools image '
+                     'builds it (docker rmi dc-tools, and it is built again), or MWCCWRAP says where it is' % (cfile, words[0]))
+    r = subprocess.run(['wibo', *words, *OWN, *heads, '-o', W + '/u.o', W + '/u.c'],
+                       env=env, capture_output=True, text=True, errors='replace')
+    if os.path.exists(W + '/u.o'):          # its object, read into the source SHC would have written (tools/common/cw_object.py)
+        with open(W + '/u.o', 'rb') as _f:
+            _text = cw_object.source(_f.read(), functions=True)
+        with open(W + '/u.s', 'w') as _f:
+            _f.write(_text)
+TC = T if CW else compiler_scan.place(said['release'], sdk, T)      # the folder of the compiler: the repo's own, or the release the unit names
 env['SHC_LIB'] = env['SHC_INC'] = 'Z:' + TC.replace('/', '\\')
-r = subprocess.run(['wibo', next(os.path.join(TC, x) for x in os.listdir(TC) if x.lower() == 'shc.exe'), WB + '\\u.c', '-code=asm', '-object=' + WB + '\\u.s', *FL], env=env, capture_output=True, text=True, errors='replace')
+r = r if CW else subprocess.run(['wibo', next(os.path.join(TC, x) for x in os.listdir(TC) if x.lower() == 'shc.exe'), WB + '\\u.c', '-code=asm', '-object=' + WB + '\\u.s', *FL], env=env, capture_output=True, text=True, errors='replace')
 if not os.path.exists(W + '/u.s'):
     sys.exit(r.stdout + r.stderr)
 if '+synth16' in opts:                   # the unit asks for the game compiler's constants (tools/1-2-baseline/fill.py, synth16): compare what the build assembles
@@ -101,6 +120,13 @@ for item in funcs:
         continue
     a, size = F[name]
     o = syms[sym] - 0x0E100000
+    if CW:                                   # its source is words, not instructions: the code ends where the first pool entry is
+        last = 2 * cw_object.code_end(struct.unpack_from('<%dH' % (item[2] // 2), code, o))
+        code, exe = bytearray(code), bytearray(exe)      # a switch's table of addresses, in the middle of the code: the linker's words, left out of both
+        for off in cw_object.inner_slots(datas, last):
+            code[o + off:o + off + 4] = b'\0' * 4
+            if a - base + off + 4 <= len(exe):
+                exe[a - base + off:a - base + off + 4] = b'\0' * 4
     mine = list(struct.unpack_from('<%dH' % (last // 2), code, o))
     n = min(size // 2, len(mine)) if size // 2 >= len(mine) else len(mine)
     orig = list(struct.unpack_from('<%dH' % (min(len(mine), size // 2)), exe, a - base))
