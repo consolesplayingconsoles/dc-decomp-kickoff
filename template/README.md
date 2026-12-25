@@ -76,7 +76,8 @@ What this decomp makes possible. None of them is a step: A, B and C can start on
 The necessary toolset for this decomp is [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff)'s, at the version in [`KICKOFF`](KICKOFF). Get it once:
 
 ```
-git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff
+git clone https://github.com/consolesplayingconsoles/dc-decomp-kickoff
+v=$(cat KICKOFF); git -C dc-decomp-kickoff checkout "${v##*+}"   # a tag, or the commit after the + of a dev version
 mkdir -p tools && cp -R dc-decomp-kickoff/scripts/tools/. tools/
 ```
 
@@ -163,6 +164,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 | path | what |
 |---|---|
 | [setup.sh](setup.sh) | Extract and verify your executable, generate [asm/](asm/), [text-map/](text-map/) and [model-map/](model-map/) |
+| [.env.sample](.env.sample) | Each key of `.env` with a comment line and no real data (`SDK_PATH`, `SERIAL_DEBUG`) |
 | [Makefile](Makefile) | The build commands: `make setup`, `make`, `make c`, `make disc`, `make progress` |
 | [build.sh](build.sh) | Assemble, link, convert, compare with your original |
 | [disc.sh](disc.sh) | Build a playable disc image of your version (files you put under `disc/`) |
@@ -226,7 +228,7 @@ file boundaries (add them to [`functions.txt`](functions.txt): `F <addr> 0 FUN_<
 original source file: all its functions share literal pools, so it goes in only when all of it
 matches. A unit can sit in a folder of [`src/`](src/) (`src/<dir>/<file>.c`) and name pieces of its own (`@ddata`, `@bdata`); options starting with `+` in the header
 (`+pool32`, `+synth16`, ...) are opt-in layouts for the files that need them; a unit that asks for none gets the default layout.
-[`tools/common/fcmp.py`](tools/common/fcmp.py) and [`tools/7-reduction/permute.py`](tools/7-reduction/permute.py) compare and rewrite a unit function by function. A game with code overlays builds them with
+[`tools/common/fcmp.py`](tools/common/fcmp.py) and [`tools/5-generated/permute.py`](tools/5-generated/permute.py) compare and rewrite a unit function by function. A game with code overlays builds them with
 `bash build_overlays.sh`. The options and overlays are described in [`tools/1-2-baseline/README.md`](tools/1-2-baseline/README.md) and [`tools/overlay/README.md`](tools/overlay/README.md).
 `python3 tools/progress.py` reports the state,
 each function in one bucket: done (equivalent C; matching C and SDK source part of it), named only (a name is

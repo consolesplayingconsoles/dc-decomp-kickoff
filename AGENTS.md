@@ -108,4 +108,8 @@ change, in the same words (the tool paths differ: `scripts/tools/` in the skill,
 tables and the decomp-based projects tables: `README.md`, `SKILL.md`, `template/AGENTS.md` and `template/README.md` list the same
 steps and the same decomp-based projects, under the same numbers, letters and titles.
 
+What belongs to one step is not such a rule: it is written once, in that step's README (`scripts/tools/<step>/README.md`), with its
+equivalence path and its matching path, and `SKILL.md` and `template/AGENTS.md` point to it. `SKILL.md` keeps each step's actions
+and their order.
+
 `docs/` and the step READMEs are the other way round: a thing is explained once there, and the others link to it.

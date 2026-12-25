@@ -160,7 +160,7 @@ Drawing the cases is the slow part: the original runs in the simulator for every
 function up to its size limit that has no C yet. The functions it cannot do are not retried: retry rounds found nothing (see
 `evidence.md`). How long it takes depends on the machine, so this doc gives no figures: the first run on a game is a short try
 run that measures them (`SKILL.md`, step 5). How runs are started, named, resumed and written again, and what each leaves in
-`state/`: [`tools/5-generated/README.md`](../scripts/tools/5-generated/README.md#how-the-step-works).
+`state/`: [`tools/5-generated/README.md`](../scripts/tools/5-generated/README.md#how-it-works).
 
 ## Step 6: agentic decomp
 

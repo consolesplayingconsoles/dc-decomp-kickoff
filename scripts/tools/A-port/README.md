@@ -25,8 +25,6 @@ it in the repo's `port/<port>/`, beside the `port/runtime/` the host ports share
 
 ## Tools
 
-The tools in this folder are based on the tools proposed in the [native-port branch of the fork](https://github.com/Subarasheese/virtua-tennis-decomp/tree/native-port) of [virtua-tennis-decomp](https://github.com/consolesplayingconsoles/virtua-tennis-decomp) by Subarasheese.
-
 ### Scripts
 
 | tool | what it does |
@@ -61,6 +59,59 @@ and its callee disagree.
 **Seeing it run.** [extract_disc.py](extract_disc.py) lays the disc's files out where the program reads them,
 [where.sh](linux-x86-64/where.sh) turns a fault's addresses into functions and lines, and [capture.sh](linux-x86-64/capture.sh) with
 [frame_capture.py](linux-x86-64/frame_capture.py) reads a frame and RAM from the running game.
+
+## What to do
+
+The `dreamcast-gcc` port has its own prompt, `tools/A-port/dreamcast-gcc/PROMPT_setup.md`, which offers sh4zam of project C. The ports are at an early stage and contributions are welcome.
+
+A host port is three tasks, done in this order, each a task of its own with one prompt given to an agent as it is: **setup** (`tools/A-port/linux-x86-64/PROMPT_setup.md`: `game.h`, `game.c`, `nlib.c` right for this game), **build** (`tools/A-port/linux-x86-64/PROMPT_build.md`: the program links, and what the build left out is read and explained), **boot** (`tools/A-port/linux-x86-64/PROMPT_boot.md`: from a program that links to a game that reaches its first screens with a picture). A task starts only when the one before it reached its end; one that finds the earlier state wrong stops and says so. The repo's `port/runtime/` is the runtime the host ports share: `python3 tools/A-port/game_h.py --write` fills in `port/runtime/game.h` from the game's code (each value with the instruction it came from; a NAOMI library game's list pointers, and any value it cannot find, by hand), `port/runtime/game.c` loses the functions the game's own C defines, and a game without the NAOMI library removes `port/runtime/nlib.c`; build the container from `port/linux-x86-64/Dockerfile`, then build (`native_build.py --target linux-x86-64`: the build is told which port, none is the default), extract the disc's files and run as that folder's `README.md` lists. The game on the console does not need the SDK decompiled: it stays the original bytes in the build, and the decomp is complete without it. For a port every SDK function needs C, except the hardware drivers (`sdk.txt`'s `hardware` lines), which the runtime replaces (the `SDK` rows of `progress.py` show how many functions have C).
+
+## Debugging the port
+
+The port is an ordinary host program with symbols. Ask the running program; do not rebuild to ask.
+
+For a port, the SDK code at 100% is required: nothing on the host runs the original SDK, so every SDK function without C is a gap, except the hardware ones below. The `SDK` rows of `tools/progress.py` show how many have C. Two rules go with it:
+
+- **The SDK's C lives in `sdk/<library>/`, not in `src/`.** `src/` is the game's own code; a function inside a library block of `sdk.txt` (a `range` line) belongs in `sdk/naomi/`, `sdk/kamui/`, `sdk/shinobi/`, `sdk/sofdec/`, `sdk/runtime/` or `sdk/boot/`. The generator and `handcase.py` write it there; C left in `src/` refuses the commit, and `python3 tools/5-generated/sdk_place.py --fix` moves it (a mixed file is split by function; the cases follow). The console build compiles `src/` alone; a port builds from `src/` and `sdk/`. `sdk/` is committed and holds the decomp's C only: the SDK's own source stays in the git-ignored `sdk-source/`, and a function whose text is the source's refuses the commit.
+- **Library code that drives hardware a host does not have is marked `hardware` in `sdk.txt`, and the port implements or stubs it.** One line per block of addresses, the end exclusive: `hardware <start> <end> <what>` (the GD-ROM drive and file system, the Maple bus driver, the memory card and its flash, the pad and peripherals, the real-time clock, the SH-4 timers, the store queues, the cable check, the boot configuration). Mark only functions that touch the hardware; never mark game code or the C runtime to hide a gap. Marking changes what the build does with a function that has no C: it is no longer run from the original code in the interpreter; it gets a stub that reports itself when called (the port prints each one once, with a count at exit). A function inside the range that does have C still uses that C. So for every hardware block, the port's runtime (`port/runtime/*.c`, the game's `game.c`) must stand in for the library from above, by replacing the higher-level functions the game calls (the file reads, the controller reads, the memory card calls) or by giving the function a host body of its own; a stub the running game reports is an implementation still to write. A function with no C that is not marked is run from the original code, and the build lists it: `no C and not hardware: <name> (<why>)`. That list is the work left: C for the function, or a `hardware` line if it drives hardware.
+
+- **Use the host's tools first.** A debugger stops the game in a function by name and shows its arguments, its locals and
+  the call stack; a watchpoint on a record names the function that writes the bad value at the moment it does. Checkers for
+  uninitialised reads and out-of-bounds accesses flag lost arguments as they happen. One build answers many questions.
+- **Do not bisect by rebuilding.** Swapping a group of functions and running again costs minutes and answers yes or no.
+  Treat a second rebuild for the same question as the sign to stop and look inside the process instead.
+- **The picture is the last symptom, not the instrument.** Before reading frames, have the port print the state the
+  picture depends on (the game's mode, the camera's eye and target, the texture memory left, the configuration block) once
+  a second. A "missing world" was, in turn, a hardware register the host left at 0, an argument order the SH-4 does not care
+  about, and matrix register pairs loaded in the wrong order: three causes with one picture.
+- **A run that ends is not a run that passed.** Read the log's last lines: a fault near the time limit looks like the time
+  limit. Have the port print where it was (host stack by function name) whenever it stops.
+- **Take ground truth from the emulator's memory, not from guesses.** The same words read in the emulator and in the port
+  at the same screen (allocator counters, the graphics configuration block, a guard flag) settle in minutes which side is
+  wrong. Read them when the two first differ, not after reasoning about why they might.
+- **Both versions of a function are in the process**: its C, and the original's bytes for the interpreter. Running one
+  named function from the original instead of its C tests a single suspect cleanly. Use it for a suspect a stop in the
+  debugger gave you, not to search.
+- **List what the game calls by address.** Have the port report each address it is called at that `functions.txt` does not
+  list, once, with a count at exit: the list is short, and it names the unlisted functions and the jumps into the middle of
+  one that the C makes.
+- **Read a crash by name.** A fault report's host addresses (`rip=...`, `callers ...`) go through `tools/A-port/linux-x86-64/where.sh`,
+  which gives the functions and source lines.
+- **Run it unattended.** `--keys FRAME:BUTTON,...` presses buttons at given frames, and `--screenshot-every N FILE` saves the
+  screen, so a path through the menus runs with no one at the keyboard.
+- **A stopped picture is a wait.** The watchdog's "no frame for N s" means the game waits on something the runtime never
+  gives; the game thread's position in the report says what.
+
+What a port finds that `tools/sim/equiv.py` cannot see, because the SH-4 puts the values in the same places either way and the
+host does not. Each goes back to the C of the decomp by its documented step; none is patched in the port:
+
+| What differs | On the SH-4 | On the host |
+|---|---|---|
+| A caller declares the parameters in another order or shape than the definition, with a structure passed by value among them | every value lands in the same register or stack word | the order picks the register: the callee reads one argument where another was put |
+| A caller's C leaves out an argument the original leaves in its register | the callee finds it there | lost, or there by luck |
+| A function listed as two entries, its C calling into the middle of the other | the jump works by luck of the frame | the second part runs without the frame the first set up |
+| A function that returns through a tail call, written `void` or `int` where the last function of the chain returns a float | the caller reads fr0 anyway | the caller reads a value the C never returned |
+| A hardware register the game reads once at start-up to pick a code path (a revision, a cable type) | holds the console's value | reads 0 unless the port sets it, and the game takes the other path silently |
 
 ## Files it reads and writes
 

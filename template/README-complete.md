@@ -43,7 +43,8 @@ x86_64 without Docker, `DC_LOCAL=1` runs the tools through `wibo` instead.
 2. Get the tools (once):
 
    ```
-   git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   git clone https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   v=$(cat KICKOFF); git -C ../dc-decomp-kickoff checkout "${v##*+}"   # a tag, or the commit after the + of a dev version
    ```
 
    ```

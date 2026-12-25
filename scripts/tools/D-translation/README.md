@@ -14,7 +14,7 @@ us what a translator needs that is missing. Contributions are welcome.
 - **The text dump** (`text-dump/`): the game's own text files as they are, for the files listed in `models.txt` (`text <disc path>`).
 - **Every texture on one page** (`bash textures.sh <disc.gdi>`), to look through for drawn text.
 - **The rebuild.** Text in the executable is changed in the data words of `asm/` (`tools/1-2-baseline/apply_bin.py` writes a
-  modified executable's changes into them) and built with `DC_EXPECT_CHANGES=1 bash build.sh`; changed disc files go under `disc/`,
+  modified executable's changes into them) and built with `DC_EXPECT_CHANGES=1 bash build.sh`: the build no longer matches the original, and that switch lets a changed game through. Changed disc files go under `disc/`, at the same path as on the disc,
   and a file that grows is moved to free sectors by `tools/8-build/disc_patch.py`.
 - **The disc.** `bash disc.sh <disc.gdi>` writes the rebuilt executable and the changed files into a copy of your disc.
 
@@ -42,6 +42,26 @@ Three Dreamcast translations were made on these tools. What held across them:
   pixels written back.
 - **Width.** One Japanese character leaves no room for a word: short labels that are standard in the target language fit.
 - **Proof is the running game.** A preview of a repainted picture or a rebuilt file is checked on the screen, screen by screen.
+
+## What to do
+
+**The analysis is the agent's.** The maps say where text is; what it takes to change it is worked out per game, by reading the
+files and the code that uses them:
+
+- **Where the text lives.** `text-map/exe_strings.tsv` has the executable's strings with every pointer to them; `files.tsv` has
+  the text density of each disc file. A game may keep nearly all its text in its own message files, one set per language. List
+  those in `models.txt` (`text <disc path>`) so `text-dump/` holds them.
+- **The format of those files.** Work out their layout from the bytes and from the function that reads them: the encoding, how a
+  line ends, the tables of offsets or lengths in front of the text.
+- **The font.** Find where the glyphs are and whether the target language's characters have one; add the missing ones.
+- **Length.** A translated line is longer. Find the buffers and slots with a fixed size (a field, a file's slot in a table on the
+  disc) and test with a deliberately long text. A file that grows is moved to free sectors of the disc by
+  `tools/8-build/disc_patch.py`; a table in the executable that records its position and size is changed in `asm/`.
+- **Text in images.** `bash textures.sh <disc.gdi>` puts every texture on one page; a person looks through it for drawn text.
+
+The text is the user's or the translator's to write. The agent's part is finding, format, font, limits and the rebuild.
+
+The rebuild is in "What the decomp gives" above.
 
 ## Files it reads and writes
 
