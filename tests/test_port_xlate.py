@@ -123,7 +123,8 @@ class Compiled(unittest.TestCase):
         cdir = os.path.join(HERE, 'c')
         cls.exe = os.path.join(cls.tmp, 't')
         r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
-                            '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c')] + cls.chunks + ['-lm'],
+                            '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c')] + cls.chunks + ['-lm']
+                           + (['-Wl,-pagezero_size,0x1000'] if sys.platform == 'darwin' else []),       # the console's addresses are below 4 GB (tests/c/Makefile)
                            capture_output=True, text=True)
         if r.returncode:
             raise AssertionError('sh4.c with xlate.inc does not compile: %s' % r.stderr[-600:])
