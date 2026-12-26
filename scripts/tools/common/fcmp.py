@@ -56,7 +56,9 @@ if CW:
         if not os.path.isfile(words[0]):
             sys.exit('[ERROR] %s is compiled by a CodeWarrior plugin, which mwccwrap runs, and mwccwrap is not at %s: the tools image '
                      'builds it (docker rmi dc-tools, and it is built again), or MWCCWRAP says where it is' % (cfile, words[0]))
-    r = subprocess.run(['wibo', *words, *OWN, *heads, '-o', W + '/u.o', W + '/u.c'],
+    # SHC's built-ins, given before the file, as build.sh and the check do
+    builtins = 'Z:' + os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cw_builtins.h').replace('/', '\\')
+    r = subprocess.run(['wibo', *words, *OWN, *heads, '-prefix', builtins, '-o', W + '/u.o', W + '/u.c'],
                        env=env, capture_output=True, text=True, errors='replace')
     if os.path.exists(W + '/u.o'):          # its object, read into the source SHC would have written (tools/common/cw_object.py)
         with open(W + '/u.o', 'rb') as _f:

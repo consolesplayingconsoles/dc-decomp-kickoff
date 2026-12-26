@@ -309,7 +309,7 @@ other projects, so it asks the user before each one; without it, go on as below.
    `python3 tools/1-2-baseline/compiler_rules.py <rules folder> --write`.
    Then the repo's two defaults, written once into `compiler_scan.txt`: `default game <compiler> <release>` and
    `default sdk <compiler> <release>`, the compiler the rules named for the game's code and for the library's. For SHC the
-   release is what `python3 tools/common/compiler_scan.py --own "$SDK_PATH"` prints; for CodeWarrior, the one of the SDK that
+   release is the one named inside the `shc.exe` beside the SDK's `asmsh.exe` (`Ver. 5.1(Release11)` is `5.1r11`); for CodeWarrior, the one of the SDK that
    brings it (`tools/common/codewarrior-releases.tsv`). No compiler is assumed: every tool that compiles C stops until both are defined.
 - **Game build**: `bash disc.sh <original .gdi>` writes `build/disc/`. To change the executable from a modified copy, `tools/1-2-baseline/apply_bin.py <repo> <original>
    <modified>` writes the changes into the asm data words; then `bash build.sh` (it prints DIFFERS,
@@ -430,8 +430,8 @@ what to settle before the first build, `make c`, then `make disc GDI="..."`.
 Read `scripts/tools/9-runtime/README.md` (in the repo: `tools/9-runtime/README.md`) and follow it: "What to do" in its equivalence path. The user runs the disc and
 reports each stop; each is traced to one function and the step that caused it, by reading first, then Flycast's debugger, then the serial debugger on the console.
 
-- **Badge**: one badge, `badges/progress.svg`. Its metrics, and a grid of four checks (BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE) for Flycast, Dreamcast and Native,
-  read from `status.txt`: the marks and their rules are in the step's README. The badge shows the grid from the first day.
+- **Badges**: `badges/progress.svg` has the metrics and `badges/status.svg` four checks (BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE) for Flycast, Dreamcast and each port,
+  read from `status.txt`: the marks and their rules are in the step's README. The status badge appears with the first target that builds from C.
   `status.txt` also says the repo's mode on a line of its own, `MODE: equivalent` (the default, also when the line is missing) or `MODE: matching`: in a matching project a function is done only when its C rebuilds byte for byte, `progress.py` reports "done: matching C" without test coverage, and the repo's `AGENTS.md` says which of its sections apply to each mode. Every layout or build option beyond the default is opt-in (a `+` option in a unit's header, `--overlay` on `build.sh`, the overlay report only when `overlays.tsv` exists): a repo that uses none of them builds and reports as it always did, and `tests/fillopts`, `tests/units` and `tests/progress_mode` guard that. `scripts/tools/1-2-baseline/README.md` and `scripts/tools/overlay/README.md` describe them.
 
 ### When the decomp is complete
@@ -464,7 +464,7 @@ and each is announced by its letter and title (`=== Decomp-based project A: Nati
 
 **Before starting it, read `scripts/tools/A-port/README.md`**: how its tools work and fit together.
 
-Runs the game somewhere else from the proven C. Starting the project, ask the user which ports they want, one or more. It needs nothing from steps 7 to 9, so it can start once enough functions are proven; what it finds goes back to steps 2, 5 and 6. It is reached when `status.txt`'s Native column ticks PLAYABLE: the game plays on the host. The ports, the three tasks of a host port, the runtime they share and how to debug a port: that README.
+Runs the game somewhere else from the proven C. Starting the project, ask the user which ports they want, one or more. It needs nothing from steps 7 to 9, so it can start once enough functions are proven; what it finds goes back to steps 2, 5 and 6. It is reached when the port's `PORT` line in `status.txt` ticks PLAYABLE: the game plays on the host. The ports, the three tasks of a host port, the runtime they share and how to debug a port: that README.
 
 ### Decomp-based projects B and C: game mods and optimizations
 

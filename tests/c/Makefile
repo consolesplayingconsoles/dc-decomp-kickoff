@@ -4,7 +4,7 @@
 #
 #   make -C tests/c
 #
-# On Linux (or in the port image, template/port/Dockerfile) the same command; Xvfb gives the OpenGL tests a screen there.
+# On Linux (or in the port image, template/port/linux-x86-64/Dockerfile) the same command; Xvfb gives the OpenGL tests a screen there.
 
 RUNTIME := ../../template/port/runtime
 TARGET  := ../../template/port/linux-x86-64
@@ -28,7 +28,7 @@ endif
 
 TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/test_bios $(BUILD)/test_vmu $(BUILD)/test_nlib \
          $(BUILD)/test_hw $(BUILD)/test_platform $(BUILD)/test_platform_nonlib $(BUILD)/test_pvr $(BUILD)/test_wide $(BUILD)/test_nlib_wide $(BUILD)/test_aica \
-         $(BUILD)/test_sh4 $(BUILD)/test_hw_fp $(BUILD)/test_shift
+         $(BUILD)/test_sh4 $(BUILD)/test_sh4_interrupt $(BUILD)/test_hw_fp $(BUILD)/test_shift
 
 .PHONY: test clean
 test: $(TESTS)
@@ -39,6 +39,9 @@ $(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNT
 
 $(BUILD)/test_sh4: test_sh4.c check.h $(RUNTIME)/sh4.c $(RUNTIME)/sh4_exec.h $(RUNTIME)/interp.h $(RUNTIME)/port.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_sh4.c $(RUNTIME)/sh4.c -lm $(LDMAP)
+
+$(BUILD)/test_sh4_interrupt: test_sh4_interrupt.c check.h $(RUNTIME)/sh4.c $(RUNTIME)/sh4_exec.h $(RUNTIME)/interp.h $(RUNTIME)/port.h | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ test_sh4_interrupt.c -lm $(LDMAP)
 
 # the renderer's widescreen rules, built at 16:9; and the NAOMI library's projections at 16:9 (test_nlib.c again)
 $(BUILD)/test_wide: test_wide.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)

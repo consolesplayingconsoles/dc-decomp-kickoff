@@ -5,11 +5,12 @@
 
 Puts shc, asmsh, lnk, elf2bin and the optimizer (optlnksh, optsh) in <folder>/bin. With <decomp>, writes SDK_PATH="<folder>" into its .env, unless it names one already.
 A decomp may compile a unit with another SHC release than the build's (`@shc <release>` in the unit's header, or a range of
-compiler_scan.txt): each release <decomp> names is put in <folder>/shc-v<release>/bin, where the tools look for it, and
-DC_SDK_ROOT="<folder>" is written into its .env, unless it names one already. --all takes every release the archive has.
+compiler_scan.txt): each release <decomp> names is put in a folder apart, <folder>-releases/shc-v<release>/bin, and
+DC_SDK_ROOT="<folder>-releases" is written into its .env, unless it names one already. --all takes every release the archive has.
 Each archive is checked against its SHA-256. If a download or a check fails, use your own Katana SDK R10.1 instead: put its path in
 the .env as SDK_PATH. The programs are Hitachi's: keep them on your own machine. Standard library only.
 """
+import glob
 import hashlib
 import io
 import os
@@ -43,23 +44,32 @@ HEADER = re.compile(r'\s*/\*\s*@unit\b.*?\s@shc\s+(\S+).*\*/')
 
 
 def named(decomp):
-    """The SHC releases a decomp names, sorted: the ranges and the defaults of its compiler_scan.txt (`default game|sdk shc
-    <release>` has the compiler and the release where a range has them) and the headers of its units (src/)."""
+    """The SHC releases a decomp names, sorted: the ranges and the defaults of its compiler_scan.txt and of each overlay's
+    (`default game|sdk shc <release>` has the compiler and the release where a range has them), the headers of its units
+    (src/, sdk/, modules/, events/, overlays/) and the header options of overlays/units.tsv."""
     found = set()
-    scan = os.path.join(decomp, 'compiler_scan.txt')
-    if os.path.exists(scan):
+    for scan in [os.path.join(decomp, 'compiler_scan.txt')] + glob.glob(os.path.join(decomp, 'overlays', '*', 'compiler_scan.txt')):
+        if not os.path.exists(scan):
+            continue
         with open(scan, errors='replace') as f:
             for line in f:
                 words = line.split('#')[0].split()
                 if len(words) >= 4 and words[2] == 'shc':
                     found.add(words[3])
-    for folder, _, files in os.walk(os.path.join(decomp, 'src')):
-        for name in files:
-            if name.endswith('.c'):
-                with open(os.path.join(folder, name), errors='replace') as f:
-                    said = HEADER.match(f.readline())
-                if said:
-                    found.add(said.group(1))
+    for top in ('src', 'sdk', 'modules', 'events', 'overlays'):
+        for folder, _, files in os.walk(os.path.join(decomp, top)):
+            for name in files:
+                if name.endswith('.c'):
+                    with open(os.path.join(folder, name), errors='replace') as f:
+                        said = HEADER.match(f.readline())
+                    if said:
+                        found.add(said.group(1))
+    units = os.path.join(decomp, 'overlays', 'units.tsv')
+    if os.path.exists(units):
+        with open(units, errors='replace') as f:
+            for line in f:
+                if not line.startswith('#'):
+                    found.update(re.findall(r'@shc\s+(\S+)', line))
     return sorted(found)
 
 
@@ -98,6 +108,7 @@ def main(argv):
         sys.exit(__doc__)
     folder = os.path.abspath(argv[1])
     out = os.path.join(folder, 'bin')
+    others = folder + '-releases'              # apart from the SDK's own tools: under SDK_PATH there is one compiler to find
     wanted = sorted(RELEASES) if every else named(argv[2]) if len(argv) == 3 else []
     missing = [r for r in wanted if r not in RELEASES]
     if missing:
@@ -122,16 +133,16 @@ def main(argv):
             for member in tar.getmembers():
                 parts = member.name.split('/')
                 if member.isfile() and parts[0] == 'bin' and '..' not in parts and '' not in parts:
-                    target = os.path.join(folder, 'shc-v' + release, *parts)
+                    target = os.path.join(others, 'shc-v' + release, *parts)
                     os.makedirs(os.path.dirname(target), exist_ok=True)
                     with open(target, 'wb') as f:
                         f.write(tar.extractfile(member).read())
-        print('SHC %s in %s' % (release, os.path.join(folder, 'shc-v' + release, 'bin')))
+        print('SHC %s in %s' % (release, os.path.join(others, 'shc-v' + release, 'bin')))
     if len(argv) == 3:
         env = os.path.join(argv[2], '.env')
         note(env, 'SDK_PATH', folder)
         if releases:
-            note(env, 'DC_SDK_ROOT', folder)
+            note(env, 'DC_SDK_ROOT', others)
 
 
 if __name__ == '__main__':

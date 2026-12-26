@@ -1,7 +1,9 @@
-# The decomp's status, read by tools/progress.py for the badge. Tick each one reached: [x]; [?] = not tested yet, [ ] = tested and not reached. Each needs the ones above it.
-# A line with three marks is [Flycast] [Dreamcast] [Native]: the badge shows those lines as a grid, one check per line in each column. A line with one mark is not on the badge.
+# The decomp's status, read by tools/progress.py for the status badge: [x] reached, [ ] tested and not reached, [?] not tested yet. Each needs the ones above it.
+# A line's two marks are [Flycast] [Dreamcast]. A line with one mark is not on the badge.
+# A port has one line, PORT <its folder in port/>, with a mark for each line above, in the same order. A column shows once its BUILDS FROM C is ticked. Keep at least one PORT line, ticked or not.
 MODE: equivalent
-[ ] [ ] [ ] BUILDS FROM C
-[ ] [ ] [ ] BOOTS TO MENU
-[ ] [ ] [ ] PLAYABLE
-[ ] [ ] [ ] STABLE
+[ ] [ ] BUILDS FROM C
+[ ] [ ] BOOTS TO MENU
+[ ] [ ] PLAYABLE
+[ ] [ ] STABLE
+PORT linux-x86-64 [ ] [ ] [ ] [ ]

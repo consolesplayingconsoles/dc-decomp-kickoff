@@ -128,7 +128,7 @@ static void step(int in_slot)
 
 /* An interrupt arrives between two instructions of whatever is running (interpreted or not): its handler runs on the same interpreter, so the
    whole CPU state is saved first and put back after, like the hardware does. Interrupts do not nest here. */
-static struct { u32 r[16]; u32 t, s, q, mq, srx, gbr, mach, macl, pr, pc, vbr, fpul, spc, ssr; u32 fr[16], xf[16]; u32 sz, prec, frbit, fpscr_rest; } saved;
+static struct sh4cpu saved;
 static int saved_depth;
 unsigned int interp_get_gbr(void) { return c.gbr; }
 void interp_set_gbr(unsigned int v) { c.gbr = v; }
@@ -141,8 +141,8 @@ void sh4_safe_point(void)
     if (port_host_depth != 1) return;            /* host code the runtime must not interrupt is waiting on this call */
     interp_save(); port_host_depth--; hw_deliver(); port_host_depth++; interp_restore();
 }
-void interp_save(void) { saved = *(__typeof__(saved) *)&c; saved_depth = depth; }
-void interp_restore(void) { *(__typeof__(saved) *)&c = saved; depth = saved_depth; }
+void interp_save(void) { saved = c; saved_depth = depth; }
+void interp_restore(void) { c = saved; depth = saved_depth; }
 
 /* The code of the functions with no C, compiled ahead of time: xlate.inc (written by native_build.py with tools/A-port/xlate.py) has each such
    instruction as a call of exec with its pc and word as constants, so the compiler leaves of exec what that instruction does. xlate_run runs

@@ -57,6 +57,21 @@ class Double(unittest.TestCase):
         self.ranges('0c020000 0c020100 shc 5.1r11 -fpu=double\n')
         self.assertEqual(len(classify.no_c_form(EXE, BASE, BASE, len(EXE))), 1)
 
+    def test_the_default_that_carries_the_option_counts_where_no_range_answers(self):
+        for option in ('-fpu=double', '-fpu=mixed'):
+            self.ranges('default game shc 5.1r11 %s\n' % option)
+            self.assertEqual(classify.needs_fpu(EXE, BASE, BASE, len(EXE)), False, option)
+
+    def test_a_range_without_the_option_answers_before_the_default(self):
+        self.ranges('0c010000 0c010100 shc 5.1r11 -speed\ndefault game shc 5.1r11 -fpu=double\n')
+        self.assertEqual(classify.needs_fpu(EXE, BASE, BASE, len(EXE)), True)
+
+    def test_library_code_is_answered_by_the_default_of_the_sdk(self):
+        with open('sdk.txt', 'w') as f:
+            f.write('range %08x %08x lib\n' % (BASE, BASE + 0x100))
+        self.ranges('default game shc 5.1r11 -fpu=double\ndefault sdk shc 5.1r11\n')
+        self.assertEqual(classify.needs_fpu(EXE, BASE, BASE, len(EXE)), True)
+
     def test_single_precision_code_needs_nothing(self):
         exe = b''.join(struct.pack('<H', w) for w in (NOP, RTS, NOP, NOP))
         self.assertEqual(classify.needs_fpu(exe, BASE, BASE, len(exe)), False)

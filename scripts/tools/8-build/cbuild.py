@@ -583,12 +583,19 @@ import compiler_scan  # noqa: E402  (the wrapper a CodeWarrior plugin is run by:
 COMPILE = COMPILE.replace('@WRAPPER_CHECK@', compiler_scan.WRAPPER_CHECK).replace('@WRAPPER@', compiler_scan.WRAPPER)
 
 
+def original(stem):
+    """The file that says what a build file is compiled with: src/<stem>.c, the one that was checked. The build's copy may have
+    lines above its header. A file the build made itself (merged, split off) or a mod's has no original: its own text says."""
+    path = 'src/%s.c' % stem
+    return path if os.path.exists(path) else '%s/%s' % (OUT, path)
+
+
 def own_setting(stem):
     """Whether the file is compiled another way than its kind's default (its header or its range says so:
     tools/common/compiler_scan.py, plain): it is then built that way, as it was checked, and never merged with other files.
     The files compiled as the default says share it, whatever the default is, and are merged."""
     import compiler_scan
-    return not compiler_scan.plain('%s/src/%s.c' % (OUT, stem))
+    return not compiler_scan.plain(original(stem))
 
 
 # what a CodeWarrior object is made with beside the compiler: the header of SHC's built-ins given before the source, and the reader
@@ -631,7 +638,7 @@ def settings(stems, flags, plain=''):
     out, at = {}, {}
     builds_own = '/sdk/' + equiv.sdk_env()[1].replace(os.sep, '/')
     for s_ in stems:
-        path = '%s/src/%s.c' % (OUT, s_)
+        path = original(s_)
         said = compiler_scan.settled(path, flags.split())
         if said['compiler'] == 'codewarrior':           # CodeWarrior's program, marked cw:, and its own options: none of SHC's
             headers = [d.replace('\\', '/') for f in flags.split() if f.startswith('-include=') for d in f[9:].split(',')]

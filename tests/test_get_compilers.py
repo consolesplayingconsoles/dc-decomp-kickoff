@@ -123,17 +123,17 @@ class Fetch(unittest.TestCase):
     def test_a_release_the_decomp_names_is_put_where_the_tools_look(self):
         self.names('0c010000 0c020000 shc 5.0r26\n')
         self.run_fetch(self.repo)
-        folder = os.path.join(self.tmp, 'compilers', 'shc-v5.0r26', 'bin')
+        folder = os.path.join(self.tmp, 'compilers-releases', 'shc-v5.0r26', 'bin')
         with open(os.path.join(folder, 'SHC.EXE'), 'rb') as f:
             self.assertEqual(f.read(), b'shc 5.0r26')
         self.assertTrue(os.path.exists(os.path.join(folder, 'include', 'x.h')), 'the folders of bin/ too')
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'compilers', 'shc-v5.0r26', 'readme.txt')), 'bin/ and nothing else')
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'compilers-releases', 'shc-v5.0r26', 'readme.txt')), 'bin/ and nothing else')
         self.assertEqual(sorted(self.asked), ['base.tar.gz', 'shc-v5.0r26.tar.gz'], 'the releases it does not name are not fetched')
 
     def test_the_folder_of_releases_is_written_to_the_env(self):
         self.names('0c010000 0c020000 shc 5.0r26\n')
         self.run_fetch(self.repo)
-        self.assertIn('DC_SDK_ROOT="%s"\n' % os.path.join(self.tmp, 'compilers'), self.env())
+        self.assertIn('DC_SDK_ROOT="%s"\n' % os.path.join(self.tmp, 'compilers-releases'), self.env())
 
     def test_a_folder_of_releases_named_with_no_value_is_filled_in(self):
         self.names('0c010000 0c020000 shc 5.0r26\n')
@@ -141,7 +141,7 @@ class Fetch(unittest.TestCase):
             f.write('SDK_PATH="/sdk"\nDC_SDK_ROOT=""\nSERIAL_DEBUG=0\n')      # as the sample .env has it
         self.run_fetch(self.repo)
         self.assertEqual(self.env().count('DC_SDK_ROOT='), 1)
-        self.assertIn('DC_SDK_ROOT="%s"\n' % os.path.join(self.tmp, 'compilers'), self.env())
+        self.assertIn('DC_SDK_ROOT="%s"\n' % os.path.join(self.tmp, 'compilers-releases'), self.env())
         self.assertIn('SDK_PATH="/sdk"\n', self.env())
         self.assertTrue(self.env().endswith('SERIAL_DEBUG=0\n'), 'the line is filled where it is')
 
@@ -160,8 +160,9 @@ class Fetch(unittest.TestCase):
 
     def test_all_fetches_every_release(self):
         self.run_fetch('--all')
-        got = sorted(n for n in os.listdir(os.path.join(self.tmp, 'compilers')) if n != 'bin')
+        got = sorted(os.listdir(os.path.join(self.tmp, 'compilers-releases')))
         self.assertEqual(got, ['shc-v5.0r26', 'shc-v5.1r08', 'shc-v5.1r13'])
+        self.assertEqual(os.listdir(os.path.join(self.tmp, 'compilers')), ['bin'], 'the SDK\'s own tools stay on their own')
 
     def test_a_release_no_archive_has_ends_the_run_by_name(self):
         self.names('0c010000 0c020000 shc 4.2r01\n')

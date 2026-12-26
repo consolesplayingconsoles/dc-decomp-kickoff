@@ -38,9 +38,20 @@ def span(node):
     return r["begin"]["offset"], r["end"]["offset"] + r["end"]["tokLen"]
 
 
+def named(node):
+    """whether an expression is a variable or a member of one: reading it twice does nothing more than reading it once"""
+    if node.get("kind") == "DeclRefExpr":
+        return True
+    inner = [c for c in node.get("inner", []) if c]
+    if len(inner) != 1 or not (node.get("kind") == "ParenExpr" or node.get("kind") == "MemberExpr" and not node.get("isArrow")):
+        return False
+    return named(inner[0])
+
+
 def found(text, ast):
     """the shifts to replace, outer ones first: (start, end, the end of the left side, the start of the count, operator,
-    function, whether it assigns to a bit-field)"""
+    function, whether what it assigns to is written by name: a bit-field, which has no address, or a variable, which has none
+    when it is a register)"""
     out, todo = [], [ast]
     while todo:
         n = todo.pop()
@@ -56,7 +67,8 @@ def found(text, ast):
         (a, b), (c, d) = span(left), span(count)
         if text[b:c].strip() != op.encode():
             raise ValueError("a shift by a variable at byte %d whose place in the text was not found" % a)
-        out.append((a, d, b, c, op, b"port_shad" if t in SIGNED else b"port_shld", left.get("objectKind") == "bitfield"))
+        by_name = left.get("objectKind") == "bitfield" or named(left)
+        out.append((a, d, b, c, op, b"port_shad" if t in SIGNED else b"port_shld", by_name))
     return sorted(out, key=lambda s: (s[0], -s[1]))
 
 
@@ -78,14 +90,14 @@ def rewrite(text, ast, helpers):
         return b"".join(out + [text[at:hi]])
 
     def call(s, inside):
-        a, d, b, c, op, name, bitfield = s
+        a, d, b, c, op, name, by_name = s
         left = part(a, b, [x for x in inside if x[1] <= b])
         count = part(c, d, [x for x in inside if x[0] >= c])
         if op[0] == ">":
             count = b"-(" + count + b")"
         if not op.endswith("="):
             return b"%s(%s, %s)" % (name, left, count)
-        if bitfield:                        # it has no address
+        if by_name:
             return b"(%s = %s(%s, %s))" % (left, name, left, count)
         return b"({ __typeof__(%s) *port_to = &(%s); *port_to = %s(*port_to, %s); })" % (left, left, name, count)
 

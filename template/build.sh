@@ -86,8 +86,8 @@ STEPS='
       +*) fillopts="$fillopts --${x#+}";;
       *) ;; esac; done
     [ -z "$pieces" ] || fillopts="$fillopts --name=$on"
-    # made again when what it was made from is newer: the unit, src/, the flags, what compiler_scan.txt says, and what a CodeWarrior unit is given
-    if [ ! -f "$o" ] || [ "src/$name.c" -nt "$o" ] || [ src -nt "$o" ] || [ "$ff" -nt "$o" ] || [ compiler_scan.txt -nt "$o" ] || [ "$R/tools/common/cw_builtins.h" -nt "$o" ] || [ "$R/tools/common/cw_object.py" -nt "$o" ]; then
+    # made again when what it was made from is newer: the unit, src/, the flags, what compiler_scan.txt says (here and at the root, for an overlay), and what a CodeWarrior unit is given
+    if [ ! -f "$o" ] || [ "src/$name.c" -nt "$o" ] || [ src -nt "$o" ] || [ "$ff" -nt "$o" ] || [ compiler_scan.txt -nt "$o" ] || [ "$R/compiler_scan.txt" -nt "$o" ] || [ "$R/tools/common/cw_builtins.h" -nt "$o" ] || [ "$R/tools/common/cw_object.py" -nt "$o" ]; then
       # the compiler and the flags: the header says them, else the range in compiler_scan.txt, over the flags of the build; a release named is the
       # compiler under the SDK that says it is that release. The comparer and the check ask the same
       said="$(python3 "$R/tools/common/compiler_scan.py" --unit "src/$name.c" "$ff" "$S" "$T")" || { echo "$said"; exit 1; }

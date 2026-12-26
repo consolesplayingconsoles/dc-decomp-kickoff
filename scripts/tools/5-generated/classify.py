@@ -254,6 +254,8 @@ def _uses_defs(mn, ops):
         return set(), None
     pure = ('mov', 'mov.b', 'mov.w', 'mov.l', 'mova', 'movt', 'sts', 'stc', 'neg', 'not', 'extu.b', 'extu.w', 'exts.b', 'exts.w', 'swap.b', 'swap.w', 'float')
     dest = last if re.fullmatch(r'r\d+', last) and not mn.startswith(('cmp', 'tst', 'lds', 'ldc', 'jmp', 'jsr', 'bsr', 'bra')) else None
+    if mn in ('xor', 'sub', 'subc') and dest and parts[0] == dest:  # xor r1,r1: sets it, whatever it held
+        return set(), int(dest[1:])
     uses = set()
     for x in parts:
         for r in re.findall(r'\br(\d+)\b', x):
@@ -543,12 +545,12 @@ def double_precision(exe, base, a, sz, depth=0):
 
 def needs_fpu(exe, base, a, sz):
     """True when the function runs double-precision code and its compiler entry (the narrowest range of compiler_scan.txt around
-    it) carries no -fpu option that gives it: with -fpu=double or -fpu=mixed there, it is compiled with that and is a function
-    like any other."""
+    it, else the default of its kind of code) carries no -fpu option that gives it: with -fpu=double or -fpu=mixed there, it
+    is compiled with that and is a function like any other."""
     if not double_precision(exe, base, a, sz):
         return False
     import compiler_scan
-    said = compiler_scan.entry(a)
+    said = compiler_scan.entry(a) or compiler_scan.default('sdk' if compiler_scan.library(a) else 'game')
     return not (said and any(o in ('-fpu=double', '-fpu=mixed') for o in said.get('options') or ()))
 
 

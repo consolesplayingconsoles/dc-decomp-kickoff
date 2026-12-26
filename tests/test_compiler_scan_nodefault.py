@@ -74,30 +74,7 @@ class NoDefault(unittest.TestCase):
         self.assertEqual((said['compiler'], said['release'], said['flags']), ('shc', '5.1r13', ['-cpu=sh4']))
 
 
-class Own(unittest.TestCase):
-    """--own <sdk>: the release the SHC under the SDK says it is, for the repo's `default` lines."""
-    def setUp(self):
-        self.sdk = tempfile.mkdtemp(prefix='compiler_scan_sdk')
-        self.addCleanup(shutil.rmtree, self.sdk, True)
-
-    def own(self):
-        import subprocess
-        tool = os.path.join(os.path.dirname(HERE), 'scripts', 'tools', 'common', 'compiler_scan.py')
-        r = subprocess.run([sys.executable, tool, '--own', self.sdk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           universal_newlines=True)
-        return r.returncode, r.stdout.strip()
-
-    def test_the_release_the_sdks_compiler_says(self):
-        os.makedirs(os.path.join(self.sdk, 'Utl', 'bin'))
-        with open(os.path.join(self.sdk, 'Utl', 'bin', 'SHC.EXE'), 'wb') as f:
-            f.write(b'SH SERIES C/C++ Compiler Ver. 5.1(Release13)')
-        self.assertEqual(self.own(), (0, '5.1r13'))
-
-    def test_an_sdk_with_no_compiler_ends_the_run(self):
-        code, said = self.own()
-        self.assertNotEqual(code, 0)
-        self.assertIn('[ERROR]', said)
-
+class Template(unittest.TestCase):
     def test_the_template_brings_the_file_with_no_default(self):
         path = os.path.join(os.path.dirname(HERE), 'template', 'compiler_scan.txt')
         self.assertTrue(os.path.exists(path), 'template/compiler_scan.txt')

@@ -24,6 +24,10 @@ For example:
     default game codewarrior r9            # the game's code
     default sdk shc 5.1r13                 # the libraries; the ranges below are the files another release built
 
+An overlay (overlays/<name>/, tools/overlay/README.md) is compiled in its own folder. A compiler_scan.txt there holds its
+ranges, and a default of its own when it has one. A default it does not state is the repo's, from the root's file; the
+root's ranges are addresses of the main executable and never speak for an overlay.
+
 A hint is a place worth a look, not an answer: an address that shows a compiler's habit, with what it points to.
     hint <address hex> <quirk> <option> [<option> ...]     # note
 
@@ -76,7 +80,6 @@ check:
                             and holds other bytes ends the run. A release the table does not have is taken at its word
 
     python3 tools/common/compiler_scan.py --unit <file.c> <flags file> <sdk> <own>
-    python3 tools/common/compiler_scan.py --own <sdk>      the release the SHC under the SDK says it is (5.1r13)
                             settled() and place() for build.sh, on two lines: the folder of the compiler, then the flags,
                             without the flags file's -include (the build writes its own)
 
@@ -136,15 +139,15 @@ def _mirror(a):
     return 0x0C000000 | p if 0x0C000000 <= p < 0x0D000000 else a
 
 
-def _lines():
-    """(where, words, note) of each line of compiler_scan.txt that says something; none when there is no file."""
-    if not os.path.exists(PATH):
+def _lines(path):
+    """(where, words, note) of each line of a compiler_scan.txt that says something; none when there is no file."""
+    if not os.path.exists(path):
         return
-    with open(PATH) as fp:
+    with open(path) as fp:
         for n, line in enumerate(fp, 1):
             text, _, note = line.partition('#')
             if text.split():
-                yield '%s line %d' % (PATH, n), text.split(), note.strip(), line.strip()
+                yield '%s line %d' % (path, n), text.split(), note.strip(), line.strip()
 
 
 def _number(where):
@@ -191,16 +194,16 @@ def _hint(where, p, note, line):
     return address, {'quirk': quirk, 'options': options, 'note': note, 'from': where}
 
 
-def _read():
-    return _kept(PATH, _read_file)
+def _read(path=PATH):
+    return _kept(path, lambda: _read_file(path))
 
 
-def _read_file():
-    """(ranges, hints, defaults) of compiler_scan.txt, every line checked: an [ERROR] exit names the line that cannot be read,
+def _read_file(path):
+    """(ranges, hints, defaults) of a compiler_scan.txt, every line checked: an [ERROR] exit names the line that cannot be read,
     a range that crosses another, a range written twice and a second default of a kind. defaults: {kind: entry}, of the
     kinds (game, sdk) a line states."""
     rs, hs, own = [], [], {}
-    for where, p, note, line in _lines():
+    for where, p, note, line in _lines(path):
         if p[0] == 'default':
             kind, said = _default(where, p, line)
             if kind in own:
@@ -246,8 +249,16 @@ def hints(start=None, end=None):
 
 def default(kind):
     """The repo's default for a kind of code (game, sdk), {'compiler', 'release', 'options', 'from'}; None when no line of
-    compiler_scan.txt states it."""
-    return _read()[2].get(kind)
+    compiler_scan.txt states it. In an overlay's folder, one its own file does not state is the one of the repo's root."""
+    own = _read()[2].get(kind)
+    if own is None and _in_overlay():
+        own = _read('../../' + PATH)[2].get(kind)
+    return own
+
+
+def _in_overlay():
+    """True when the current folder is an overlay's: overlays/<name>/ of a repo that lists its overlays."""
+    return os.path.basename(os.path.dirname(os.getcwd())) == 'overlays' and os.path.exists('../../overlays.tsv')
 
 
 def library(address=None, cfile=None):
@@ -405,7 +416,9 @@ def candidates(address=None, cfile=None, defaults=(), guesses=True):
     if release:
         return [{'compiler': 'shc', 'release': release, 'flags': merge(defaults, options, cfile, release), 'from': cfile}]
     if options:                                     # options and no release: the default's compiler, the header's options over it
-        base = default(kind) or _last(defaults, kind)
+        base = entry(address) if address is not None else None
+        if not base or base['compiler'] == 'shc':   # a range of another compiler is never swapped for SHC
+            base = default(kind) or _last(defaults, kind)
         if base['compiler'] != 'shc':
             return [{'compiler': base['compiler'], 'release': base['release'], 'flags': list(base['options']) + options, 'from': cfile}]
         return [{'compiler': 'shc', 'release': base['release'],
@@ -462,6 +475,7 @@ def _functions():
     return out
 
 
+TEXT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'', re.S)      # a comment, a string, a character
 HEADED = re.compile(r'(\w+)\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*$')
 
 
@@ -469,9 +483,8 @@ def defined(text):
     """The names of the functions C text defines, in order: each body at the top level whose head ends in `name(...)`. The
     return type may be on the line before and a parameter may be a pointer to a function; a declaration, a call, a table
     and a typedef are not definitions."""
-    clean = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', text, flags=re.S)
+    clean = TEXT.sub(lambda m: ' ' if m.group(0)[0] == '/' else '0', text)
     clean = re.sub(r'(?m)^[ \t]*#(?:[^\n\\]|\\.|\\\n)*', ' ', clean)
-    clean = re.sub(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'', '0', clean)
     out, depth, seg = [], 0, 0
     for i, c in enumerate(clean):
         if c == '{':
@@ -504,8 +517,8 @@ def by_compiler(names, cfile=None, defaults=()):
     a file is compiled by one compiler. cfile is where they would go (a file under sdk/ is library code)."""
     at, out = _addresses(), {}
     for n in names:
-        answer, _ = _said(at.get(n), cfile, defaults)
-        out.setdefault((answer['compiler'], answer['release'], tuple(answer['flags'])), []).append(n)
+        words = _said(at.get(n), cfile, defaults)[1]      # as written: -nosize shows only over the build's own flags
+        out.setdefault(words, []).append(n)
     return list(out.values())
 
 
@@ -738,12 +751,6 @@ def unit_answer(said, sdk, own, program=None):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--own':         # the release of the SDK's compiler, for the repo's default lines
-        _found = [r for r, _ in compilers(sys.argv[2]) if r]
-        if not _found:
-            sys.exit('[ERROR] no shc.exe under %s says its release' % sys.argv[2])
-        print(_found[0])
-        sys.exit(0)
     if len(sys.argv) != 6 or sys.argv[1] != '--unit':
         sys.exit(__doc__)
     with open(sys.argv[3]) as _f:

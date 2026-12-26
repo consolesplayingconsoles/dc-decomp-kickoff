@@ -158,7 +158,7 @@ Other releases are different builds: [`setup.sh`](setup.sh) refuses them rather 
 |---|---|
 | [tests/<file>/<function>.json](tests/) | The test cases of each function |
 | [tests/equivalent.txt](tests/equivalent.txt) | The functions found Equivalent |
-| [badges/](badges) | The progress badge, written by [tools/progress.py](tools/progress.py): `progress.svg`. It also shows the statuses of [status.txt](status.txt) that have three marks (BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE) as a grid, Flycast, Dreamcast and Native (a column once its BUILDS FROM C is ticked), ticked, crossed, or a question mark where not tested yet (`[?]`); each needs the ones above it in its column |
+| [badges/](badges) | The badges, written by [tools/progress.py](tools/progress.py): `progress.svg` has the metrics, `status.svg` how far the game gets on Flycast, Dreamcast and each port ([status.txt](status.txt)), a column for each target that builds from C |
 
 **Scripts and tools**
 

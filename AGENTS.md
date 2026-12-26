@@ -45,11 +45,11 @@ The tests follow Python's conventions and nothing of our own:
   working directory, `sys.path` and the environment are put back (`setUp` and `addCleanup`).
 - A test does not depend on the order it runs in or on another test's output.
 
-## The C tests (the port's runtime)
+## The C tests (the ports)
 
-The runtime's C (`template/port/runtime/`) is tested in C, the same way:
+The C of the ports (`template/port/`: the shared runtime and each port's own folder) is tested in C, the same way:
 
-- One program for a file: `tests/c/test_<file>.c` tests `template/port/runtime/<file>.c`, built against that
+- One program for a file: `tests/c/test_<file>.c` tests the `<file>.c` of the runtime or of a port, built against that
   file alone (and the headers it includes). A file checked in a second setting, other game addresses or without
   another runtime file, has a second program, `tests/c/test_<file>_<setting>.c` (`test_platform_nonlib.c`: a game
   without the NAOMI library, so without `nlib.c`).
@@ -87,7 +87,7 @@ assertions. New tests are written that way from the start.
 ## Before a change is done
 
 1. The new test failed before the change and passes after it.
-2. `python3 -m unittest discover -s tests` passes, and for a change to `template/port/runtime/`,
+2. `python3 -m unittest discover -s tests` passes, and for a change to `template/port/`,
    `make -C tests/c` passes too.
 3. The test and the change belong together: one change carries both.
 

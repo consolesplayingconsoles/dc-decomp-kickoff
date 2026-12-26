@@ -26,8 +26,10 @@ stays as is: Pluto's Homebrew tab finds it by that label (pluto/src/components/h
 MAIN_METRICS) and prints and formats this report. Renaming or reordering it means updating Pluto too.
 
 It also writes badges/progress.svg (the main metric as a bar and a number) for the top of the README; the pre-commit
-hook stages it with the Progress block. The badge also lists the statuses of status.txt that have a Flycast, a Dreamcast and a Native mark, ticked, crossed or unknown
-(BUILDS FROM C, BOOTS TO MENU, PLAYABLE, STABLE), in the columns whose BUILDS FROM C is ticked.
+hook stages it with the Progress block. A second badge, badges/status.svg, shows the statuses of status.txt (BUILDS FROM C, BOOTS TO
+MENU, PLAYABLE, STABLE), ticked, crossed or unknown: a column for Flycast, one for Dreamcast and one for each PORT line, each
+once its BUILDS FROM C is ticked. A status.txt with no PORT line and three marks a line (Flycast, Dreamcast, Native) has them
+on the progress badge instead.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '.')))
@@ -279,12 +281,69 @@ if os.path.exists('model-map/game.dcgs'):
     if re_rows:
         rows += [('GAME ASSETS (EXTRA)', '', 'reverse engineering: what the model map identifies; it does not affect the measures above and is not done work')]
         rows += [row for n, row in re_rows]
+CARD = '#1a2233'
+FONT = '<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">'
+
+
+def grid_svg(heads, grid, xs, yh, margin):
+    """the statuses as SVG: the headings at the columns' centres xs, baseline yh, and a line of marks for each status below"""
+    return ('<g font-size="10" fill="#b8c4d9">%s</g>' % ''.join('<text x="%d" y="%d">%s</text>' % (x, yh, h) for x, h in zip(xs, heads))
+            ) + ''.join('<text x="%d" y="%d" text-anchor="start">%s</text>' % (margin, yh + 20 + 18 * k, n) +
+                        ''.join('<text x="%d" y="%d">%s</text>' % (x, yh + 20 + 18 * k, mk) for x, mk in zip(xs, marks))
+                        for k, (n, marks) in enumerate(grid))
+
+
+def write_status(heads, grid, path='badges/status.svg'):
+    """the status badge, a card like the progress badge's, and its link in the README under the progress badge's. It has the
+    progress badge's width until its columns need more. No column: no badge and no link"""
+    import zlib
+    link = ''
+    if heads:
+        M = 12
+        half = [sum({'W': 10, 'M': 8, 'O': 8, 'D': 8, 'N': 8, 'I': 4, ' ': 4}.get(ch, 7) for ch in h) // 2 for h in heads]
+        xs = [0]
+        for a, b in zip(half, half[1:]):
+            xs.append(xs[-1] + max(60, a + b + 4))
+        W = max(320, 125 + half[0] + xs[-1] + half[-1] + M)         # 125: the status names end before it
+        xs = [W - M - half[-1] - xs[-1] + x for x in xs]
+        yh = M + 10
+        H = yh + 20 + 18 * (len(grid) - 1) + M + 3
+        title = 'Status: ' + '; '.join('%s %s' % (h, ([n for n, marks in grid if marks[c] == mark(True)] or [''])[-1].lower())
+                                       for c, h in enumerate(heads))
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" role="img" aria-label="%s"><title>%s</title>'
+               '<rect width="%d" height="%d" rx="3" fill="%s"/>%s%s</g></svg>\n'
+               % (W, H, title, title, W, H, CARD, FONT, grid_svg(heads, grid, xs, yh, M)))
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(svg)
+        # new marks, a new address: no old copy is shown
+        link = '![decomp status](badges/status.svg?v=%08x)' % (zlib.crc32(svg.encode('utf-8')) & 0xFFFFFFFF)
+    elif os.path.exists(path):
+        os.remove(path)
+    if not os.path.exists('README.md'):
+        return
+    with open('README.md', encoding='utf-8') as f:
+        readme = f.read()
+    shown = re.search(r'!\[[^\]]*\]\(badges/status\.svg[^)]*\)', readme)
+    if shown and link:
+        fresh = readme[:shown.start()] + link + readme[shown.end():]
+    elif shown:
+        fresh = readme[:shown.start()].rstrip('\n') + '\n\n' + readme[shown.end():].lstrip('\n')
+    elif link:
+        fresh = re.sub(r'(?m)^(.*\(badges/progress\.svg[^)]*\).*)$', lambda m: m.group(1) + '\n\n' + link, readme, count=1)
+    else:
+        fresh = readme
+    if fresh != readme:
+        with open('README.md', 'w', encoding='utf-8') as f:
+            f.write(fresh)
+
+
 def write_badge(rows, label, path='badges/progress.svg', extra=()):
     """badge.svg beside the README, in Pluto's colours. The main metrics, large: covered functions (a bar filled to the main metric
     and its percentage) and covered bytes (the game's code laid out by bytes, data left out, one column per slice, dark where most of
     the slice is done, light where it is not, and the share of code bytes done). The same two colours mean done and not yet in both
     rows, and the numbers are always printed. The secondary metrics, small: test coverage and the matching percentage. Below them,
-    the statuses that have a Flycast, a Dreamcast and a Native column, as grid_columns() gives them (extra: (the shown columns'
+    for a status.txt with no PORT line, the statuses that have a Flycast, a Dreamcast and a Native column, as grid_columns() gives them (extra: (the shown columns'
     headings, [(name, [their marks])])), one check per status in each shown column."""
     done = float(pct(g[7], doable).strip().rstrip('%')) if doable else 0.0      # the same number the 'done: equivalent C' row used to carry, straight from the counts
     bar = 100
@@ -337,19 +396,16 @@ def write_badge(rows, label, path='badges/progress.svg', extra=()):
         last_centre = W - M - {'FLYCAST': 26, 'DREAMCAST': 31, 'NATIVE': 19}.get(str(heads[-1]).upper(), 31)
         xs = [last_centre - 60 * (len(heads) - 1 - i) for i in range(len(heads))]
         yh = last + 28                                  # the columns' headings
-        cols = ('<g font-size="10" fill="#b8c4d9">%s</g>' % ''.join('<text x="%d" y="%d">%s</text>' % (x, yh, h) for x, h in zip(xs, heads))
-                ) + ''.join('<text x="%d" y="%d" text-anchor="start">%s</text>' % (M, yh + 20 + 18 * k, n) +
-                            ''.join('<text x="%d" y="%d">%s</text>' % (x, yh + 20 + 18 * k, mk) for x, mk in zip(xs, marks))
-                            for k, (n, marks) in enumerate(grid))
+        cols = grid_svg(heads, grid, xs, yh, M)
         last = yh + 20 + 18 * (len(grid) - 1)
     H = last + M + 3
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" role="img" aria-label="%%s">' % (W, H) +
            '<title>%%s</title><clipPath id="r"><rect width="%d" height="%d" rx="3"/></clipPath>' % (W, H) +
-           '<g clip-path="url(#r)"><rect width="%d" height="%d" fill="#1a2233"/>' % (W, H) +
+           '<g clip-path="url(#r)"><rect width="%d" height="%d" fill="%s"/>' % (W, H, CARD) +
            '<rect x="%d" y="%d" width="%d" height="10" rx="2" fill="#ecc9b9"/>'
            '<rect x="%d" y="%d" width="%d" height="10" rx="2" fill="#c87053"/>%s'
            '</g>'
-           '<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">'
+           + FONT +
            '<g font-size="12"><text x="%d" y="%d" text-anchor="start">%s FUNCTIONS</text><text x="%d" y="%d" text-anchor="start">%s BYTES</text></g><g font-size="11">'
            '<text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text></g>%s%s</g></svg>\n'
            ) % (title, title, X, Y1 - 10, bar, X, Y1 - 10, wd, strip, M, Y1, _w, M, Y2, _w, W - M, Y1, ftext, W - M, Y2, btext, sec, cols)
@@ -377,15 +433,17 @@ def statuses(path='status.txt'):
     """[(status, state)] or [(status, Flycast, Dreamcast, Native)] from status.txt, in its order: one status a line, "[x] NAME"
     reached (state True), "[ ] NAME" not reached (False), "[?] NAME" unknown, not tested yet (None); a line with three marks,
     "[x] [x] [ ] NAME", gives the Flycast, the Dreamcast and the Native state (the badge's grid); one with two marks, the form
-    before Flycast had a column, the Dreamcast and the Native state, Flycast not tested; # starts a comment. Each status needs
+    before Flycast had a column, the Dreamcast and the Native state, Flycast not tested; # starts a comment. In a file with
+    PORT lines (ports()) two marks are the Flycast and the Dreamcast state, and there is no third. Each status needs
     the ones above it in its own column (the grid's columns, and the lines with one mark among themselves), so a ticked line
     under an unticked or unknown one stops the report. No file: no statuses."""
     if not os.path.exists(path):
         return []
     out = []
+    split = any(re.match(r'^PORT\s', l) for l in open(path))
     for i, l in enumerate(open(path), 1):
         l = l.split('#')[0].strip()
-        if not l or re.match(r'^MODE:', l):      # the mode line is not a status (it is read at the top of this file)
+        if not l or re.match(r'^MODE:|^PORT\s', l):      # not statuses: the mode (read at the top of this file) and the ports
             continue
         m = re.match(r'^((?:\[[ xX?]\]\s+){1,3})(\S.*)$', l)
         if not m:
@@ -393,12 +451,43 @@ def statuses(path='status.txt'):
         state = lambda c: None if c == '?' else c != ' '
         s = [state(c) for c in re.findall(r'\[([ xX?])\]', m.group(1))]
         name = m.group(2).strip()
+        if split and len(s) == 3:
+            sys.exit('[ERROR] %s line %d: with PORT lines a status has two marks, Flycast and Dreamcast, found: %s' % (path, i, l))
+        if split and len(s) == 2:
+            out.append((name, s[0], s[1], None))
+            continue
         out.append((name, s[0]) if len(s) == 1 else (name, None, s[0], s[1]) if len(s) == 2 else (name, s[0], s[1], s[2]))
     for group, col in ((2, 1), (4, 1), (4, 2), (4, 3)):       # the one-mark lines; the grid's Flycast, Dreamcast, Native columns
         seen = [e for e in out if len(e) == group]
         for k, e in enumerate(seen):
             if e[col] and not all(o[col] for o in seen[:k]):
                 sys.exit('[ERROR] %s: "%s" is ticked but %s above it is not' % (path, e[0], ', '.join('"%s"' % o[0] for o in seen[:k] if not o[col])))
+    return out
+
+
+PORT_NAMES = {'linux-x86-64': 'LINUX', 'linux-arm64': 'LINUX ARM', 'macos-arm64': 'MAC', 'macos-x86-64': 'MAC INTEL',
+              'mister-arm': 'MISTER', 'ps1': 'PLAYSTATION'}       # the others go by their folder's name
+
+
+def ports(status, path='status.txt'):
+    """[(port, [its state in each status of the grid])] from the lines "PORT <folder of port/> [x] [x] [ ] [?]" of status.txt,
+    the marks in the order of the statuses; each needs the ones before it"""
+    names = [e[0] for e in status if len(e) == 4]
+    out = []
+    for i, l in enumerate(open(path) if os.path.exists(path) else [], 1):
+        l = l.split('#')[0].strip()
+        if not re.match(r'^PORT\s', l):
+            continue
+        m = re.match(r'^PORT\s+([\w-]+)((?:\s+\[[ xX?]\])+)$', l)
+        marks = [None if c == '?' else c != ' ' for c in re.findall(r'\[([ xX?])\]', m.group(2))] if m else []
+        if not m or len(marks) != len(names) or m.group(1) in [p for p, _ in out]:
+            sys.exit('[ERROR] %s line %d: expected one "PORT <folder of port/>" line for a port, with a mark for each of %s, found: %s'
+                     % (path, i, ', '.join(names), l))
+        for k, on in enumerate(marks):
+            if on and not all(marks[:k]):
+                under = next(n for n, x in zip(names, marks) if not x)
+                sys.exit('[ERROR] %s line %d: %s: "%s" is ticked but "%s" is not' % (path, i, m.group(1), names[k], under))
+        out.append((m.group(1), marks))
     return out
 
 
@@ -418,9 +507,19 @@ def mark(on):
 
 
 status = statuses()
-reached = [e[0] for e in status for on in e[1:] if on]
-# a column of the grid shows once its BUILDS FROM C is ticked
-write_badge(rows, 'decomp', extra=grid_columns(status, mark))      # the grid: Flycast, Dreamcast, Native, the columns that build from C
+port_states = ports(status)
+reached = [e[0] for e in status for on in e[1:] if on] + [p for p, marks in port_states for on in marks if on]
+heads, grid = grid_columns(status, mark)       # a column of the grid shows once its BUILDS FROM C is ticked
+if port_states:
+    built = [(PORT_NAMES.get(p, p.upper().replace('-', ' ')), marks) for p, marks in port_states if marks[0]]
+    names = [e[0] for e in status if len(e) == 4]
+    rows_of = dict(grid)
+    write_badge(rows, 'decomp')
+    write_status(heads + [h for h, _ in built],
+                 [(n, rows_of.get(n, []) + [mark(m[k]) for _, m in built]) for k, n in enumerate(names)])
+else:
+    write_badge(rows, 'decomp', extra=(heads, grid))      # Flycast, Dreamcast, Native, on the one badge
+    write_status([], [])
 # what the status shows (the badge above was written from every row): the layout the README uses, one group per kind of measure
 _drop = ('THE GAME', 'done: equivalent C', 'of which matching C', 'done: matching C', 'of which source files', 'not built: SDK source', 'not built: SDK object code', 'of which SDK source', 'of which SDK object code', 'size of what is done',
          'named only', 'with partial C', 'named globals', 'of which library', 'done', 'named')

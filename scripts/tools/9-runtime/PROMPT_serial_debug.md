@@ -23,7 +23,7 @@ Nothing here runs on the console and no build is yours to run: the user builds a
    - the executable's range: `BASE` file to the end of its bss (`_bss` and its size in `build/mbuild/game.map`, `layout.txt`);
    - the stack: where the entry code sets `r15` or fills its range (the first instructions of the executable, then the code its first
      jump reaches; a fill loop writes the same word over the whole stack, `SEGA`, `0x41474553`, in the games seen) and how far down the
-     game uses it. Read that code from the built executable, `build/mbuild/game.bin`, at the address the map gives: `tools/shdis.py`
+     game uses it. Read that code from the built executable, `build/mbuild/game.bin`, at the address the map gives: `tools/sim/shdis.py`
      reads `1ST_READ.BIN`, the original, and the build keeps its code elsewhere;
    - the heap: the range the game gives its allocator at start-up (`docs/memory-map.md` names the SDK's allocator);
    - the system area (`8C000000` to `8C007FFF`) and the disc's boot data (loaded at `8C008000`): extract it with
