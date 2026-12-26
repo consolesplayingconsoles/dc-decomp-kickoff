@@ -111,11 +111,11 @@ class StackVariadic(unittest.TestCase):
     def test_words_go_to_the_stack_parameters(self):
         out = sh4abi.abi_text(self.CALLER, 'caller.c')
         self.assertIsNotNone(out, 'a call through `...` to a definition that reads stack words was left as it is')
-        self.assertIn('dbg(0, 0, 0, 0, (int)(a), (int)(a + 1), 0);', out, 'the first argument is stack word 0, the fifth parameter')
+        self.assertIn('dbg(0, 0, 0, 0, %s, %s, 0);' % (sh4abi.stack_word('a'), sh4abi.stack_word('a + 1')), out, 'the first argument is stack word 0, the fifth parameter')
 
     def test_one_word(self):
         out = sh4abi.abi_text('int dbg(int, ...);\n\nvoid f(int a)\n{\n    dbg(a);\n}\n', 'caller.c')
-        self.assertIn('dbg(0, 0, 0, 0, (int)(a), 0, 0);', out or '', 'the words after the one passed are 0')
+        self.assertIn('dbg(0, 0, 0, 0, %s, 0, 0);' % sh4abi.stack_word('a'), out or '', 'the words after the one passed are 0')
 
     def test_prototype_is_the_definitions(self):
         out = sh4abi.abi_text(self.CALLER, 'caller.c') or ''
@@ -149,16 +149,16 @@ class StackVariadicStructure(unittest.TestCase):
     def test_words_go_into_the_structure(self):
         out = sh4abi.abi_text(self.CALLER, 'caller.c')
         self.assertIsNotNone(out, 'a call through `...` to a definition that takes a structure of words was left as it is')
-        self.assertIn('nlPrintf(((Stk3){{(int)(a), (int)(b), (int)(3)}}));', out)
+        self.assertIn('nlPrintf(((Stk3){{%s, %s, %s}}));' % tuple(sh4abi.stack_word(x) for x in ('a', 'b', '3')), out)
 
     def test_fewer_words_than_the_structure(self):
         out = sh4abi.abi_text('int nlPrintf(int, ...);\n\nvoid f(int a)\n{\n    nlPrintf(a);\n}\n', 'caller.c')
-        self.assertIn('nlPrintf(((Stk3){{(int)(a), 0, 0}}));', out or '', 'the words after the one passed are 0')
+        self.assertIn('nlPrintf(((Stk3){{%s, 0, 0}}));' % sh4abi.stack_word('a'), out or '', 'the words after the one passed are 0')
 
     def test_a_structure_after_register_parameters(self):
         sh4abi._DEFS = {'nlPrintf': ('nl.c', 'int', ['int', 'int', 'int', 'int', 'Stk2'])}
         out = sh4abi.abi_text(self.CALLER.replace(', 3);', ');'), 'caller.c')
-        self.assertIn('nlPrintf(0, 0, 0, 0, ((Stk2){{(int)(a), (int)(b)}}));', out or '', 'the structure starts at stack word 0')
+        self.assertIn('nlPrintf(0, 0, 0, 0, ((Stk2){{%s, %s}}));' % (sh4abi.stack_word('a'), sh4abi.stack_word('b')), out or '', 'the structure starts at stack word 0')
 
 
 class StackVariadicDropped(unittest.TestCase):
@@ -202,6 +202,39 @@ class StackVariadicCount(unittest.TestCase):
                 sh4abi.main()
         self.assertIn("'stack words -> struct': 1", buf.getvalue())
         self.assertIn('declarations it cannot map: {}', buf.getvalue())
+
+
+class StackVariadicFloats(unittest.TestCase):
+    """The console passes a float as its bits: `nlPrintf("%f", 12.5)` puts 0x41480000 in the stack word. `(int)(x)` made it 12."""
+    CALLER = ('int dbg(int, ...);\n#include <stdio.h>\nextern int words[3];\n'
+              'int main(void)\n{\n    float x = 12.5f; double y = 1.5; int i = 12; char *p = (char *)0x1000;\n'
+              '    dbg(x, i, y);\n    printf("%x %x %x ", words[0], words[1], words[2]);\n'
+              '    dbg(p, 12.5f, 7);\n    printf("%x %x %x\\n", words[0], words[1], words[2]);\n    return 0;\n}\n')
+    DEFINITION = 'int words[3];\nint dbg(int a, int b, int c, int d, int e, int f, int g) { words[0] = e; words[1] = f; words[2] = g; return 0; }\n'
+
+    def setUp(self):
+        self.addCleanup(setattr, sh4abi, '_DEFS', sh4abi._DEFS)
+        sh4abi._DEFS = {'dbg': ('dbg.c', 'int', ['int'] * 7)}
+
+    def test_a_float_goes_as_its_bits(self):
+        import shutil
+        import subprocess
+        import tempfile
+        cc = shutil.which('clang') or shutil.which('clang-16') or shutil.which('cc')
+        if not cc:
+            self.skipTest('no C compiler')
+        out = sh4abi.abi_text(self.CALLER, 'caller.c')
+        self.assertIsNotNone(out)
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + '/def.c', 'w') as f:
+                f.write(self.DEFINITION)
+            with open(d + '/main.c', 'w') as f:
+                f.write(out)
+            r = subprocess.run([cc, '-std=gnu11', '-w', '-o', d + '/t', d + '/main.c', d + '/def.c'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = subprocess.run([d + '/t'], capture_output=True, text=True).stdout.split()
+        self.assertEqual(got, ['41480000', 'c', '3fc00000', '1000', '41480000', '7'],
+                         'a float, and a double as a float, go as bits; an int and a pointer as numbers')
 
 
 if __name__ == '__main__':

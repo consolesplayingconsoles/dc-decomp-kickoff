@@ -33,6 +33,8 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
   `tests/test_port_sh4abi.py`: `StackVariadic`).
 - The generator writes the same functions in a second form, one structure for the stack words (`int f(Stk3 s)`): the call is
   rewritten to build the structure from the words (`StackPlan` takes both forms).
+- A float argument goes as its bits, as the console passes it (`stack_word`: `_Generic` picks the conversion by the argument's type):
+  `(int)(12.5f)` had made the word 12, and a message with `%f` printed 0.000000.
 - Still open: the definition keeps only three stack words, so a message with more than two values reads the rest from a frame the
   host never filled: the build now prints each call that passes more words than the definition reads. `dropped_args.py` is the tool
   that lists such functions, and the game's port wrote host versions of the four to read every word.

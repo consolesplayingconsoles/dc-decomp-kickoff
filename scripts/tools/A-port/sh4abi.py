@@ -227,9 +227,17 @@ class StackPlan:
         words = [a.strip() for a in args]
 
         def word(n):
-            return '(int)(%s)' % words[n] if n < len(words) else '0'
+            return stack_word(words[n]) if n < len(words) else '0'
         return ['((Stk%d){{%s}})' % (k[1], ', '.join(word(loc[1] + w) for w in range(k[1]))) if isinstance(k, tuple)
                 else word(loc[1]) if isinstance(loc, tuple) else '0' for loc, k in self.ds]
+
+
+def stack_word(x):
+    """the stack word an argument is: an int or a pointer converted, a float or a double (SHC's double is a float) as its bits. The
+    argument's type is not known here, so C chooses: `(int)(x)` would turn 12.5 into 12, where the console passes 0x41480000. The
+    inner choices keep every branch a valid expression whatever x is, and x is evaluated once"""
+    return ('_Generic((x), float: ((union { float f; int i; }){ _Generic((x), float: (x), default: 0.0f) }).i, '
+            'double: ((union { float f; int i; }){ (float)_Generic((x), double: (x), default: 0.0) }).i, default: (int)(x))').replace('(x)', '(%s)' % x)
 
 
 def stack_variadic(decl):
