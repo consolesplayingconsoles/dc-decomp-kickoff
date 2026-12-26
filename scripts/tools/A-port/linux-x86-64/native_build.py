@@ -448,6 +448,9 @@ def check_one(src):
     return src, r.returncode, r.stderr
 
 
+AS_X32 = False              # the objects stay as clang makes them: windows/block.py links them itself, at one address
+
+
 def compile_one(src):
     o = obj_of(src)
     if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(src), os.path.getmtime(PRELUDE)],
@@ -482,7 +485,9 @@ def compile_one(src):
     for ext in ('.0.ll', '.1.ll', '.2.ll', '.3.ll', '.4.ll'):
         if os.path.exists(base + ext):
             os.unlink(base + ext)
-    if r.returncode == 0:
+    if r.returncode == 0 and AS_X32:
+        os.replace(o + '.x32', o)
+    elif r.returncode == 0:
         c = subprocess.run(['objcopy', '-O', 'elf64-x86-64', o + '.x32', o], capture_output=True, text=True)
         os.unlink(o + '.x32')
         return src, c.returncode, r.stderr + c.stderr
