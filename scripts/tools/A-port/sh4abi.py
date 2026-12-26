@@ -199,8 +199,9 @@ class Plan:
 
 
 class StackPlan:
-    """a call declared `f(int, ...)`, every argument on the stack, to a definition of plain int parameters with at least one
-    on the stack: argument n is stack word n, the register parameters are 0. The calls it cannot map are left alone"""
+    """a call declared `f(int, ...)`, every argument on the stack, to a definition of int parameters, or of structures of words
+    (the generator's other form: `int f(Stk3 s)`), with at least one on the stack: argument n is stack word n, the register
+    parameters are 0, and a structure takes the words from its place on. The calls it cannot map are left alone"""
 
     def __init__(self, name, decl, defn):
         self.name, self.decl, self.defn = name, decl, defn
@@ -212,8 +213,10 @@ class StackPlan:
         self.cret, self.dret = kind(dret) if dret != 'void' else 'v', kind(fret) if fret != 'void' else 'v'
         if self.ds is None or isinstance(self.cret, tuple) or isinstance(self.dret, tuple):
             return
-        if any(k != 'i' for _, k in self.ds) or not any(isinstance(loc, tuple) for loc, _ in self.ds):
+        if any(not (k == 'i' or (isinstance(k, tuple) and isinstance(loc, tuple))) for loc, k in self.ds) \
+                or not any(isinstance(loc, tuple) for loc, _ in self.ds):
             return
+        self.words = max((loc[1] + (k[1] if isinstance(k, tuple) else 1) for loc, k in self.ds if isinstance(loc, tuple)), default=0)
         self.ok = True
 
     def needed(self):
@@ -222,7 +225,11 @@ class StackPlan:
     def args(self, args):
         """the definition's argument list for a call with these arguments"""
         words = [a.strip() for a in args]
-        return ['(int)(%s)' % words[loc[1]] if isinstance(loc, tuple) and loc[1] < len(words) else '0' for loc, _ in self.ds]
+
+        def word(n):
+            return '(int)(%s)' % words[n] if n < len(words) else '0'
+        return ['((Stk%d){{%s}})' % (k[1], ', '.join(word(loc[1] + w) for w in range(k[1]))) if isinstance(k, tuple)
+                else word(loc[1]) if isinstance(loc, tuple) else '0' for loc, k in self.ds]
 
 
 def stack_variadic(decl):
@@ -352,6 +359,9 @@ def abi_text(text, fname):
             args = [transform(a) for a in args]
             plan = plans[m.group(1)]
             if isinstance(plan, StackPlan):
+                if len(args) > plan.words:
+                    print('sh4abi: %s: a call of %s passes %d words and the definition reads %d: the others are dropped'
+                          % (fname, m.group(1), len(args), plan.words))
                 out += s[i:m.start()] + '%s(%s)' % (m.group(1), ', '.join(plan.args(args)))
                 i = end
                 continue
@@ -431,6 +441,13 @@ def main():
         decls = declarations(t)
         for name, (dret, dpar) in decls.items():
             if name not in defs or defs[name][0] == f or dpar is None:
+                continue
+            if stack_variadic((dret, dpar)):         # abi_text rewrites these calls by StackPlan
+                p = StackPlan(name, (dret, dpar), (defs[name][1], defs[name][2]))
+                if p.ok:
+                    n = len(re.findall(r'(?<![\w.])%s\s*\(' % re.escape(name), t)) - 1
+                    calls += max(n, 0)
+                    kinds['stack words -> %s' % ('struct' if any(isinstance(k, tuple) for _, k in p.ds) else 'flat')] += 1
                 continue
             p = Plan(name, (dret, dpar), (defs[name][1], defs[name][2]))
             if not p.ok:

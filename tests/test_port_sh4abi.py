@@ -137,5 +137,72 @@ class StackVariadic(unittest.TestCase):
         self.assertIsNone(sh4abi.abi_text(text, 'caller.c'), 'a caller that names the register slots already matches the definition')
 
 
+class StackVariadicStructure(unittest.TestCase):
+    """The generator's other definition of such a function takes the words as one structure: `int nlPrintf(Stk3 s)`. On x86-64 the
+    first word arrives and the ones after it do not."""
+    CALLER = 'int nlPrintf(int, ...);\n\nvoid f(int a, int b)\n{\n    nlPrintf(a, b, 3);\n}\n'
+
+    def setUp(self):
+        self.addCleanup(setattr, sh4abi, '_DEFS', sh4abi._DEFS)
+        sh4abi._DEFS = {'nlPrintf': ('nl.c', 'int', ['Stk3'])}
+
+    def test_words_go_into_the_structure(self):
+        out = sh4abi.abi_text(self.CALLER, 'caller.c')
+        self.assertIsNotNone(out, 'a call through `...` to a definition that takes a structure of words was left as it is')
+        self.assertIn('nlPrintf(((Stk3){{(int)(a), (int)(b), (int)(3)}}));', out)
+
+    def test_fewer_words_than_the_structure(self):
+        out = sh4abi.abi_text('int nlPrintf(int, ...);\n\nvoid f(int a)\n{\n    nlPrintf(a);\n}\n', 'caller.c')
+        self.assertIn('nlPrintf(((Stk3){{(int)(a), 0, 0}}));', out or '', 'the words after the one passed are 0')
+
+    def test_a_structure_after_register_parameters(self):
+        sh4abi._DEFS = {'nlPrintf': ('nl.c', 'int', ['int', 'int', 'int', 'int', 'Stk2'])}
+        out = sh4abi.abi_text(self.CALLER.replace(', 3);', ');'), 'caller.c')
+        self.assertIn('nlPrintf(0, 0, 0, 0, ((Stk2){{(int)(a), (int)(b)}}));', out or '', 'the structure starts at stack word 0')
+
+
+class StackVariadicDropped(unittest.TestCase):
+    """A call with more words than the definition reads loses the rest: the build says so."""
+    def setUp(self):
+        self.addCleanup(setattr, sh4abi, '_DEFS', sh4abi._DEFS)
+        sh4abi._DEFS = {'nlPrintf': ('nl.c', 'int', ['Stk3'])}
+
+    def test_the_extra_words_are_named(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sh4abi.abi_text('int nlPrintf(int, ...);\n\nvoid f(int a)\n{\n    nlPrintf(a, a, a, a);\n}\n', 'caller.c')
+        self.assertIn('caller.c: a call of nlPrintf passes 4 words and the definition reads 3', buf.getvalue())
+
+    def test_no_message_when_all_are_read(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sh4abi.abi_text('int nlPrintf(int, ...);\n\nvoid f(int a)\n{\n    nlPrintf(a, a, a);\n}\n', 'caller.c')
+        self.assertEqual(buf.getvalue(), '')
+
+
+class StackVariadicCount(unittest.TestCase):
+    """Run alone, sh4abi.py counts these declarations as rewritten, not as ones it cannot map."""
+    def test_main_counts_them_as_rewritten(self):
+        import contextlib
+        import io
+        import tempfile
+        self.addCleanup(setattr, sh4abi, 'SRC', sh4abi.SRC)
+        self.addCleanup(setattr, sh4abi, 'definitions', sh4abi.definitions)
+        sh4abi.definitions = lambda: {'nlPrintf': ('nl.c', 'int', ['Stk3'])}
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'caller.c'), 'w') as f:
+                f.write('int nlPrintf(int, ...);\n\nvoid f(int a)\n{\n    nlPrintf(a);\n}\n')
+            sh4abi.SRC = d
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                sh4abi.main()
+        self.assertIn("'stack words -> struct': 1", buf.getvalue())
+        self.assertIn('declarations it cannot map: {}', buf.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

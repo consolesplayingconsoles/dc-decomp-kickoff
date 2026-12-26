@@ -31,8 +31,10 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
   register nobody set: the format was garbage, and the message formatter read a character from it -> `sh4abi.py` now rewrites such a
   call to the definition's parameters, argument n to stack word n and the register parameters 0 (`StackPlan`, in
   `tests/test_port_sh4abi.py`: `StackVariadic`).
+- The generator writes the same functions in a second form, one structure for the stack words (`int f(Stk3 s)`): the call is
+  rewritten to build the structure from the words (`StackPlan` takes both forms).
 - Still open: the definition keeps only three stack words, so a message with more than two values reads the rest from a frame the
-  host never filled; `dropped_args.py` is the tool that lists such functions, and the game's port wrote host versions of the four
-  to read every word.
+  host never filled: the build now prints each call that passes more words than the definition reads. `dropped_args.py` is the tool
+  that lists such functions, and the game's port wrote host versions of the four to read every word.
 - Where it ended: the call rewrite and the test are in; the second stage's load was not played through headless (the game needs a
   played-through first stage to reach it).
