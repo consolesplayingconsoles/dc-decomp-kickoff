@@ -191,7 +191,7 @@ GAME_FLAGS = ['-std=gnu89', '-O1', '-g', '-w', '-fno-pie', '-fno-pic', '-fwrapv'
               '-Wno-error=implicit-int', '-Wno-error=return-type', '-Wno-error=incompatible-function-pointer-types',
               '-I' + os.environ['PORT_SRC'], '-I' + os.path.join(ROOT, 'port', 'runtime'),
               '-include', os.path.join(ROOT, 'port', 'runtime', 'prelude.h')]
-HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'),
+HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'), '-I' + OUT,      # OUT: xlate.inc, which sh4.c includes
               '-I' + os.path.join(ROOT, 'port', 'third_party', 'sa_numeric')]
 RUNTIME = sorted('port/runtime/' + f for f in os.listdir(os.path.join(ROOT, 'port', 'runtime')) if f.endswith('.c'))
 NUMERIC = ['port/third_party/sa_numeric/math.c']

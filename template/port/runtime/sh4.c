@@ -39,6 +39,10 @@ static int skipped(u32 a) { int i; if (!skip_read) { char *t = getenv("SH4_SKIP"
 int sh4_gate;                                    /* set by host/gdrom.c after the directory reads: SH4_TRACE=late traces only from then on */
 
 static u32 hist[32]; static unsigned hn; static u32 last_entry[8];
+/* 1 when the functions with no C run translated ahead of time (xlate.inc), 0 when they do not (PORT_XLATE=0, or the code in memory is not the
+   code the build read), -1 before the first call. Translated code does not add to hist: a crash report says so */
+static int xl_ok = -1;
+static void xl_note(void) { if (xl_ok > 0) printf("  (functions translated ahead of time do not add to the recent pcs: PORT_XLATE=0 runs them in the interpreter)\n"); }
 float interp_f0;                                 /* fr0 after the last interpreted call (a float result) */
 
 static unsigned char page0[16];                 /* guest address 0 (the boot ROM): reads 0, writes land here */
@@ -79,7 +83,7 @@ static void stop(const char *why, u32 pc, u32 op)
 {
     { int k; printf("  recent calls (1 = enter, 2 = leave):"); for (k = 0; k < 48; k++) { unsigned i = (rn + k) & 47; if (ring[i].k) printf(" [%d d%d %X sp %X]", ring[i].k, ring[i].depth, ring[i].addr, ring[i].r15); } printf("\n"); }
     { void *bt[40]; int n = backtrace(bt, 40); printf("  host stack:\n"); fflush(stdout); backtrace_symbols_fd(bt, n, 1); }
-    { int k; printf("  recent pcs:"); for (k = 0; k < 32; k++) printf(" %X", hist[(hn + k) & 31]); printf("\n  entries by depth: %X %X %X %X %X", last_entry[0], last_entry[1], last_entry[2], last_entry[3], last_entry[4]); printf("\n  depth %d in_irq %d pr %08X r0-r15:", depth, port_in_interrupt(), c.pr); for (k = 0; k < 16; k++) printf(" %X", c.r[k]); printf("\n"); }
+    { int k; printf("  recent pcs:"); for (k = 0; k < 32; k++) printf(" %X", hist[(hn + k) & 31]); xl_note(); printf("\n  entries by depth: %X %X %X %X %X", last_entry[0], last_entry[1], last_entry[2], last_entry[3], last_entry[4]); printf("\n  depth %d in_irq %d pr %08X r0-r15:", depth, port_in_interrupt(), c.pr); for (k = 0; k < 16; k++) printf(" %X", c.r[k]); printf("\n"); }
     printf("  sh4: %s at %08X (opcode %04X)\n", why, pc, op);
     abort();
 }
@@ -238,7 +242,7 @@ void hw_tick(void);
 unsigned int interp_pc(void) { return c.pc; }
 float *interp_xf(void) { return (float *)c.xf; }     /* the back float bank (XMTRX), shared with the C's ld_ext / ftrv (shim.c) */
 unsigned int interp_reg(int i) { return c.r[i]; }
-void interp_hist_dump(void) { int k; printf("  recent pcs:"); for (k = 0; k < 32; k++) printf(" %X", hist[(hn + k) & 31]); printf("\n  r0-r15:"); for (k = 0; k < 16; k++) printf(" %X", c.r[k]); printf("\n  entries by depth: %X %X %X %X\n", last_entry[0], last_entry[1], last_entry[2], last_entry[3]); }
+void interp_hist_dump(void) { int k; printf("  recent pcs:"); for (k = 0; k < 32; k++) printf(" %X", hist[(hn + k) & 31]); xl_note(); printf("\n  r0-r15:"); for (k = 0; k < 16; k++) printf(" %X", c.r[k]); printf("\n  entries by depth: %X %X %X %X\n", last_entry[0], last_entry[1], last_entry[2], last_entry[3]); }
 int interp_depth(void) { return depth; }
 static void step(int in_slot);
 /* a branch with a delay slot is not run here: exec returns 1 and says where it goes (pend), and the caller runs the slot, then finishes the
@@ -493,12 +497,14 @@ void interp_restore(void) { *(__typeof__(saved) *)&c = saved; depth = saved_dept
 /* The code of the functions with no C, compiled ahead of time: xlate.inc (written by native_build.py with tools/A-port/xlate.py) has each such
    instruction as a call of exec with its pc and word as constants, so the compiler leaves of exec what that instruction does. xlate_run runs
    translated code from c.pc until it reaches an address that is not translated, and says whether it ran any. The interpreter goes on from there.
-   PORT_XLATE=0 turns it off. */
+   PORT_XLATE=0 turns it off. The code in memory is compared with what the build read once, at the first call: code the game changes or loads
+   there later runs in the interpreter as it is now, and the translated functions still run what the build read. */
 #if __has_include("xlate.inc")
 #include "xlate.inc"
 #else
 static int xlate_run(void) { return 0; }
 #endif
+int interp_xlate_on(void) { return xl_ok > 0; }
 
 /* Runs the guest function at addr with the SH-4 calling convention: r4-r7 and fr4-fr11 for the first arguments, the rest on the stack.
    Returns r0; a float result is left in interp_f0. */

@@ -10,9 +10,14 @@ The inputs are made up here: a few instruction words in a made-up executable. No
     skipped         a function listed larger than the executable is left out
     check           the table of code hashes the translation was made from, and the lookup of an address
     write           the file is not touched when its text is the same
+    gaps            the bytes after a function in hand (no C, translated) are translated; the bytes after a function that has C are not
+    compiled        compiled with sh4.c and run, a made-up function with a loop, a store and a delay slot gives the same r0 and memory
+                    translated and interpreted (PORT_XLATE=0), and says which of the two it ran
 """
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -78,6 +83,68 @@ class Translation(unittest.TestCase):
         text = self.gen([MOV1, RTS, NOP], [(BASE, 6, 'f')], [('f', BASE)])
         self.assertIn('{0x8C010000U, 6, 0x', text, 'the build checks the code in memory is the code it read')
         self.assertEqual(xlate.fnv(b''), 0x811C9DC5, 'FNV-1a of nothing')
+
+
+class Gaps(unittest.TestCase):
+    def test_only_the_bytes_after_a_function_in_hand_are_taken(self):
+        # f (in hand, no C) and g (has C), each followed by 8 bytes before the next entry
+        words = [RTS, NOP, 0, 0, 0, 0, RTS, NOP, 0, 0, 0, 0, RTS, NOP]
+        root = make_root(words, [(BASE, 4, 'f'), (BASE + 12, 4, 'g'), (BASE + 24, 4, 'h')])
+        self.addCleanup(lambda: shutil.rmtree(root))
+        self.assertEqual(xlate.gaps(root, hand={BASE}), [(BASE + 4, 8)], 'the gap after f; not the one after g')
+        text = xlate.generate(root, [('f', BASE)])
+        self.assertIn('gap_%08x' % (BASE + 4), text)
+        self.assertNotIn('gap_%08x' % (BASE + 16), text, 'the bytes after a function that has C are not translated')
+
+
+class Compiled(unittest.TestCase):
+    """The translated function and the interpreter, side by side: sh4.c compiled with an xlate.inc made here, run both ways."""
+    CODE = [0xE000,        # mov #0,r0
+            0xE105,        # mov #5,r1
+            0x301C,        # loop: add r1,r0
+            0x4110,        #       dt r1
+            0x8BFC,        #       bf loop
+            0x2402,        # mov.l r0,@r4
+            0x000B,        # rts
+            0x7001]        #   add #1,r0   (the delay slot)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cc = shutil.which('clang') or shutil.which('clang-16') or shutil.which('cc')
+        if not cls.cc:
+            raise unittest.SkipTest('no C compiler')
+        cls.tmp = tempfile.mkdtemp()
+        root = make_root(cls.CODE, [(BASE, 2 * len(cls.CODE), 'f')])
+        xlate.write(root, [('f', BASE)], os.path.join(cls.tmp, 'xlate.inc'))
+        shutil.rmtree(root)
+        rt = os.path.join(os.path.dirname(TOOLS), '..', 'template', 'port', 'runtime')
+        cdir = os.path.join(HERE, 'c')
+        cls.exe = os.path.join(cls.tmp, 't')
+        r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
+                            '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c'), '-lm'],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise AssertionError('sh4.c with xlate.inc does not compile: %s' % r.stderr[-600:])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def run_with(self, off):
+        env = dict(os.environ)
+        env.pop('PORT_XLATE', None)
+        if off:
+            env['PORT_XLATE'] = '0'
+        r = subprocess.run([self.exe], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return dict(x.split('=') for x in r.stdout.split() if '=' in x)
+
+    def test_translated_and_interpreted_agree(self):
+        t, i = self.run_with(False), self.run_with(True)
+        self.assertEqual(t['xlated'], '1', 'the translated run ran translated code')
+        self.assertEqual(i['xlated'], '0', 'PORT_XLATE=0 runs the interpreter')
+        self.assertEqual((t['r0'], t['mem']), (i['r0'], i['mem']), 'same result and same memory')
+        self.assertEqual((t['r0'], t['mem']), ('16', '15'), 'and the result the code means: 5+4+3+2+1 stored, plus 1 in the slot')
 
 
 class Writing(unittest.TestCase):
