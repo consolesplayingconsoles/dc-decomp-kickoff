@@ -716,7 +716,7 @@ def main():
     if weaken:
         print('duplicates: %d names defined twice; the matching unit\'s or the first definition kept' % sum(map(len, weaken.values())))
     hobjs, runtime_defined = [], set()
-    for src in RUNTIME + target + NUMERIC:
+    for src in [x for x in RUNTIME if not x.endswith('/sh4.c')] + target + NUMERIC:     # sh4.c after the function list: it includes xlate.inc
         o = host_compile(src)
         hobjs.append(o)
         runtime_defined |= nm(o)[0]
@@ -765,6 +765,12 @@ def main():
     print('census: %d objects; %d console functions stubbed, %d data symbols, %d from host libc, %d other names stubbed '
           '(build/native/census.txt)' % (len(objs), len(stub_fns), len(data), len(libc), len(other)))
     hobjs.append(host_compile(os.path.relpath(gen, ROOT), quiet=True))
+    # the interpreter, with the functions it runs translated ahead of time (xlate.py): every function that has no C and does not drive
+    # hardware, not only the ones the C names, since the game also reaches some through a table or a pointer
+    import xlate
+    no_c = [n for n in fns if n not in have and n not in libc and n not in stub_fns]
+    xlate.write(ROOT, [(n, fns[n]) for n in interp_fns + interpreted(no_c, fns, ROOT)], os.path.join(OUT, 'xlate.inc'))
+    hobjs += [host_compile(x) for x in RUNTIME if x.endswith('/sh4.c')]
     defsyms = ['-Wl,--defsym=%s=0x%08X' % (n, syms[n]) for n in data]
     rsp = os.path.join(OUT, 'link.rsp')
     with open(rsp, 'w') as f:
