@@ -43,7 +43,7 @@ row = next(q for q in place_units.rows() if q[0] == ref and q[1] == unit)
 start, end = int(row[2], 16), int(row[3], 16)
 size = end - start
 rwords = struct.unpack_from('<%dH' % (size // 2), rex, start - rbase)
-rmask = M.mask(rwords)
+rmask = M.mask(rwords, start)
 inside = [(int(p[1], 16) - start, p) for p in entries(rd) if start <= int(p[1], 16) <= end]
 first = next(p[3] for off, p in inside if off == 0 and p[0] == 'F')
 # globals: the reference's names for pool words in the range that point at its own data
@@ -73,7 +73,7 @@ for o in targets:
         continue
     tw = struct.unpack_from('<%dH' % (size // 2), ex, s - base)
     # a word agrees when it is the same, or the same once position-dependent fields are masked (the build decides either way)
-    if any(x != y and a != b for x, y, a, b in zip(M.mask(tw), rmask, tw, rwords)):
+    if any(x != y and a != b for x, y, a, b in zip(M.mask(tw, s), rmask, tw, rwords)):
         print(o, 'other code')
         continue
     if any(q[0] == o and q[1] == unit for q in place_units.rows()):

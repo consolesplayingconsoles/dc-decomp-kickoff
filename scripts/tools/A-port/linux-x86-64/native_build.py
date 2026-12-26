@@ -18,7 +18,7 @@ faults into the dispatch table. See port/README.md.
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..', '..')))
 import toolpath  # noqa: E402,F401
-import argparse, concurrent.futures as cf, os, re, subprocess, sys
+import argparse, concurrent.futures as cf, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # tools/A-port: the tools every host port shares (sh4abi)
 
@@ -177,6 +177,7 @@ def fixed_src():
 
 os.environ['PORT_SRC'] = fixed_src()
 import sh4abi  # noqa: E402
+import shifts  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 OUT = os.path.join(ROOT, 'build', 'native')
@@ -448,10 +449,30 @@ def check_one(src):
     return src, r.returncode, r.stderr
 
 
+def sh4_shifts(src, flags, out):
+    """(the file to compile, its flags): a source that shifts by a variable goes through the preprocessor into `out`, where
+    those shifts do what the SH-4 does (shifts.py); any other is compiled as it is"""
+    def clang(*args):
+        return subprocess.run(GAME_CC + flags + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    text = clang('-E', src)
+    if not shifts.may_have(text):
+        return src, flags
+    with open(out, 'wb') as f:
+        f.write(text)
+    at = flags.index('-include')
+    source_flags, flags = flags, flags[:at] + flags[at + 2:]      # the prelude is in the text now
+    done = shifts.rewrite(text, json.loads(clang('-fsyntax-only', '-Xclang', '-ast-dump=json', out)), open(SHIFT_H, 'rb').read())
+    if done == text:
+        return src, source_flags
+    with open(out, 'wb') as f:
+        f.write(done)
+    return out, flags
+
+
 def compile_one(src):
     o = obj_of(src)
-    if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(src), os.path.getmtime(PRELUDE)],
-                         [os.path.getmtime(__file__), os.path.getmtime(sh4abi.__file__)], KEEP_OBJECTS):
+    if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(p) for p in (src, PRELUDE, SHIFT_H)],
+                         [os.path.getmtime(p) for p in (__file__, sh4abi.__file__, shifts.__file__)], KEEP_OBJECTS):
         return src, 0, ''
     src, extra = prepared(src)
     # through LLVM IR, so that the game's memory behaves as on the console:
@@ -461,7 +482,11 @@ def compile_one(src):
     #  - every alignment the code claims above 4 is capped there: the console's data guarantees no more (a global array
     #    sits wherever the image put it), where the x86-64 ABI would give large arrays 16
     base = o[:-2]
-    r = subprocess.run(GAME_CC + GAME_FLAGS + extra + ['-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', src, '-o', base + '.0.ll'],
+    try:
+        src_c, flags = sh4_shifts(src, GAME_FLAGS + extra, base + '.i')
+    except subprocess.CalledProcessError as e:
+        return src, e.returncode, e.stderr.decode(errors='replace')
+    r = subprocess.run(GAME_CC + flags + ['-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', src_c, '-o', base + '.0.ll'],
                        capture_output=True, text=True)
     if r.returncode == 0:
         r = subprocess.run(['opt', '-passes=sroa,mem2reg', '-S', base + '.0.ll', '-o', base + '.1.ll'], capture_output=True, text=True)
@@ -479,7 +504,7 @@ def compile_one(src):
     if r.returncode == 0:
         open(base + '.4.ll', 'w').write(mmio_calls(open(base + '.3.ll').read()))
         r = subprocess.run(GAME_CC + ['-O1', '-g', '-w', '-fno-pic', '-c', base + '.4.ll', '-o', o + '.x32'], capture_output=True, text=True)
-    for ext in ('.0.ll', '.1.ll', '.2.ll', '.3.ll', '.4.ll'):
+    for ext in ('.i', '.0.ll', '.1.ll', '.2.ll', '.3.ll', '.4.ll'):
         if os.path.exists(base + ext):
             os.unlink(base + ext)
     if r.returncode == 0:
@@ -526,6 +551,7 @@ def read_symbols():
 
 
 PRELUDE = os.path.join(ROOT, 'port', 'runtime', 'prelude.h')
+SHIFT_H = os.path.join(ROOT, 'port', 'runtime', 'shift.h')
 
 
 # functions that take an argument list: the SH-4's is a plain pointer to the values, the host's a structure, so the host's

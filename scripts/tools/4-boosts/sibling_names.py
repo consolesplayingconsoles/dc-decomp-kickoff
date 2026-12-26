@@ -33,7 +33,7 @@ def load(repo):
 
 
 def body(exe, base, a, size):
-    return M.mask(M.words(exe, a - base, size // 2))
+    return M.mask(M.words(exe, a - base, size // 2), a)
 
 
 def main(argv):

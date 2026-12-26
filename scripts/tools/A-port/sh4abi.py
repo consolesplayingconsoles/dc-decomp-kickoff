@@ -668,8 +668,8 @@ def frame_text(text, fname):
         # after the declarations: before the first statement line
         lines = body.split('\n')
         at = 1
-        while at < len(lines) and (re.match(r'^\s*(register\s+)?(int|float|unsigned|signed|char|short|Stk\d+|struct)\b[^=(]*;\s*$', lines[at])
-                                   or not lines[at].strip()):
+        declared = r'^\s*(register\s+)?(int|float|unsigned|signed|char|short|Stk\d+|struct)\b[^=(]*(=\s*\{0\}\s*)?;\s*$'
+        while at < len(lines) and (re.match(declared, lines[at]) or not lines[at].strip()):
             at += 1
         lines.insert(at, copies.lstrip('\n'))
         body = '\n'.join(lines)

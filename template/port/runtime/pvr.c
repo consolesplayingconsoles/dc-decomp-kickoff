@@ -172,6 +172,8 @@ static uint64_t fnv(const uint8_t *p, size_t n, uint64_t h)
     const uint32_t *q = (const uint32_t *)p;
     for (size_t i = 0; i < n / 4; i++)
         h = (h ^ q[i]) * 0x100000001B3ull;
+    for (size_t i = n & ~(size_t)3; i < n; i++)     /* some mipmapped textures' sizes are no multiple of 4 */
+        h = (h ^ p[i]) * 0x100000001B3ull;
     return h;
 }
 
@@ -187,6 +189,8 @@ static void tex_span(uint32_t tcw, int w, int h, int stride_w, uint32_t *start, 
         n = 2048 + (uint32_t)(w * h / 4) + (mip ? mip_offset((uint32_t)w, fmt, 1) : 0);
     else {
         uint32_t texels = (uint32_t)(bw * h);
+        if (bw < w)
+            texels += (uint32_t)(w - bw);           /* a stride under the width: the last row still reads w texels */
         n = fmt == 5 ? texels / 2 : fmt == 6 ? texels : texels * 2;
         if (mip && !scan)
             n += mip_offset((uint32_t)w, fmt, 0);

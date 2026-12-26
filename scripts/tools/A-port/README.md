@@ -31,6 +31,7 @@ it in the repo's `port/<port>/`, beside the `port/runtime/` the host ports share
 |---|---|
 | [game_h.py](game_h.py) | This game's addresses for `port/runtime/game.h`, read from its code, each with the instruction it came from; `--write` fills them in, and `--boot <file>` names the executable when the disc's boot file only loads it. |
 | [sh4abi.py](sh4abi.py) | Calls whose declaration puts the arguments where the callee's definition does not, on the host. |
+| [shifts.py](shifts.py) | Shifts by a variable, made to do what the SH-4 does: a negative count shifts right. |
 | [forwarded.py](forwarded.py) | Arguments the SH-4 passes on in registers the C leaves out. |
 | [dropped_args.py](dropped_args.py) | Functions whose C takes fewer arguments than its callers pass. |
 | [frame_reads.py](frame_reads.py) | Functions whose C reads past its own local frame: stack words the caller passed that the C does not declare. |

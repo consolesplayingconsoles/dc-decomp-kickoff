@@ -169,12 +169,12 @@ def main(argv):
     didx = {}
     for a, (sz, n) in dst['byaddr'].items():
         if sz >= 4:
-            didx.setdefault(M.mask(code(dst, a, sz)), []).append(a)
+            didx.setdefault(M.mask(code(dst, a, sz), a), []).append(a)
     pairs, report = {}, []          # source function name -> (src addr, dst addr, how)
     for f, (text, names) in files.items():
         for n in names:
             a, sz = src['funcs'][n]
-            m = M.mask(code(src, a, sz))
+            m = M.mask(code(src, a, sz), a)
             if n in dst['equiv']:
                 report.append((n, 'already Equivalent in the destination'))
                 continue
@@ -185,7 +185,7 @@ def main(argv):
                 for da, (dsz, dn) in dst['byaddr'].items():
                     if abs(dsz - sz) > sz * 0.25 or dsz < 8:
                         continue
-                    dm = M.mask(code(dst, da, dsz))
+                    dm = M.mask(code(dst, da, dsz), da)
                     if len(dm) > 0 and len(m) > 0 and dm[:2] != m[:2]:
                         continue
                     r = SequenceMatcher(None, m, dm, autojunk=False).ratio()

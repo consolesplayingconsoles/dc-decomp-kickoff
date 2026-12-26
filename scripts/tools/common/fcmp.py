@@ -130,7 +130,7 @@ for item in funcs:
     mine = list(struct.unpack_from('<%dH' % (last // 2), code, o))
     n = min(size // 2, len(mine)) if size // 2 >= len(mine) else len(mine)
     orig = list(struct.unpack_from('<%dH' % (min(len(mine), size // 2)), exe, a - base))
-    same = len(mine) <= size // 2 and M.mask(tuple(mine)) == M.mask(tuple(orig)) if mine else False
+    same = len(mine) <= size // 2 and M.mask(tuple(mine), o) == M.mask(tuple(orig), a) if mine else False
     if want_score:
         ow_s = struct.unpack_from('<%dH' % (size // 2), exe, a - base)
         # the original's instructions only: up to its first pool load target
@@ -144,8 +144,8 @@ for item in funcs:
                 if a < t2 < lim_s:
                     lim_s = t2
             k_s = j + 1
-        om_s = M.mask(tuple(ow_s[:k_s]))
-        mm_s = M.mask(tuple(mine))
+        om_s = M.mask(tuple(ow_s[:k_s]), a)
+        mm_s = M.mask(tuple(mine), o)
         same_n = sum(b_[2] for b_ in difflib.SequenceMatcher(None, mm_s, om_s, autojunk=False).get_matching_blocks())
         print('SCORE %s %d' % (name, (len(mm_s) - same_n) + (len(om_s) - same_n)))
     if want_loads:
@@ -187,7 +187,7 @@ for item in funcs:
             for j, s_ in enumerate(items):
                 poolsym[o + off + 4 * j] = s_
         ow_ = struct.unpack_from('<%dH' % (size // 2), exe, a - base)
-        mm, om = M.mask(tuple(mine)), M.mask(tuple(ow_))
+        mm, om = M.mask(tuple(mine), o), M.mask(tuple(ow_), a)
         for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mm, om, autojunk=False).get_opcodes():
             if tag != 'equal':
                 continue
@@ -202,7 +202,7 @@ for item in funcs:
     if same:
         print('%-28s MATCH      %d bytes of code' % (name, 2 * len(mine)))
         continue
-    mo = M.mask(tuple(mine)); oo = M.mask(tuple(struct.unpack_from('<%dH' % (size // 2), exe, a - base)))
+    mo = M.mask(tuple(mine), o); oo = M.mask(tuple(struct.unpack_from('<%dH' % (size // 2), exe, a - base)), a)
     k = next((i for i in range(min(len(mo), len(oo))) if mo[i] != oo[i]), min(len(mo), len(oo)))
     print('%-28s differs    C %d bytes of code, original %d (with its pool); first difference at +%d' % (name, 2 * len(mine), size, 2 * k))
     if verbose:

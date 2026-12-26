@@ -826,6 +826,64 @@ def fmt_words(ptr):
     return n
 
 
+C_IMAGE = [None, 0, frozenset()]   # [the compiled C's bytes, their address, the text of its file's string literals], set by main
+
+_LITERAL = re.compile(rb"""/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])*'|"((?:[\x81-\x9f\xe0-\xfc][\x40-\xfc]|\\.|[^"\\\n])*)\"""", re.S)
+_ESCAPE = re.compile(rb'([\x81-\x9f\xe0-\xfc][\x40-\xfc])|\\(x[0-9A-Fa-f]+|[0-7]{1,3}|\r?\n|.)', re.S)
+_ESCAPES = {b'n': b'\n', b't': b'\t', b'r': b'\r', b'a': b'\a', b'b': b'\b', b'f': b'\f', b'v': b'\v', b'\n': b'', b'\r\n': b''}
+
+
+def _literal_char(m):
+    """The bytes one escape of a string literal stands for; a two-byte character as it is."""
+    if m.group(1):
+        return m.group(1)
+    e = m.group(2)
+    if e[:1] == b'x' and len(e) > 1:
+        return bytes([int(e[1:], 16) & 0xFF])
+    if e[:1] in b'01234567':
+        return bytes([int(e, 8) & 0xFF])
+    return _ESCAPES.get(e, e)
+
+
+def string_literals(text):
+    """The strings a C file writes, as the bytes in memory up to the zero that ends each: escapes read, neighbours joined, two-byte
+    (Shift-JIS) characters kept whole. text: the file's bytes, or the same as latin-1 text."""
+    data = text if isinstance(text, bytes) else text.encode('latin-1')
+    strings, end, joins = [], 0, False
+    for m in _LITERAL.finditer(data):
+        joins = joins and not data[end:m.start()].strip()             # nothing but space (or a comment) since the last string
+        end = m.end()
+        if m.group(1) is not None:
+            s = _ESCAPE.sub(_literal_char, m.group(1))
+            if joins:
+                strings[-1] += s
+            else:
+                strings.append(s)
+            joins = True
+        elif m.group(0)[:1] == b"'":
+            joins = False
+    return {part for s in strings for part in s.split(b'\0')}
+
+
+def text_at(image, at, v):
+    """The bytes from address v of an image linked at `at` up to the next zero; None when v is not in it or no zero ends them."""
+    o = (v & 0x1FFFFFFF) - (at & 0x1FFFFFFF)
+    if image is None or not 0 <= o < len(image):
+        return None
+    end = image.find(b'\0', o)
+    return None if end < 0 else bytes(image[o:end])
+
+
+def same_text(vx, vy):
+    """Whether vy, a value of the C's side, points at a string literal of its file and vx, the original's, at the same text in the
+    game. Only a text the file writes counts: a table whose first bytes read as one would be compared up to its first zero only."""
+    image, at, literals = C_IMAGE
+    text = text_at(image, at, vy)
+    if text is None or not (any(s.endswith(text) for s in literals) if text else b'' in literals):
+        return False
+    return text_at(FMT_EXE[0], FMT_EXE[1], vx) == text
+
+
 NOSTACK = set()    # the callees whose proven C takes no argument on the stack (no_stack_callees), set by compared_arity
 
 
@@ -1045,6 +1103,24 @@ def out_compared(a, outs):
     return [r for r in outs if s.get(r, True)]
 
 
+def moved_store(wx, wy, xs, ys):
+    """Where the two sides differ in what they stored between two calls, or '': the words stored since the last call are compared at
+    each call, and after the last one. Compared only as they stand at the end, a store moved past a call passed, and the real
+    callee read the old value. wx, wy: the writes of each side in order; a call's `stores` (sh4sim) says how many came before it."""
+    if len(xs) != len(ys) or not all('stores' in c for c in list(xs) + list(ys)):
+        return ''
+    fx = fy = 0
+    for i in range(len(xs) + 1):
+        tx, ty = (xs[i]['stores'], ys[i]['stores']) if i < len(xs) else (len(wx), len(wy))
+        mx, my = final(wx[fx:tx]), final(wy[fy:ty])
+        for at in sorted(set(mx) | set(my)):
+            if mx.get(at) != my.get(at):
+                where = 'before call %d (%s)' % (i + 1, xs[i]['to']) if i < len(xs) else 'after the last call'
+                return 'writes: %s, byte %s: original %s / C %s' % (where, at, mx.get(at, 'not stored'), my.get(at, 'not stored'))
+        fx, fy = tx, ty
+    return ''
+
+
 def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     """The parts of two runs that must agree, and the first difference. back maps an address in
     the compiled C (one of its own functions or data) to the game's address of the same name."""
@@ -1052,7 +1128,14 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     fix = lambda h: '%08X' % back.get(int(h, 16), int(h, 16))
     # a 4-byte value that is the address of one of the file's own names (a stored callback, a table's address put in a struct): the
     # game's address of that name, as for a call's target and arguments. Other sizes are compared as they are.
-    own = lambda size, h: fix(h) if size == 4 else h
+    # Where the C points at a string literal of its own with the text the original's value points at, it is the original's value.
+    def meant(vx, vy):
+        if vy in back:
+            return back[vy]
+        return vx if vx != vy and same_text(vx, vy) else vy
+    mean = lambda hx, hy: fix(hy) if hx is None else '%08X' % meant(int(hx, 16), int(hy, 16))
+    means = lambda hx, hy: [mean(hx[i] if i < len(hx) else None, v) for i, v in enumerate(hy)]
+    own = lambda size, hx, hy: mean(hx, hy) if size == 4 else hy
     for k in ('error', 'out', 'kept_changed', 'calls', 'writes', 'devices', 'cache', 'sr', 'seq_used', 'xf'):
         x, y = a.get(k), b.get(k)
         if k == 'kept_changed' and not a.get('error'):      # r8-r14 and r15 handed back as they came: C that writes one without saving it
@@ -1069,16 +1152,26 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
             thru = [thunk_args(c) for c in xs]
             x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), set_since(c, 'chg', 'wr'), ind, set_since(c, 'fchg', 'fwr'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c), thru[i]) for i, c in enumerate(xs)]
             o = lambda i: xs[i] if i < len(xs) else None
-            y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', [fix(v) for v in c['r4-r7']]), dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity, fix(c['stack']) if c.get('stack') else None,
+            theirs = lambda i, key: (o(i) or {}).get(key)
+            y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', means(theirs(i, 'r4-r7') or [], c['r4-r7'])),
+                          dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity,
+                          mean(theirs(i, 'stack'), c['stack']) if c.get('stack') else None,
                           set_since(xs[i], 'chg', 'wr') if i < len(xs) else None, ind, set_since(xs[i], 'fchg', 'fwr') if i < len(xs) else None, indmap,
-                          [fix(v) for v in c.get('stackw', [])], xs[i].get('stackchg') if i < len(xs) else None,
+                          means(theirs(i, 'stackw') or [], c.get('stackw', [])), xs[i].get('stackchg') if i < len(xs) else None,
                           pushed_words(xs[i]) if i < len(xs) else 0, thru[i] if i < len(xs) else None) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
-            x = final(x)                 # is the compiler's business (devices keep their order)
-            y = final([[fix(w[0]), w[1], own(w[1], w[2])] for w in y])
+            wx, stored = list(x or []), {}      # is the compiler's business (devices keep their order), but not past a call
+            for at, size, v in wx:
+                if size == 4:
+                    stored.setdefault(at, []).append(v)
+            wy = [[fix(w[0]), w[1], w[2]] for w in y or []]
+            for w in wy:                 # against each value the original stores at that address
+                w[2] = next((v for v in stored.get(w[0], []) if own(w[1], v, w[2]) == v), own(w[1], None, w[2]))
+            x, y = final(wx), final(wy)
         if k == 'devices' and y:         # each access is [kind, address, size, value]; a value the function wrote
-            y = [list(d[:3]) + [own(d[2], d[3])] + list(d[4:]) if len(d) >= 4 and d[0] == 'w' else list(d) for d in y]
             x = [list(d) for d in x or []]
+            y = [list(d[:3]) + [own(d[2], x[i][3] if i < len(x) and len(x[i]) > 3 else None, d[3])] + list(d[4:])
+                 if len(d) >= 4 and d[0] == 'w' else list(d) for i, d in enumerate(y)]
         if k == 'cache':                  # the operation and its 32-byte line; a line of the stack is the frame layout's
             line = lambda h: stackish('%08X' % (int(h, 16) & ~31))
             x, y = [[o, line(h)] for o, h in x or []], [[o, line(fix(h))] for o, h in y or []]
@@ -1091,7 +1184,11 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
                                                                   json.dumps(y[i]) if i < len(y) else 'none')
             return False, '%s: original %s / C %s' % (k, json.dumps(x)[:SHOW], json.dumps(y)[:SHOW])
         if k == 'calls':
-            why = same_bufs(xs, b.get('calls') or [], x, y) or passed_on(xs, b.get('calls') or [], own_value)
+            why = same_bufs(xs, b.get('calls') or [], x, y, meant) or passed_on(xs, b.get('calls') or [], own_value)
+            if why:
+                return False, why
+        if k == 'writes':
+            why = moved_store(wx, wy, a.get('calls') or [], b.get('calls') or [])
             if why:
                 return False, why
     return True, ''
@@ -1130,12 +1227,13 @@ def alias_unusable(case, orig):
     return bool(case.get('alias')) and bool(orig.get('error'))
 
 
-def same_bufs(xs, ys, xv, yv):
+def same_bufs(xs, ys, xv, yv, meant=lambda vx, vy: vy):
     """A local buffer handed to a call: the words each side's body stored from the argument on, without a gap, since its last
     call (sh4sim bufs), compared up to the shorter run. Past it lies another local that the other side keeps elsewhere (the
     frame layout is the compiler's); the saved registers are not counted. Then the words the callee reads through the argument
     (sh4sim reach), wherever they lie, and the
-    records those point on to. Only an argument the call is compared on as the stack."""
+    records those point on to. Only an argument the call is compared on as the stack. meant(original's word, C's word): the C's
+    word, with an address of its own given as the game's (same)."""
     for i, (cx, cy) in enumerate(zip(xs, ys)):
         bx, by = cx.get('bufs') or {}, cy.get('bufs') or {}
         mx, my = cx.get('bufmask') or {}, cy.get('bufmask') or {}
@@ -1144,6 +1242,7 @@ def same_bufs(xs, ys, xv, yv):
             if k >= len(xv[i][1]) or xv[i][1][k] != 'STACK' or k >= len(yv[i][1]) or yv[i][1][k] != 'STACK':
                 continue
             for o, (vx, vy) in enumerate(zip(bx[r], by[r])):
+                vy = meant(vx, vy)
                 # only the bytes either side stored: the rest of the word is what the frame held (a 9-byte buffer's third word)
                 mask = (mx[r][o] | my[r][o]) if r in mx and r in my else 0xFFFFFFFF
                 if (vx ^ vy) & mask and not (stackish('%08X' % vx) == 'STACK' == stackish('%08X' % vy)):    # a stack address: the frames differ
@@ -1160,6 +1259,7 @@ def same_bufs(xs, ys, xv, yv):
             wy = {o: (v, s) for o, v, s in ry[r]}
             for o in sorted(set(wx) & set(wy)):
                 (vx, sx), (vy, sy) = wx[o], wy[o]
+                vy = meant(vx, vy)
                 if (sx or sy) and vx != vy and not (stackish('%08X' % vx) == 'STACK' == stackish('%08X' % vy)):
                     return 'calls: call %d (%s) reads %s+%d: original %08X%s / C %08X%s' % (
                         i + 1, xv[i][0], r, o, vx, '' if sx else ' (not stored)', vy, '' if sy else ' (not stored)')
@@ -1358,6 +1458,7 @@ def main(argv):
     base = int(open('BASE').read().strip(), 16)
     exe_bytes = open('1ST_READ.BIN', 'rb').read()
     FMT_EXE[:] = [exe_bytes, base]
+    C_IMAGE[:] = [code, SCRATCH, string_literals(open(cfile, 'rb').read())]
     rets = returns(cfile)
     swapped = original_results(cfile, rets, funcs)
     unreturned = void_but_used(cfile, rets, funcs)

@@ -1102,7 +1102,8 @@ def run(case, case_dir='.', code=None, deep=False, entry=None, end=None, argc=No
                       # which of the pushed words the function pops back into the register it pushed from after the call (Memory.popped)
                       'stackspill': [False] * 16,
                       'stackread': [False] * 16,
-                      'bufs': bufs, 'bufmask': frame_masks(bufs, c), 'reach': frame_reach(c, target)})
+                      'bufs': bufs, 'bufmask': frame_masks(bufs, c), 'reach': frame_reach(c, target),
+                      'stores': len(mem.writes)})      # how many of the run's writes were made before it (equiv.moved_store)
         words = [Memory.phys((c.r[15] + 4 * k) & M32) & ~3 for k in range(16)]
         mem.spill_watch = {w: (mem.push_src[w], calls[-1], k) for k, w in enumerate(words) if w in mem.arg_pushed and w in mem.push_src}
         mem.body_written.clear()
