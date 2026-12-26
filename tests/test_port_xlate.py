@@ -52,7 +52,8 @@ class Translation(unittest.TestCase):
     def gen(self, words, funcs, names):
         root = make_root(words, funcs)
         self.addCleanup(lambda: __import__('shutil').rmtree(root))
-        return xlate.generate(root, names)
+        inc, chunks = xlate.generate(root, names)
+        return '\n'.join([inc] + chunks)
 
     def test_each_instruction_is_one_exec_call_with_constants(self):
         text = self.gen([MOV1, RTS, NOP], [(BASE, 6, 'f')], [('f', BASE)])
@@ -92,7 +93,8 @@ class Gaps(unittest.TestCase):
         root = make_root(words, [(BASE, 4, 'f'), (BASE + 12, 4, 'g'), (BASE + 24, 4, 'h')])
         self.addCleanup(lambda: shutil.rmtree(root))
         self.assertEqual(xlate.gaps(root, hand={BASE}), [(BASE + 4, 8)], 'the gap after f; not the one after g')
-        text = xlate.generate(root, [('f', BASE)])
+        inc, chunks = xlate.generate(root, [('f', BASE)])
+        text = '\n'.join([inc] + chunks)
         self.assertIn('gap_%08x' % (BASE + 4), text)
         self.assertNotIn('gap_%08x' % (BASE + 16), text, 'the bytes after a function that has C are not translated')
 
@@ -115,13 +117,13 @@ class Compiled(unittest.TestCase):
             raise unittest.SkipTest('no C compiler')
         cls.tmp = tempfile.mkdtemp()
         root = make_root(cls.CODE, [(BASE, 2 * len(cls.CODE), 'f')])
-        xlate.write(root, [('f', BASE)], os.path.join(cls.tmp, 'xlate.inc'))
+        cls.chunks = xlate.write(root, [('f', BASE)], os.path.join(cls.tmp, 'xlate.inc'))
         shutil.rmtree(root)
         rt = os.path.join(os.path.dirname(TOOLS), '..', 'template', 'port', 'runtime')
         cdir = os.path.join(HERE, 'c')
         cls.exe = os.path.join(cls.tmp, 't')
         r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
-                            '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c'), '-lm'],
+                            '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c')] + cls.chunks + ['-lm'],
                            capture_output=True, text=True)
         if r.returncode:
             raise AssertionError('sh4.c with xlate.inc does not compile: %s' % r.stderr[-600:])
@@ -145,6 +147,33 @@ class Compiled(unittest.TestCase):
         self.assertEqual(i['xlated'], '0', 'PORT_XLATE=0 runs the interpreter')
         self.assertEqual((t['r0'], t['mem']), (i['r0'], i['mem']), 'same result and same memory')
         self.assertEqual((t['r0'], t['mem']), ('16', '15'), 'and the result the code means: 5+4+3+2+1 stored, plus 1 in the slot')
+
+
+class Files(unittest.TestCase):
+    """The translation is in several files, so the host compiler can work on them together."""
+    def test_functions_are_split_into_files_of_about_chunk_instructions(self):
+        root = make_root([MOV1, RTS, NOP] * 3, [(BASE, 6, 'f'), (BASE + 6, 6, 'g'), (BASE + 12, 6, 'h')])
+        self.addCleanup(lambda: shutil.rmtree(root))
+        inc, chunks = xlate.generate(root, [('f', BASE), ('g', BASE + 6), ('h', BASE + 12)], chunk=8)
+        self.assertEqual(len(chunks), 2, 'three functions of four exec calls each, eight to a file: two files')
+        self.assertTrue(all(c.startswith('/* generated') and '#include "sh4_exec.h"' in c for c in chunks))
+        self.assertIn('void xl_0(void);', inc, 'the table finds functions in the other files')
+        self.assertNotIn('static void xl_', '\n'.join(chunks), 'a function in one file is called from the table in another')
+
+    def test_a_file_that_did_not_change_is_not_written_and_a_stale_one_goes(self):
+        root = make_root([MOV1, RTS, NOP], [(BASE, 6, 'f')])
+        self.addCleanup(lambda: shutil.rmtree(root))
+        out = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(out))
+        inc = os.path.join(out, 'xlate.inc')
+        first = xlate.write(root, [('f', BASE)], inc)
+        os.utime(first[0], ns=(10**9, 10**9))
+        xlate.write(root, [('f', BASE)], inc)
+        self.assertEqual(os.stat(first[0]).st_mtime_ns, 10**9, 'the object made from it stays')
+        with open(os.path.join(out, 'xlate_7.c'), 'w') as f:
+            f.write('old')
+        xlate.write(root, [('f', BASE)], inc)
+        self.assertFalse(os.path.exists(os.path.join(out, 'xlate_7.c')), 'a file of an earlier, longer translation is removed')
 
 
 class Writing(unittest.TestCase):
