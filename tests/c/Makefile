@@ -37,7 +37,7 @@ test: $(TESTS)
 $(BUILD)/test_draw: test_draw.c test_draw_game.h check.h $(TARGET)/draw.c $(RUNTIME)/render.h | $(BUILD)
 	$(CC) $(CFLAGS) -include test_draw_game.h -o $@ test_draw.c $(TARGET)/draw.c $(SDL) $(GL) -lm $(LDMAP)
 
-$(BUILD)/test_sh4: test_sh4.c check.h $(RUNTIME)/sh4.c $(RUNTIME)/interp.h $(RUNTIME)/port.h | $(BUILD)
+$(BUILD)/test_sh4: test_sh4.c check.h $(RUNTIME)/sh4.c $(RUNTIME)/sh4_exec.h $(RUNTIME)/interp.h $(RUNTIME)/port.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_sh4.c $(RUNTIME)/sh4.c -lm $(LDMAP)
 
 # the renderer's widescreen rules, built at 16:9; and the NAOMI library's projections at 16:9 (test_nlib.c again)

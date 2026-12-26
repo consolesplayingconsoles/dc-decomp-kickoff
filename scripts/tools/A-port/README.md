@@ -35,6 +35,7 @@ it in the repo's `port/<port>/`, beside the `port/runtime/` the host ports share
 | [dropped_args.py](dropped_args.py) | Functions whose C takes fewer arguments than its callers pass. |
 | [frame_reads.py](frame_reads.py) | Functions whose C reads past its own local frame: stack words the caller passed that the C does not declare. |
 | [thunks.py](thunks.py) | Short functions that end in a tail jump to another function, passing on argument registers they never write. |
+| [xlate.py](xlate.py) | The SH-4 code of the functions that have no C as C the host compiles ahead of time: each instruction is one call of the interpreter's own `exec` with constants, so the translated code cannot differ from the interpreted code (`native_build.py` writes `build/native/xlate.inc`; `sh4.c` includes it, and the functions are in `xlate_N.c` files of about 2,500 instructions, compiled together and left alone when they did not change; `exec` is in `sh4_exec.h`; `PORT_XLATE=0` turns it off). |
 | [extract_disc.py](extract_disc.py) | Every file of the disc into the folder the native game reads (`build/native/data`). |
 
 ### Prompts

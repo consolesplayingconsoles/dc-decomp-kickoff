@@ -191,7 +191,7 @@ GAME_FLAGS = ['-std=gnu89', '-O1', '-g', '-w', '-fno-pie', '-fno-pic', '-fwrapv'
               '-Wno-error=implicit-int', '-Wno-error=return-type', '-Wno-error=incompatible-function-pointer-types',
               '-I' + os.environ['PORT_SRC'], '-I' + os.path.join(ROOT, 'port', 'runtime'),
               '-include', os.path.join(ROOT, 'port', 'runtime', 'prelude.h')]
-HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'),
+HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'), '-I' + OUT,      # OUT: xlate.inc, which sh4.c includes
               '-I' + os.path.join(ROOT, 'port', 'third_party', 'sa_numeric')]
 RUNTIME = sorted('port/runtime/' + f for f in os.listdir(os.path.join(ROOT, 'port', 'runtime')) if f.endswith('.c'))
 NUMERIC = ['port/third_party/sa_numeric/math.c']
@@ -619,8 +619,14 @@ def aspect_defines(root):
     return ['-DPORT_ASPECT_W=%d' % (16 if wide else 4), '-DPORT_ASPECT_H=%d' % (9 if wide else 3)]
 
 
-def host_compile(src, quiet=False):
+def host_compile(src, quiet=False, headers=False):
+    """the object of a runtime file; headers: not compiled again when the object is newer than the file, the runtime's headers and this script"""
     o = os.path.join(OUT, os.path.splitext(os.path.basename(src))[0] + '.host.o')
+    if headers:
+        deps = [os.path.join(ROOT, src), __file__] + [os.path.join(ROOT, 'port', 'runtime', h) for h in os.listdir(os.path.join(ROOT, 'port', 'runtime'))
+                                                        if h.endswith('.h')]
+        if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(d) for d in deps], [], False):
+            return o
     name, title = program_name(ROOT)
     names = ['-DPORT_NAME="%s"' % name.replace('"', '').replace('\\', ''), '-DPORT_TITLE="%s"' % title.replace('"', '').replace('\\', '')]
     names += aspect_defines(ROOT)
@@ -716,7 +722,7 @@ def main():
     if weaken:
         print('duplicates: %d names defined twice; the matching unit\'s or the first definition kept' % sum(map(len, weaken.values())))
     hobjs, runtime_defined = [], set()
-    for src in RUNTIME + target + NUMERIC:
+    for src in [x for x in RUNTIME if not x.endswith('/sh4.c')] + target + NUMERIC:     # sh4.c after the function list: it includes xlate.inc
         o = host_compile(src)
         hobjs.append(o)
         runtime_defined |= nm(o)[0]
@@ -765,6 +771,15 @@ def main():
     print('census: %d objects; %d console functions stubbed, %d data symbols, %d from host libc, %d other names stubbed '
           '(build/native/census.txt)' % (len(objs), len(stub_fns), len(data), len(libc), len(other)))
     hobjs.append(host_compile(os.path.relpath(gen, ROOT), quiet=True))
+    # the interpreter, with the functions it runs translated ahead of time (xlate.py): every function that has no C and does not drive
+    # hardware, not only the ones the C names, since the game also reaches some through a table or a pointer
+    import xlate
+    no_c = [n for n in fns if n not in have and n not in libc and n not in stub_fns]
+    chunks = xlate.write(ROOT, [(n, fns[n]) for n in interp_fns + interpreted(no_c, fns, ROOT)], os.path.join(OUT, 'xlate.inc'))
+    # the translation is in files of a few thousand instructions: compiled together, and again only when one of them changed
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        hobjs += list(ex.map(lambda x: host_compile(os.path.relpath(x, ROOT), quiet=True, headers=True), chunks))
+    hobjs += [host_compile(x) for x in RUNTIME if x.endswith('/sh4.c')]
     defsyms = ['-Wl,--defsym=%s=0x%08X' % (n, syms[n]) for n in data]
     rsp = os.path.join(OUT, 'link.rsp')
     with open(rsp, 'w') as f:
