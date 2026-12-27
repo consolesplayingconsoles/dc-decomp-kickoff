@@ -2218,6 +2218,15 @@ def _run(name,passthru=False,frame=False,flat=False):
                     args.append('*(int *)((int)stk + @@F:%d@@%s)'%(-c.D,' + %d'%(4*j_) if j_ else '')); types.append('int')
                 elif isfp(v): args.append(fx(v[1])); types.append('float')
                 else: args.append(ex(v)); types.append('int')
+            if (not ind and not hidden and not variadic and c.pend and not getattr(c,'sarg',None)
+                    and not any(isfp(v) for v in c.pend) and not def_stack_words(fname)
+                    and len(c.pend)<max(int_stack_words(fname),def_stack_total(fname))):
+                # fewer words pushed than the definition takes past a7: the rest are the words right above the pushes, which the function
+                # stored in its frame before (FUN_8c02a69c, Cosmic Smash: `mov.l r4,@(4,r15)`, then one push, a call to a seven-integer
+                # function: the sixth is a word it never set, the seventh is a4). Left out, the C passed zeros there.
+                if not c.frame: raise Skip('stack words of the callee read from the frame')      # the first reading keeps the stack symbolic: read again with the frame as an array
+                for k_ in range(len(c.pend),max(int_stack_words(fname),def_stack_total(fname))):
+                    args.append('*(int *)((int)stk + @@F:%d@@ + %d)'%(-c.D,4*k_)); types.append('int')
             if (not ind and not hidden and c.frame and callee_takes_stack_address(fname)
                     and not any(isfp(v) for v in c.pend)):
                 # a variadic print given a pointer to the words after the ones pushed: those the function stored in its frame before the
