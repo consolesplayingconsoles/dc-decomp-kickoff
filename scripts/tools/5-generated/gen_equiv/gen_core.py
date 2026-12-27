@@ -2112,7 +2112,7 @@ def _run(name,passthru=False,frame=False,flat=False):
         # the frame (a push is stored there too), are its stack arguments, read from the frame (miniTargetInit -> bodyCreate, Virtua
         # Tennis: a pointer pushed in the delay slot below a point and three shorts; the C passed the pointer alone)
         fromframe=False
-        isw=0 if (ind or dsw) else max(int_stack_words(fname),def_stack_total(fname))      # every word the definition takes, not
+        isw=0 if (ind or dsw) else (max(int_stack_words(fname),def_stack_total(fname)) if callee_takes_stack_address(fname) else int_stack_words(fname))      # every word the definition takes, not
                                                  # only those its code reads directly (bodyCreate reads two of its five)
         if isw and not sret and c.pend and not any(isfp(v) for v in c.pend):
             byD1={s_[2]:s_ for s_ in getattr(c,'sargs',[])}; d1=c.D-4*len(c.pend); cw1=0
@@ -2220,12 +2220,13 @@ def _run(name,passthru=False,frame=False,flat=False):
                 else: args.append(ex(v)); types.append('int')
             if (not ind and not hidden and not variadic and c.pend and not getattr(c,'sarg',None)
                     and not any(isfp(v) for v in c.pend) and not def_stack_words(fname)
-                    and len(c.pend)<max(int_stack_words(fname),def_stack_total(fname))):
-                # fewer words pushed than the definition takes past a7: the rest are the words right above the pushes, which the function
+                    and len(c.pend)<(max(int_stack_words(fname),def_stack_total(fname)) if callee_takes_stack_address(fname) else int_stack_words(fname))):
+                # fewer words pushed than the callee reads past a7 (all its definition takes, when it walks them by address, as a variadic
+                # print does): the rest are the words right above the pushes, which the function
                 # stored in its frame before (FUN_8c02a69c, Cosmic Smash: `mov.l r4,@(4,r15)`, then one push, a call to a seven-integer
                 # function: the sixth is a word it never set, the seventh is a4). Left out, the C passed zeros there.
                 if not c.frame: raise Skip('stack words of the callee read from the frame')      # the first reading keeps the stack symbolic: read again with the frame as an array
-                for k_ in range(len(c.pend),max(int_stack_words(fname),def_stack_total(fname))):
+                for k_ in range(len(c.pend),(max(int_stack_words(fname),def_stack_total(fname)) if callee_takes_stack_address(fname) else int_stack_words(fname))):
                     args.append('*(int *)((int)stk + @@F:%d@@ + %d)'%(-c.D,4*k_)); types.append('int')
             if (not ind and not hidden and c.frame and callee_takes_stack_address(fname)
                     and not any(isfp(v) for v in c.pend)):

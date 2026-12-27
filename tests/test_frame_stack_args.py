@@ -6,7 +6,7 @@ The generator wrote only the pushed words, so a callee defined with seven intege
 seventh as zeros. The original leaves them as the caller's frame holds them: the function stored a4 at `mov.l r4,@(4,r15)` before
 the one push, so the seventh argument is a4 (Cosmic Smash FUN_8c02a69c -> FUN_8c028cb0, fifteen functions of the same shape).
 
-    check.py      a callee defined with seven integers that reads one stack word, and a caller that stores r4 in its frame,
+    check.py      a callee defined with seven integers that walks its stack words by address, and a caller that stores r4 in its frame,
                   pushes one word and calls it:
                     written   the generator writes the caller
                     args      the call passes seven arguments, the last two read from the caller's frame
@@ -27,7 +27,7 @@ SKILL = os.path.dirname(HERE)
 BASE = 0x0C010000
 W = lambda ws: b''.join(struct.pack('<H', w) for w in ws)
 
-CALLEE = [0x60F2, 0x000B, 0x0009, 0x0009]            # mov.l @r15,r0 / rts / nop / (pad): reads the one word pushed for it
+CALLEE = [0x6F03, 0x7008, 0x000B, 0x0009]            # mov r15,r0 / add #8,r0 / rts / nop: takes the address of its stack words, as a variadic print does
 CALLER = [0x4F22,                                    # sts.l pr,@-r15
           0x7FF8, 0x1F41,                            # add #-8,r15 / mov.l r4,@(4,r15)
           0xE105, 0x2F16,                            # mov #5,r1 / mov.l r1,@-r15
