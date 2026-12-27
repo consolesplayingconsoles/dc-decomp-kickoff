@@ -27,11 +27,13 @@ SKILL = os.path.dirname(HERE)
 BASE = 0x0C010000
 W = lambda ws: b''.join(struct.pack('<H', w) for w in ws)
 
-CALLEE = [0x6F03, 0x7008, 0x000B, 0x0009]            # mov r15,r0 / add #8,r0 / rts / nop: takes the address of its stack words, as a variadic print does
+CALLEE = [0x4F22, 0x7FFC,                              # sts.l pr,@-r15 / add #-4,r15
+          0x60F3, 0x7008, 0x7004,                      # mov r15,r0 / add #8,r0 / add #4,r0: a pointer past its own frame, as a variadic print makes
+          0x7F04, 0x4F26, 0x000B, 0x0009]              # add #4,r15 / lds.l @r15+,pr / rts / nop
 CALLER = [0x4F22,                                    # sts.l pr,@-r15
           0x7FF8, 0x1F41,                            # add #-8,r15 / mov.l r4,@(4,r15)
           0xE105, 0x2F16,                            # mov #5,r1 / mov.l r1,@-r15
-          0xBFF5, 0x0009,                            # bsr callee / nop
+          0xBFF0, 0x0009,                            # bsr callee / nop
           0x7F04, 0x7F08,                            # add #4,r15 / add #8,r15
           0x4F26, 0x000B, 0x0009]                    # lds.l @r15+,pr / rts / nop
 
