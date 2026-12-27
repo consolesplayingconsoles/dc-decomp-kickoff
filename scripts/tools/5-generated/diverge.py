@@ -96,8 +96,8 @@ def run_variant(name, variant):
     cap = {}
     orig_same, orig_run = equiv.same, sh4sim.run
 
-    def same(a, b, outs, back, arity=None, ind=None, indmap=None):
-        ok, diff = orig_same(a, b, outs, back, arity, ind, indmap)
+    def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
+        ok, diff = orig_same(a, b, outs, back, arity, ind, indmap, own_value)
         if not ok and 'a' not in cap:
             cap.update(a=a, b=b, diff=diff, back=back, arity=arity, ind=ind, indmap=indmap)
         return ok, diff
