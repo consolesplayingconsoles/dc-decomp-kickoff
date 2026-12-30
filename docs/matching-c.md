@@ -83,7 +83,7 @@ The tools for it:
 
 - `python3 tools/common/fcmp.py src/<file>.c [function ...] -v`: compiles the file with the build's flags and compares each function with the
   original instruction by instruction. `--score` prints the number the permuter uses.
-- `python3 tools/7-reduction/permute.py src/<file>.c <function>`: tries rewrites that keep the meaning, kept when the score gets no worse.
+- `python3 tools/5-generated/permute.py src/<file>.c <function>`: tries rewrites that keep the meaning, kept when the score gets no worse.
 - `shc` flags live in one file, `tools/1-2-baseline/shc_flags.txt`; `build.sh` and `fcmp.py` read it.
 
 ## Idioms that changed register allocation

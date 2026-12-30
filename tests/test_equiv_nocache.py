@@ -50,7 +50,7 @@ class NoCache(unittest.TestCase):
         shutil.copytree(os.path.join(SCRIPTS, 'tools'), os.path.join(self.tmp, 'tools'), ignore=shutil.ignore_patterns('__pycache__'))
         for d in ('src', os.path.join('tests', 'f')):
             os.makedirs(os.path.join(self.tmp, d))
-        files = {'1ST_READ.BIN': CODE, 'BASE': b'%08X\n' % B, 'functions.txt': b'F %08x %d f\n' % (B, len(CODE)),
+        files = {'1ST_READ.BIN': CODE, 'BASE': b'%08X\n' % B, 'compiler_scan.txt': b'default game shc 5.1r13\ndefault sdk shc 5.1r13\n', 'functions.txt': b'F %08x %d f\n' % (B, len(CODE)),
                  os.path.join('src', 'f.c'): b'int f(void)\n{\n    return 5;\n}\n',
                  os.path.join('tests', 'f', 'f.json'): b'{"dev": [{}, {"regs": {"r4": "00000001"}}]}', 'driver.py': DRIVER.encode()}
         for name, data in files.items():

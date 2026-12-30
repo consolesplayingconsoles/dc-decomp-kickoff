@@ -112,6 +112,7 @@ class TestDeferred(unittest.TestCase):
         try:
             os.chdir(tmp)
             os.makedirs('src'); os.makedirs('tests')
+            open('compiler_scan.txt', 'w').write('default game shc 5.1r13\ndefault sdk shc 5.1r13\n')
             patcher = mock.patch.object(gen_pipe, '_equiv', lambda args: (lambda r: r.stdout + r.stderr)(fake_run(['python3', 'tools/sim/equiv.py'] + args)))
             patcher.start()
             self.addCleanup(patcher.stop)

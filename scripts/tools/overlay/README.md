@@ -30,6 +30,9 @@ build_overlays.sh [name ...]` runs it for every overlay (`JOBS=<n>`: n at a time
 to the disc's exact bytes is not done. `shc` cannot open its temp files under a long path ("Cannot open internal file"), so an overlay's
 build gives it a short one of its own (`/tmp/shc_<name>`).
 
+An overlay's C is compiled with the repo's default compiler, from `compiler_scan.txt` at the root. When another compiler built part of an
+overlay, or all of it, a `compiler_scan.txt` in `overlays/<name>/` says so, with addresses of that overlay.
+
 ### Tools on an overlay
 
 `bash tools/overlay/in.sh <name> <tool> <args>` runs a shared tool in the overlay's folder (`shdis.py --func X`, `equiv.py src/x.c`): it
@@ -52,7 +55,8 @@ runtime helpers of the main executable in the simulator's memory (`SH4SIM_ALSO`,
 - `overlays.tsv`: every disc file with code, tab separated: `name`, load address `base`, hash, `status` (the reason when a file is out of scope).
   The one place for an overlay's address: `python3 tools/overlay/ovtsv.py base <name>`. `tools/overlay/survey.py <disc.gdi> > overlays.tsv`
   writes a first one.
-- `overlays/<name>/`: `functions.txt`, `globals.txt` and `symbols.local.txt` of one overlay (committed). `setup.sh` adds the decompressed
+- `overlays/<name>/`: `functions.txt`, `globals.txt` and `symbols.local.txt` of one overlay, and its `compiler_scan.txt` when it has one
+  (committed). `setup.sh` adds the decompressed
   image `<name>.bin`, `asm/` and `objects.txt` (`tools/overlay/setup_overlays.py`; never committed).
 - The C units of the overlays are stored once (`overlays/src/<unit>.c`, or a source tree's own folders). `overlays/units.tsv` (overlay, unit,
   start, end, header options) says which overlays have each unit and at what range: the same code sits at a different address in each. The

@@ -1,0 +1,9 @@
+# What is known of each CodeWarrior the Katana SDK brings: one row per release, tab-separated. Read by compiler_scan.py.
+# CodeWarrior is in no archive the tools fetch from: it comes with the SDK the user supplies.
+#   release   as a range names it in compiler_scan.txt (codewarrior <release>): the SDK release that brings it
+#   kind      driver: a program run from the command line; plugin: the compiler of the CodeWarrior program, run through a wrapper
+#   program   the file, whatever the case of its name; spaces and underscores are the same
+#   sha256    of that file
+# release	kind	program	sha256
+r11b	driver	mwshc.exe	23fd6265e00e054e7746c58859f02d841dbcbc73d7310d524e55bab5c5a0c0f3
+r9	plugin	MW C-C++ SH.dll	d13af14874c00286f2cea6c646b1ec15b6ea36dc4c004aedd9c8d93c9f3ad76c

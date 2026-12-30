@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import ledger
 import sh4sim
+import unpoke_code
 
 M = 0xFFFFFFFF
 MAX_NEW = 24                 # new cases kept per function
@@ -222,11 +223,26 @@ def values(trace, comp):
     return r[ar], b
 
 
+def steps_beside(f):
+    """The floats directly above and below f, taken on its bits; around zero the smallest normal numbers (a denormal reads as zero,
+    FPSCR.DN = 1). None that is not finite."""
+    v = fb(f)
+    mag, sign = v & 0x7FFFFFFF, v & 0x80000000
+    if mag >= 0x7F800000: return []
+    near = (0x00800000, 0x80800000) if not mag else (sign | (mag + 1), sign | (mag - 1))
+    return [fl(x) for x in near if x & 0x7F800000 != 0x7F800000]
+
+
+def tried_value(v, is_float):
+    """What tells two values given to one compare apart: a float by its bits, so that one step beside another is another value."""
+    return fb(v) if is_float else v
+
+
 def candidates(kind, a, b):
     """Values for operand a that flip the compare (b stays)."""
     cur = result(kind, a, b) if kind not in ('feq', 'fgt') else None
     if kind in ('feq', 'fgt'):
-        pool = [b, b + 1.0, b - 1.0, 0.0, 1.0, -1.0, 100.0, -100.0]
+        pool = [b, b + 1.0, b - 1.0, 0.0, 1.0, -1.0, 100.0, -100.0] + steps_beside(b)
         now = (a == b) if kind == 'feq' else (a > b)
         return [c for c in pool if ((c == b) if kind == 'feq' else (c > b)) != now]
     if kind in ('tst', 'tstimm'):
@@ -254,6 +270,8 @@ def apply(case, prov, want, size_bits=None):
         return c
     if prov[0] in ('mem', 'fmem') and CTX['range'] and prov[1] < CTX['range'][1] and CTX['range'][0] < prov[1] + prov[2]:
         return None                                          # the function's own bytes (a constant in its pool): code, not an input
+    if prov[0] in ('mem', 'fmem') and unpoke_code.in_code(prov[1], prov[2]):
+        return None                                          # a word of any other function (its pool): code as well
     if prov[0] == 'mem':
         addr, size, off = prov[1], prov[2], prov[3]
         v = (want - off) & ((1 << (8 * size)) - 1)
@@ -337,7 +355,7 @@ def extend(name, sets, start, size, base, deep):
                 else:
                     cands = flip_values(kind, which, a, b)
                 for cand in cands:
-                    key = (pc, which, prov[0], prov[1], cand if not isf else round(cand, 3))
+                    key = (pc, which, prov[0], prov[1], tried_value(cand, isf))
                     if key in tried: continue
                     tried.add(key)
                     nc = apply(cases[ci], prov, cand)
@@ -401,7 +419,7 @@ def candidates_b(kind, a, b):
     """Values for the second operand (b, a stays) that flip the compare."""
     if kind in ('feq', 'fgt'):
         now = (a == b) if kind == 'feq' else (a > b)
-        return [c for c in (a, a + 1.0, a - 1.0, 0.0, 1.0) if ((a == c) if kind == 'feq' else (a > c)) != now]
+        return [c for c in [a, a + 1.0, a - 1.0, 0.0, 1.0] + steps_beside(a) if ((a == c) if kind == 'feq' else (a > c)) != now]
     cur = result(kind, a, b)
     return sorted({c & M for c in (a, a + 1, a - 1, 0, 1, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000) if result(kind, a, c & M) != cur})
 
@@ -946,7 +964,7 @@ def rescue(name, start, size, base, deep, steps=20000):
                     else:
                         cs = flip_values(kind, which, x, y) if which == 'a' else flip_values(kind, which, y, x)
                     for cand in cs:
-                        key = (pc, which, prov[0], prov[1], cand if not isf else round(cand, 3))
+                        key = (pc, which, prov[0], prov[1], tried_value(cand, isf))
                         if key in tried: continue
                         tried.add(key)
                         nc = apply(case, prov, cand)

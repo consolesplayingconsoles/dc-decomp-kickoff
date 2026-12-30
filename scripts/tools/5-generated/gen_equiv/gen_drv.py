@@ -1,8 +1,6 @@
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '../..')))
 import toolpath  # noqa: E402,F401
-import layout as _layout  # noqa: E402
-_CODE=_layout.region('code') or (0,0)      # the code the cases may not write to (layout.txt)
 import sys,re,json,os,subprocess,struct,random,zlib,time
 sys.path.insert(0,os.path.dirname(__file__))
 import gen_core as G
@@ -17,6 +15,25 @@ def build(name,ret,passthru=False):
         import sizes
         return sizes.c_size(n,text,c.protos)
     return framegate.build_gated(_build,size,name,ret,passthru)
+def unused_loads(body,decls):
+    """A load whose value nothing uses: the original made the read anyway (the compiler keeps a read only when it is volatile, a
+    device register or a dummy read), so it is written as a volatile read the compiler cannot drop, and its temporary is declared
+    no more. An integer read is a statement of its own, `*(volatile int *)(x);`. A float read is read into a local that is then
+    discarded, `{ float vf_ = *(volatile float *)(x); (void)vf_; }`: CodeWarrior stops with an internal error on a float value
+    thrown away, and SHC compiles both forms to the same code. protocheck.scan_discarded and rewrites.drop_dead_frame know both."""
+    import collections
+    occ=collections.Counter(re.findall(r'\b[A-Za-z_]\w*\b','\n'.join(body)))
+    for i_,l_ in enumerate(body):
+        m_=re.match(r'^(\s*)([tu]\d+) = \*\(((?:unsigned |signed )?(?:char|short|int)|float) \*\)(.*);$',l_)
+        if m_ and occ[m_.group(2)]==1:
+            if m_.group(3)=='float':
+                body[i_]='%s{ float vf_ = *(volatile float *)%s; (void)vf_; }'%(m_.group(1),m_.group(4))
+            else:
+                body[i_]='%s*(volatile %s *)%s;'%(m_.group(1),m_.group(3),m_.group(4))
+            decls[:]=[d for d in decls if not re.match(r'^(int|float) %s;$'%m_.group(2),d)]
+    return body
+
+
 def _build(name,ret,passthru=False):
     c=G.run(name,passthru)
     ip=sorted(c.iuse); fp=sorted(c.fuse)
@@ -166,14 +183,7 @@ def _build(name,ret,passthru=False):
             drop_.add(nm); decls.remove(d)
     if drop_: text=re.sub(r'\b(%s) = '%'|'.join(map(re.escape,sorted(drop_))),'',text)
     body=text.strip('\n').split('\n')
-    occ=collections.Counter(re.findall(r'\b[A-Za-z_]\w*\b','\n'.join(body)))
-    # a load whose value nothing uses: the original made the read anyway (the compiler keeps a read only when it is volatile, a device
-    # register or a dummy read), so it is written as a volatile read the compiler cannot drop
-    for i_,l_ in enumerate(body):
-        m_=re.match(r'^(\s*)([tu]\d+) = \*\(((?:unsigned |signed )?(?:char|short|int)|float) \*\)(.*);$',l_)
-        if m_ and occ[m_.group(2)]==1:
-            body[i_]='%s*(volatile %s *)%s;'%(m_.group(1),m_.group(3),m_.group(4))
-            decls[:]=[d for d in decls if not re.match(r'^(int|float) %s;$'%m_.group(2),d)]
+    body=unused_loads(body,decls)
     if os.environ.get('GEN_EXT','1')!='0': body=merge_ext(body,decls)
     if os.environ.get('GEN_SIGN','1')!='0': body=sign_idiom(body,decls)
     if os.environ.get('GEN_INLINE','1')!='0': body=inline_single(body,decls)
@@ -492,12 +502,57 @@ RUNTIME={a for a,n in G.FUNCS.items() if shcruntime.is_runtime(n) or n in G.HELP
 ERRS={}             # why the original did not finish on the cases drawn, counted (for the failure report)
 HW=[True]           # whether the function names a hardware address: only then are its device accesses part of a case
 HWNAMED=[set()]     # the addresses outside RAM the function's code names (masked to 29 bits): its hardware
-def _names_hardware(src):
+def _scaled(s,o):
+    """Whether the name or number at match o of s is scaled there: shifted, multiplied, masked or divided, or the amount of one
+    (behind a cast or a minus too: `t19 << (int)(-t18)`). Scaled, it is an index or a number, not the base of an address."""
+    return (re.match(r'\s*(?:<<|>>|\*|&|/|%)',s[o.end():])
+            or re.search(r'(?:<<|>>|[*&/%])\s*(?:\(\s*(?:unsigned\s+|signed\s+)?(?:int|short|char)\s*\)|[(\s-])*$',s[:o.start()]))
+def _accesses(src):
+    """The loads and stores written in the C, as the generator records them (Ctx.mem_addrs): ('c', address) for a constant address,
+    ('e', text) for one that is computed."""
+    out=[]
+    for m in re.finditer(r'\*\((?:volatile )?(?:unsigned |signed )?\w+ \*\)',src):
+        rest=src[m.end():]
+        k=re.match(r'0x([0-9A-Fa-f]+)\b',rest)
+        if k: out.append(('c',int(k.group(1),16)))
+        elif rest[:1]=='(':
+            depth=0
+            for i,ch in enumerate(rest):
+                depth+=(ch=='(')-(ch==')')
+                if not depth: out.append(('e',rest[:i+1])); break
+        else:
+            k=re.match(r'\w+',rest)
+            if k: out.append(('e',k.group(0)))
+    return out
+def _names_hardware(src,mem_addrs=None):
+    """Whether the function names hardware, and which (HWNAMED): the addresses outside RAM that are the address of one of
+    its loads or stores. Written as the address itself, inside the address unscaled, or held by a variable the address is
+    made from, through any number of assignments (as address_params follows a parameter). The same number as a mask, a
+    stored or compared value or a call's argument is a number: `& 0xFFFFFFFF` made every such function a hardware one, and
+    its cases that followed a stray pointer were dropped where a plain function's are repaired. mem_addrs: the accesses the
+    generator recorded; without them, those the C writes."""
     HWNAMED[0]=set()
-    for m in re.findall(r'0x([0-9A-Fa-f]{5,8})',src):
-        v=int(m,16)
+    def take(v):
         ram=0x0C000000<=v<0x0D000000 or 0x8C000000<=v<0x8D000000 or 0xAC000000<=v<0xAD000000
         if v>=0x00200000 and not ram: HWNAMED[0].add(v&0x1FFFFFFF)
+    todo=[]
+    def read(e):              # an address, or what a variable of one is given: its unscaled numbers are bases and variables feed it
+        for o in re.finditer(r'\b0x([0-9A-Fa-f]{5,8})\b',e):
+            if not _scaled(e,o): take(int(o.group(1),16))
+        todo.extend(o.group(1) for o in re.finditer(r'\b([tu]\d+|R\d+|v\d+_\d+|stk_\d+)\b',e) if not _scaled(e,o))
+    for kind,e in (_accesses(src) if mem_addrs is None else mem_addrs):
+        if kind=='c': take(e)
+        else: read(e)
+    # a word of the frame is one more variable
+    text=re.sub(r'\*\((?:unsigned )?int \*\)\(\(\(int\)stk \+ (\d+)\)\)',r'stk_\1',src)
+    seen=set()
+    while todo:
+        v=todo.pop()
+        if v in seen: continue
+        seen.add(v)
+        for m in re.finditer(r'(?<![\w.>])%s = ([^;]*);'%re.escape(v),text):
+            if re.search(r'[<>!=]=|[^<>]<[^<]|[^<>-]>[^>]|\?',m.group(1)): continue      # a comparison or a choice: a flag
+            read(m.group(1))
     return bool(HWNAMED[0])
 def unnamed_region(devs,named):
     """An access outside RAM in a 16 MB region the function's code names no address in: a stray pointer from a drawn input (a random
@@ -714,7 +769,9 @@ def grow(name,runs,V,rng,HOT,budget=int(os.environ.get('GEN_BUDGET','1200'))):
         n0,c0=original_runs(name,e)
         start,size=G.SPANS[name]
         ph=lambda x:x&0x1FFFFFFF      # the simulator reports reads at 0C..., functions.txt may say 8C...: the same bytes, compared as physical addresses
-        late=[a&~3 for a in LAST_READS if 0x0C000000<=(a&0x1FFFFFFF)<0x0D000000 and not ph(start)-0x1000<=ph(a)<ph(start)+size+0x1000][-10:]
+        late=[a&~3 for a in LAST_READS if 0x0C000000<=(a&0x1FFFFFFF)<0x0D000000
+              and not ph(start)-0x1000<=ph(a)<ph(start)+size+0x1000
+              and not unpoke_code.in_code(a&~3,4)][-10:]      # nor a word of any other function: code, not an input
         v=rng.choice(HOT) if rng.random()<0.7 else rng.choice(V)
         if late and rng.random()<0.8:
             # the words the original read last are the ones its final guard looked at: set one of them
@@ -923,8 +980,7 @@ def address_params(mem_addrs,text):
     # assignments take in unscaled (`R9 = (R9 + R5)`, `R5 = a5`: a5 is the base; `t1 = (t0 << 5) + a5`: t0 is an index). Drawn as a plain
     # number, the base sent the loads outside RAM, where every access is compared in order, and the C was failed on the compiler's order
     # of two loads of a pair. A loop's pointer started from a parameter (t0 = a4, vmsfs_memcpyl) is the one-step case
-    scaled=lambda s,o: (re.match(r'\s*(?:<<|>>|\*|&|/|%)',s[o.end():])      # a shift, a product, a mask: an index or a number; a shift amount
-                        or re.search(r'(?:<<|>>|[*&/%])\s*(?:\(\s*(?:unsigned\s+|signed\s+)?(?:int|short|char)\s*\)|[(\s-])*$',s[:o.start()]))      # behind a cast or a minus too: `t19 << (int)(-t18)`
+    scaled=_scaled      # a shift, a product, a mask: an index or a number; a shift amount
     # a word of the stack frame written and read back is one more variable (stk_4): a pointer spilled there and loaded into each address
     # (a strip walked two bytes at a time) was drawn as a number, its strip lengths read 0 and the original never finished
     text=re.sub(r'\*\((?:unsigned )?int \*\)\(\(\(int\)stk \+ (\d+)\)\)',r'stk_\1',text)
@@ -959,7 +1015,7 @@ def tests(name,c,src):
     if STEPS[0] is None: ENDLESS[name]=[]
     if STEPS[0] is None: DEADLINE[0]=time.time()+draw_seconds(name)      # the long-cap retry (this function calling itself) keeps it: it reset it, entryCharaSelExec drew 1,214 s against an alarm of 1,029
     NOSTACK[0]=not any(n>=8 for n in c.iuse)
-    HW[0]=_names_hardware(src)
+    HW[0]=_names_hardware(getattr(c,'draw_src',None) or src,c.mem_addrs)
     hc=hand_cases(name)
     if hc and STEPS[0] is None:                                  # supplied by hand: the candidates, filtered and picked as drawn ones are
         ch=pick(name,hc,36)
@@ -1046,7 +1102,7 @@ def tests(name,c,src):
             for n in fp: regs['fr%d'%n]=rng.choice(floats)
             if getattr(c,'xf_entry',False):
                 for i in range(16): regs['xf%d'%i]=rng.choice(floats)
-            for k_ in [k_ for k_ in poke if _CODE[0]<=(0x0C000000|(int(k_,16)&0x1FFFFFFF))<_CODE[1]]: del poke[k_]       # the code is read-only on the console: a case may not change a literal pool
+            poke=unpoke_code.strip(poke)       # the code is read-only on the console: a case may not change a word of it
             poke=unpoke_code.code_pointers(poke,G.BIN,G.BASE,list(G.SPANS.values()))      # a jump table's entries keep the image's values: drawn ones sent the original to garbage
             d={'about':'case %d'%i,'poke':poke}
             if uses_gbr:            # GBR on RAM, filled like other memory: left 0, @(0,gbr) wrote device memory and the case was thrown out (nlSetPaletteData)

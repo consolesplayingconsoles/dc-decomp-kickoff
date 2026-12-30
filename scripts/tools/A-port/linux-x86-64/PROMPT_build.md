@@ -25,9 +25,10 @@ the files in `src/` or `sdk/`: the console build is not touched. `port/linux-x86
 1. **The container**, once: the image from `port/linux-x86-64/Dockerfile`, its name in the repo's `.env` as `PORT_IMAGE`, beside `GDI` (the
    disc image: the program is named after it) and `PORT_WIDESCREEN`. A key that is missing stops the build and names itself. On
    x86-64 Linux with the same compiler and libraries the build also runs without the container.
-2. **Build.** The first time everything is compiled. After that `--keep-objects` compiles again only the files whose own text
-   changed; `--only PATTERN` and `--compile-only` narrow it further while one file is being worked on. The count the build prints
-   includes the files it skipped.
+2. **Build.** `--syntax-only` first: it lists every file that does not compile for the host in `build/native/errors.txt`, with no
+   object written, so those are corrected before the long build. The first time everything is compiled.
+   After that `--keep-objects` compiles again only the files whose own text changed; `--only PATTERN` and `--compile-only`
+   narrow it further while one file is being worked on. The count the build prints includes the files it skipped.
 3. **Read the summary**, not the exit code. Three files say what happened:
    - `build/native/errors.txt`: the files that failed to compile, each with its first error.
    - `build/native/census.txt`: what was stubbed, the data names, the names taken from the host's C library.

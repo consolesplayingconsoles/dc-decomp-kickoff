@@ -1,5 +1,5 @@
-"""native_build.py --target NAME [--jobs N] [--only PATTERN] [--compile-only] [--keep-objects]: builds the native game from the C in src/
-for one port, a folder of port/ beside runtime/ (linux-x86-64: an x86-64 Linux program). No port is the default.
+"""native_build.py [--jobs N] [--only PATTERN] [--compile-only] [--syntax-only] [--keep-objects]: builds the native game from the
+C in src/ as an x86-64 Linux program, with this port's own C (port/linux-x86-64/, beside the runtime the host ports share).
 
 Steps:
   compile  every src/game/**/*.c with the host compiler into build/native/obj/ (errors listed per file in build/native/errors.txt)
@@ -7,8 +7,8 @@ Steps:
   stubs    a stub for each function the game needs and no object defines (it reports itself once and returns 0);
            symbols.txt's data names become absolute symbols at their console addresses
   table    the dispatch table: console address -> host function, for calls through pointers and addresses
-  link     build/native/<your disc image's name>, with port/runtime (shared by every target), the target's own C
-           (port/<name>/) and the play math
+  link     build/native/<your disc image's name>, with port/runtime (shared by the host ports), this port's own C
+           (port/linux-x86-64/) and the play math
 
 The game's C runs unchanged. It is compiled for x32 (x86-64 instructions and register calling convention, 32-bit int, long
 and pointers: the SH-4's sizes, so every record keeps its console layout), then converted to ELF64 and linked with the
@@ -18,7 +18,7 @@ faults into the dispatch table. See port/README.md.
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..', '..')))
 import toolpath  # noqa: E402,F401
-import argparse, concurrent.futures as cf, os, re, subprocess, sys
+import argparse, concurrent.futures as cf, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # tools/A-port: the tools every host port shares (sh4abi)
 
@@ -177,6 +177,7 @@ def fixed_src():
 
 os.environ['PORT_SRC'] = fixed_src()
 import sh4abi  # noqa: E402
+import shifts  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 OUT = os.path.join(ROOT, 'build', 'native')
@@ -191,22 +192,22 @@ GAME_FLAGS = ['-std=gnu89', '-O1', '-g', '-w', '-fno-pie', '-fno-pic', '-fwrapv'
               '-Wno-error=implicit-int', '-Wno-error=return-type', '-Wno-error=incompatible-function-pointer-types',
               '-I' + os.environ['PORT_SRC'], '-I' + os.path.join(ROOT, 'port', 'runtime'),
               '-include', os.path.join(ROOT, 'port', 'runtime', 'prelude.h')]
-HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'),
+HOST_FLAGS = ['-std=gnu11', '-O2', '-g', '-Wall', '-fno-pie', '-fno-pic', '-I' + os.path.join(ROOT, 'port', 'runtime'), '-I' + OUT,      # OUT: xlate.inc, which sh4.c includes
               '-I' + os.path.join(ROOT, 'port', 'third_party', 'sa_numeric')]
 RUNTIME = sorted('port/runtime/' + f for f in os.listdir(os.path.join(ROOT, 'port', 'runtime')) if f.endswith('.c'))
 NUMERIC = ['port/third_party/sa_numeric/math.c']
 
 
-def target_sources(name):
-    """the C files of one port, port/<name>/: its entry, window, drawing. The runtime in port/runtime/ is shared by the host ports;
-    no port is the default, so a build that names none, or one the repo does not have, stops and says which there are"""
-    root = os.path.join(ROOT, 'port')
-    have = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d not in ('runtime', 'third_party')) \
-        if os.path.isdir(root) else []
-    if not name or name not in have:
-        sys.exit('[ERROR] %s. Name one with --target: %s' % ('no port named' if not name else 'no port "%s" in port/' % name,
-                                                              ', '.join(have) or 'port/ has none'))
-    return sorted('port/%s/%s' % (name, f) for f in os.listdir(os.path.join(root, name)) if f.endswith('.c'))
+PORT = 'linux-x86-64'                    # the port this build makes: an x86-64 Linux program
+
+
+def port_sources():
+    """the C files of this build's port, port/linux-x86-64/: its entry, window, drawing. The runtime in port/runtime/ is shared by
+    the host ports. A repo without the folder stops and says so"""
+    folder = os.path.join(ROOT, 'port', PORT)
+    if not os.path.isdir(folder):
+        sys.exit('[ERROR] no port/%s in this repo: copy it from the template' % PORT)
+    return sorted('port/%s/%s' % (PORT, f) for f in os.listdir(folder) if f.endswith('.c'))
 
 
 def game_sources(only):
@@ -428,16 +429,52 @@ def needs_compile(obj_time, input_times, tool_times, keep_objects):
     return obj_time <= max(list(input_times) + ([] if keep_objects else list(tool_times)))
 
 
-def compile_one(src):
-    o = obj_of(src)
-    if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(src), os.path.getmtime(PRELUDE)],
-                         [os.path.getmtime(__file__), os.path.getmtime(sh4abi.__file__)], KEEP_OBJECTS):
-        return src, 0, ''
+def prepared(src):
+    """(the file the compiler is given, its own flags): the source, or the copy with the build's text changes"""
     text = native_text(src)
     if text is not None:
         src = os.path.join(OUT, 'src', os.path.basename(src))
         os.makedirs(os.path.dirname(src), exist_ok=True)
-        open(src, 'w').write(text)
+        with open(src, 'w') as f:
+            f.write(text)
+    # an SDK source unit: its headers, and machine.h's compiler side (clang says it is GCC, which picks SH-4 assembly there)
+    extra = ['-U__GNUC__'] + ['-I' + d for d in SDK_INC[os.path.basename(src)]] if os.path.basename(src) in SDK_INC else []
+    return src, extra
+
+
+def check_one(src):
+    """--syntax-only: the file through the build's compiler, flags and text changes, up to its errors; no object is written"""
+    src, extra = prepared(src)
+    r = subprocess.run(GAME_CC + GAME_FLAGS + extra + ['-fsyntax-only', src], capture_output=True, text=True)
+    return src, r.returncode, r.stderr
+
+
+def sh4_shifts(src, flags, out):
+    """(the file to compile, its flags): a source that shifts by a variable goes through the preprocessor into `out`, where
+    those shifts do what the SH-4 does (shifts.py); any other is compiled as it is"""
+    def clang(*args):
+        return subprocess.run(GAME_CC + flags + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    text = clang('-E', src)
+    if not shifts.may_have(text):
+        return src, flags
+    with open(out, 'wb') as f:
+        f.write(text)
+    at = flags.index('-include')
+    source_flags, flags = flags, flags[:at] + flags[at + 2:]      # the prelude is in the text now
+    done = shifts.rewrite(text, json.loads(clang('-fsyntax-only', '-Xclang', '-ast-dump=json', out)), open(SHIFT_H, 'rb').read())
+    if done == text:
+        return src, source_flags
+    with open(out, 'wb') as f:
+        f.write(done)
+    return out, flags
+
+
+def compile_one(src):
+    o = obj_of(src)
+    if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(p) for p in (src, PRELUDE, SHIFT_H)],
+                         [os.path.getmtime(p) for p in (__file__, sh4abi.__file__, shifts.__file__)], KEEP_OBJECTS):
+        return src, 0, ''
+    src, extra = prepared(src)
     # through LLVM IR, so that the game's memory behaves as on the console:
     #  - every load and store left after the locals become registers is volatile: the game spins on words its interrupts
     #    change and expects each access it wrote to happen, in order (SHC does no more than that); this also keeps clang
@@ -445,9 +482,11 @@ def compile_one(src):
     #  - every alignment the code claims above 4 is capped there: the console's data guarantees no more (a global array
     #    sits wherever the image put it), where the x86-64 ABI would give large arrays 16
     base = o[:-2]
-    # an SDK source unit: its headers, and machine.h's compiler side (clang says it is GCC, which picks SH-4 assembly there)
-    extra = ['-U__GNUC__'] + ['-I' + d for d in SDK_INC[os.path.basename(src)]] if os.path.basename(src) in SDK_INC else []
-    r = subprocess.run(GAME_CC + GAME_FLAGS + extra + ['-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', src, '-o', base + '.0.ll'],
+    try:
+        src_c, flags = sh4_shifts(src, GAME_FLAGS + extra, base + '.i')
+    except subprocess.CalledProcessError as e:
+        return src, e.returncode, e.stderr.decode(errors='replace')
+    r = subprocess.run(GAME_CC + flags + ['-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', src_c, '-o', base + '.0.ll'],
                        capture_output=True, text=True)
     if r.returncode == 0:
         r = subprocess.run(['opt', '-passes=sroa,mem2reg', '-S', base + '.0.ll', '-o', base + '.1.ll'], capture_output=True, text=True)
@@ -465,7 +504,7 @@ def compile_one(src):
     if r.returncode == 0:
         open(base + '.4.ll', 'w').write(mmio_calls(open(base + '.3.ll').read()))
         r = subprocess.run(GAME_CC + ['-O1', '-g', '-w', '-fno-pic', '-c', base + '.4.ll', '-o', o + '.x32'], capture_output=True, text=True)
-    for ext in ('.0.ll', '.1.ll', '.2.ll', '.3.ll', '.4.ll'):
+    for ext in ('.i', '.0.ll', '.1.ll', '.2.ll', '.3.ll', '.4.ll'):
         if os.path.exists(base + ext):
             os.unlink(base + ext)
     if r.returncode == 0:
@@ -512,6 +551,7 @@ def read_symbols():
 
 
 PRELUDE = os.path.join(ROOT, 'port', 'runtime', 'prelude.h')
+SHIFT_H = os.path.join(ROOT, 'port', 'runtime', 'shift.h')
 
 
 # functions that take an argument list: the SH-4's is a plain pointer to the values, the host's a structure, so the host's
@@ -605,8 +645,14 @@ def aspect_defines(root):
     return ['-DPORT_ASPECT_W=%d' % (16 if wide else 4), '-DPORT_ASPECT_H=%d' % (9 if wide else 3)]
 
 
-def host_compile(src, quiet=False):
+def host_compile(src, quiet=False, headers=False):
+    """the object of a runtime file; headers: not compiled again when the object is newer than the file, the runtime's headers and this script"""
     o = os.path.join(OUT, os.path.splitext(os.path.basename(src))[0] + '.host.o')
+    if headers:
+        deps = [os.path.join(ROOT, src), __file__] + [os.path.join(ROOT, 'port', 'runtime', h) for h in os.listdir(os.path.join(ROOT, 'port', 'runtime'))
+                                                        if h.endswith('.h')]
+        if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(d) for d in deps], [], False):
+            return o
     name, title = program_name(ROOT)
     names = ['-DPORT_NAME="%s"' % name.replace('"', '').replace('\\', ''), '-DPORT_TITLE="%s"' % title.replace('"', '').replace('\\', '')]
     names += aspect_defines(ROOT)
@@ -619,15 +665,16 @@ def host_compile(src, quiet=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--target', help='the port to build: a folder of port/ beside runtime/ (no default)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--only')
     ap.add_argument('--compile-only', action='store_true')
+    ap.add_argument('--syntax-only', action='store_true',
+                    help='only say which files do not compile for the host (errors.txt): no object, no link')
     ap.add_argument('--keep-objects', action='store_true',
                     help='do not recompile a file only because the build scripts changed')
     a = ap.parse_args()
-    target = target_sources(a.target)
-    HOST_FLAGS.append('-I' + os.path.join(ROOT, 'port', a.target))
+    target = port_sources()
+    HOST_FLAGS.append('-I' + os.path.join(ROOT, 'port', PORT))
     os.makedirs(OBJ, exist_ok=True)
 
     global KEEP_OBJECTS
@@ -636,7 +683,7 @@ def main():
     failed = []
     print('compile: %d game files' % len(srcs), flush=True)
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for i, (src, rc, err) in enumerate(ex.map(compile_one, srcs), 1):
+        for i, (src, rc, err) in enumerate(ex.map(check_one if a.syntax_only else compile_one, srcs), 1):
             if rc:
                 failed.append((src, err))
             if i % 100 == 0 or i == len(srcs):
@@ -644,8 +691,9 @@ def main():
     with open(os.path.join(OUT, 'errors.txt'), 'w') as f:
         for src, err in failed:
             f.write('### %s\n%s\n' % (os.path.relpath(src, ROOT), err))
-    print('compile: %d of %d game files built, %d failed (build/native/errors.txt)' % (len(srcs) - len(failed), len(srcs), len(failed)))
-    if a.compile_only or a.only:
+    print('compile: %d of %d game files %s, %d failed (build/native/errors.txt)'
+          % (len(srcs) - len(failed), len(srcs), 'compile' if a.syntax_only else 'built', len(failed)))
+    if a.compile_only or a.syntax_only or a.only:
         return 1 if failed else 0
 
     built = [s for s in srcs if os.path.exists(obj_of(s)) and s not in {f for f, _ in failed}]
@@ -700,7 +748,7 @@ def main():
     if weaken:
         print('duplicates: %d names defined twice; the matching unit\'s or the first definition kept' % sum(map(len, weaken.values())))
     hobjs, runtime_defined = [], set()
-    for src in RUNTIME + target + NUMERIC:
+    for src in [x for x in RUNTIME if not x.endswith('/sh4.c')] + target + NUMERIC:     # sh4.c after the function list: it includes xlate.inc
         o = host_compile(src)
         hobjs.append(o)
         runtime_defined |= nm(o)[0]
@@ -749,6 +797,15 @@ def main():
     print('census: %d objects; %d console functions stubbed, %d data symbols, %d from host libc, %d other names stubbed '
           '(build/native/census.txt)' % (len(objs), len(stub_fns), len(data), len(libc), len(other)))
     hobjs.append(host_compile(os.path.relpath(gen, ROOT), quiet=True))
+    # the interpreter, with the functions it runs translated ahead of time (xlate.py): every function that has no C and does not drive
+    # hardware, not only the ones the C names, since the game also reaches some through a table or a pointer
+    import xlate
+    no_c = [n for n in fns if n not in have and n not in libc and n not in stub_fns]
+    chunks = xlate.write(ROOT, [(n, fns[n]) for n in interp_fns + interpreted(no_c, fns, ROOT)], os.path.join(OUT, 'xlate.inc'))
+    # the translation is in files of a few thousand instructions: compiled together, and again only when one of them changed
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        hobjs += list(ex.map(lambda x: host_compile(os.path.relpath(x, ROOT), quiet=True, headers=True), chunks))
+    hobjs += [host_compile(x) for x in RUNTIME if x.endswith('/sh4.c')]
     defsyms = ['-Wl,--defsym=%s=0x%08X' % (n, syms[n]) for n in data]
     rsp = os.path.join(OUT, 'link.rsp')
     with open(rsp, 'w') as f:

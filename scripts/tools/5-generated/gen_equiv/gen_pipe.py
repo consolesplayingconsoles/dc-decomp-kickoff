@@ -116,13 +116,16 @@ def _asm_kind(it):
     return None
 def compatible_groups(items):
     """The items in groups whose prototypes agree (no callee declared two ways, nor declared unlike its definition) and that compile
-    the same way (_asm_kind), in order: what one file can hold"""
+    the same way (_asm_kind) and with the same compiler (the range of compiler_scan.txt each function's address is in: a file is
+    compiled by one), in order: what one file can hold"""
+    import compiler_scan
+    built={n:i for i,ns in enumerate(compiler_scan.by_compiler([it[0] for it in items])) for n in ns}
     groups=[]; rest=list(items)
     while rest:
-        protos={}; g=[]; later=[]; kind=None
+        protos={}; g=[]; later=[]; kind=None; by=built[rest[0][0]]
         for it in rest:
             d=_declares(it); k=_asm_kind(it)
-            if _agrees(protos,d) and (k is None or kind is None or k==kind): protos.update(d); g.append(it); kind=kind or k
+            if built[it[0]]==by and _agrees(protos,d) and (k is None or kind is None or k==kind): protos.update(d); g.append(it); kind=kind or k
             else: later.append(it)
         if not g: g=[later.pop(0)]
         groups.append(g); rest=later

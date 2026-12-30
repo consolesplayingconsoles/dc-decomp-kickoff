@@ -109,6 +109,11 @@ def write_batch(keep):
     if len(libs)>1:
         for names_ in libs.values(): write_batch([it for it in keep if it[0] in names_])
         return
+    import compiler_scan                                 # a file is compiled by one compiler: the functions of each go to a file of their own
+    built=compiler_scan.by_compiler([it[0] for it in keep],sdk_place.where('gen_',[it[0] for it in keep]))
+    if len(built)>1:
+        for names_ in built: write_batch([it for it in keep if it[0] in names_])
+        return
     protos={}
     for it in keep:
         for a,b in it[3].items(): protos[a]=b

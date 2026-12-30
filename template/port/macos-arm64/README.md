@@ -1,6 +1,6 @@
 # macOS on Apple silicon
 
-This is the memory layer of a native port. The game compiler, entry point and display are still to come. The Linux build's directory listing can see this folder, but its compiler cannot build a Mac program.
+This is the memory layer of a native port. The game compiler, entry point and display are still to come.
 
 ## Console addresses
 

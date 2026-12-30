@@ -16,7 +16,7 @@ _**This is not a traditional, human-idiomatic decompilation.** It is structured 
 starting point for a human-idiomatic rewrite, as a fork or a new project: equivalent C, the asset maps, the Shuriken Explorer views, the
 build and the notes in [docs/engine.md](docs/engine.md)._
 
-<!-- optional: delete this whole section if the decomp has no mods -->
+<!-- optional: delete this whole section if the decomp has no mods; with mods, write the examples/README.md it links -->
 ## Examples
 
 Mods built on top of this decomp, running on a real Dreamcast: <!-- one line per mod -->.
@@ -43,7 +43,8 @@ x86_64 without Docker, `DC_LOCAL=1` runs the tools through `wibo` instead.
 2. Get the tools (once):
 
    ```
-   git clone --branch "$(cat KICKOFF)" --depth 1 https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   git clone https://github.com/consolesplayingconsoles/dc-decomp-kickoff ../dc-decomp-kickoff
+   v=$(cat KICKOFF); git -C ../dc-decomp-kickoff checkout "${v##*+}"   # a tag, or the commit after the + of a dev version
    ```
 
    ```
@@ -145,7 +146,7 @@ Updated on every commit by [`tools/hooks/pre-commit`](tools/hooks/pre-commit) (e
 | [docs/engine.md](docs/engine.md) | The author's notes: the particularities of this game's code and data |
 | [models.txt](models.txt), [model-map/](model-map/) | What is known about the game's models, and the map made from it |
 | [setup.sh](setup.sh), [get_compilers.py](get_compilers.py), [Makefile](Makefile), [build.sh](build.sh), [disc.sh](disc.sh) | The setup, the compiler fetch and the build |
-| [badges/](badges), [status.txt](status.txt), [.recomp.json](.recomp.json) | The progress badge, its statuses and the project's metadata |
+| [badges/](badges), [status.txt](status.txt), [.recomp.json](.recomp.json) | The progress and status badges, the statuses and the project's metadata |
 
 What the build writes locally (`tools/`, `asm/`, `build/`, `state/`, your executable) is git-ignored: [Build and run](#build-and-run) makes it.
 

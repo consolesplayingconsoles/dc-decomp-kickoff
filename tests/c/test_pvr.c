@@ -18,7 +18,12 @@
                text); one with it set is 3D, the camera-facing models included (the passengers' dollar marker); an
                untextured one is a plain fill
     texture    every pixel of the clip area is written, 512 wide and 481 high, whatever the region array holds (there,
-               an entry early in it had other words, with the last-entry bit: the pause was black past 96 pixels) */
+               an entry early in it had other words, with the last-entry bit: the pause was black past 96 pixels)
+
+   And the hash that says whether a decoded texture is still good: it covers every byte decode() reads, or the old picture
+   stays on screen when the game changes only a byte it leaves out:
+    stride     a stride under the width: the last row still reads the whole width
+    trailing   a size that is no multiple of 4 (a mipmapped VQ texture): the last 1 to 3 bytes count */
 #include <string.h>
 
 #include "check.h"
@@ -55,6 +60,26 @@ static void frame(uint32_t base, uint32_t limit)
     REG(PVR + 0x124) = base;
     REG(PVR + 0x130) = limit;
     pvr_ta_list_init();
+}
+
+/* the bytes, from just before the end of the hashed span to 1 KB past it, that change the decoded picture and not the hash */
+static int hash_misses(uint32_t tcw, int w, int h, int stride)
+{
+    static uint32_t before[64 * 64], after[64 * 64];
+    uint32_t start, bytes;
+    int alpha, misses = 0;
+    tex_span(tcw, w, h, stride, &start, &bytes);
+    for (uint32_t i = 0; i < bytes + 1024; i++)
+        VRAM64[start + i] = (uint8_t)(i * 37 + (i >> 8));
+    decode(tcw, w, h, stride, before, &alpha);
+    uint64_t hash = fnv(VRAM64 + start, bytes, 0);
+    for (uint32_t i = bytes - 8; i < bytes + 1024; i++) {
+        VRAM64[start + i] ^= 0xFF;
+        decode(tcw, w, h, stride, after, &alpha);
+        misses += memcmp(before, after, (size_t)(w * h) * 4) != 0 && fnv(VRAM64 + start, bytes, 0) == hash;
+        VRAM64[start + i] ^= 0xFF;
+    }
+    return misses;
 }
 
 int main(void)
@@ -105,5 +130,11 @@ int main(void)
     CHECK(tex[0] == 0xFFFF && tex[511] == 0xFFFF, "texture: the first line, 512 wide, got %04X %04X", tex[0], tex[511]);
     CHECK(tex[480 * 512 + 511] == 0xFFFF, "texture: the last pixel, line 480, got %04X", tex[480 * 512 + 511]);
     CHECK(tex[481 * 512] == 0, "texture: nothing past the clip area, got %04X", tex[481 * 512]);
+
+    const uint32_t rgb565 = 1u << 27, strided = 1u << 26, vq = 1u << 30, mipmapped = 1u << 31;
+    int missed = hash_misses(rgb565 | strided, 64, 8, 32);
+    CHECK(missed == 0, "stride: every byte of the last row is hashed, %d were not", missed);
+    missed = hash_misses(rgb565 | vq | mipmapped, 8, 8, 0);
+    CHECK(missed == 0, "trailing: the bytes after the last whole word are hashed, %d were not", missed);
     return check_done("test_pvr");
 }

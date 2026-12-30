@@ -16,6 +16,6 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
   (reshaped/sonic-adventure), ported to this release
 - SDK source: 256 library functions whose bytes the supplied SDK source reproduces (`sdk-verified.txt`)
 - What broke or surprised -> what changed in the skill: the game's own code matches an older compiler than the SDK units
-  (SHC 5.1 Release 4 against Release 13) -> units can name their compiler (`+r04`, `SDK_R04_PATH`); most of the game's code is
+  (SHC 5.1 Release 4 against Release 13) -> units can name their compiler (`@shc <release>`); most of the game's code is
   in overlays on the disc, each linked at its own address -> `overlays.tsv` and `build_overlays.sh`, the overlays
   counted apart in the progress report (`tools/overlay/progress.py`)

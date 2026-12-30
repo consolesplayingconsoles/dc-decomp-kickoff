@@ -20,13 +20,13 @@ sizes, and this runtime stands in for the hardware and the boot ROM. The tools t
 | [runtime/bios.c](runtime/bios.c), [system.c](runtime/system.c) | The boot ROM's system calls (system information, flash, GD-ROM vector) and the system settings. |
 | [runtime/nlib.c](runtime/nlib.c) | The NAOMI library's model kernel and matrix calls, for a game built on that library. |
 | [runtime/sh4.c](runtime/sh4.c), [interp.h](runtime/interp.h) | An SH-4 interpreter for the functions that have no C. |
-| [runtime/shim.c](runtime/shim.c), [prelude.h](runtime/prelude.h), [port.h](runtime/port.h) | The SH-4 instructions with no C form (fsca, ftrv, fipr, fsrra) and what every game file is compiled with. |
+| [runtime/shim.c](runtime/shim.c), [prelude.h](runtime/prelude.h), [shift.h](runtime/shift.h), [port.h](runtime/port.h) | The SH-4 instructions with no C form (fsca, ftrv, fipr, fsrra) and what every game file is compiled with. |
 | [runtime/game.c](runtime/game.c), [game.h](runtime/game.h) | **The scaffolding:** this game's addresses and the host versions of its console-only library functions. |
 | [third_party/sa_numeric/](third_party/sa_numeric/NOTICE.md) | The SH-4's float approximations. |
 
 ## The ports
 
-One folder per port, beside `runtime/`. The build is told which one to build (`--target <folder>`); none is the default. Every
+One folder per port, beside `runtime/`. A port's build makes a program for its own host and builds its own folder. Every
 port, with its tools and prompts: [tools/A-port/](../tools/A-port/README.md).
 
 ## To bring up a game

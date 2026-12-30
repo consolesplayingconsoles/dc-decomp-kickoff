@@ -45,11 +45,11 @@ The tests follow Python's conventions and nothing of our own:
   working directory, `sys.path` and the environment are put back (`setUp` and `addCleanup`).
 - A test does not depend on the order it runs in or on another test's output.
 
-## The C tests (the port's runtime)
+## The C tests (the ports)
 
-The runtime's C (`template/port/runtime/`) is tested in C, the same way:
+The C of the ports (`template/port/`: the shared runtime and each port's own folder) is tested in C, the same way:
 
-- One program for a file: `tests/c/test_<file>.c` tests `template/port/runtime/<file>.c`, built against that
+- One program for a file: `tests/c/test_<file>.c` tests the `<file>.c` of the runtime or of a port, built against that
   file alone (and the headers it includes). A file checked in a second setting, other game addresses or without
   another runtime file, has a second program, `tests/c/test_<file>_<setting>.c` (`test_platform_nonlib.c`: a game
   without the NAOMI library, so without `nlib.c`).
@@ -60,7 +60,7 @@ The runtime's C (`template/port/runtime/`) is tested in C, the same way:
   Linux. Run one: `make -C tests/c TESTS=build/test_<file>`. A new test is added to `TESTS` in `tests/c/Makefile`.
 - A test reaches a file's static functions by including the file (`#include "nlib.c"`), and gives the few
   functions it calls from the rest of the runtime as stand-ins in the test. `tests/c/check.h` has `CHECK`,
-  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on the Mac the
+  `check_done` and `console_map`, which maps memory at a console address (0x8C000000 ...): on an Intel Mac the
   tests link with a small page zero so the low 4 GB can be mapped.
 - They are the one exception to "no compiler". Still no game data: inputs are written in the test (a
   triangle's vertices, a file name, a register value).
@@ -87,7 +87,7 @@ assertions. New tests are written that way from the start.
 ## Before a change is done
 
 1. The new test failed before the change and passes after it.
-2. `python3 -m unittest discover -s tests` passes, and for a change to `template/port/runtime/`,
+2. `python3 -m unittest discover -s tests` passes, and for a change to `template/port/`,
    `make -C tests/c` passes too.
 3. The test and the change belong together: one change carries both.
 
@@ -107,5 +107,9 @@ game repo, so the rules both need are written in both on purpose. A change to su
 change, in the same words (the tool paths differ: `scripts/tools/` in the skill, `tools/` in a game). The same holds for the step
 tables and the decomp-based projects tables: `README.md`, `SKILL.md`, `template/AGENTS.md` and `template/README.md` list the same
 steps and the same decomp-based projects, under the same numbers, letters and titles.
+
+What belongs to one step is not such a rule: it is written once, in that step's README (`scripts/tools/<step>/README.md`), with its
+equivalence path and its matching path, and `SKILL.md` and `template/AGENTS.md` point to it. `SKILL.md` keeps each step's actions
+and their order.
 
 `docs/` and the step READMEs are the other way round: a thing is explained once there, and the others link to it.

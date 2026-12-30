@@ -10,9 +10,35 @@
     <marker id="track" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M2 1L8 5L2 9" fill="none" stroke="#3b6d11" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
+    <marker id="halo" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="11.2" markerHeight="11.2" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
   </defs>
-  <rect width="1000" height="828" fill="#fff"/>
   <g transform="translate(0 16)">
+
+  <!-- white border under the arrows, so they show on a dark page -->
+  <g stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#halo)">
+    <path d="M230 76V96"/>
+    <path d="M230 140V160"/>
+    <path d="M230 204V224"/>
+    <path d="M230 268V336"/>
+    <path d="M85 192H50V348H85"/>
+    <path d="M375 172H410V147H470"/>
+    <path d="M230 380V400"/>
+    <path d="M230 444V512"/>
+    <path d="M230 556V576"/>
+    <path d="M230 620V640"/>
+    <path d="M375 418H590V560"/>
+    <path d="M85 654H36V422H85"/>
+    <path d="M85 672H14V118H85"/>
+    <path d="M730 582H750V118H375"/>
+    <path d="M375 190H880V236"/>
+    <path d="M980 253H994V716H400V610H375"/>
+    <path d="M450 582H375"/>
+    <path d="M375 350H880V372"/>
+    <path d="M870 496V594H730"/>
+    <path d="M890 496V708H410V596H375"/>
+  </g>
 
   <!-- groups -->
   <g fill="#f5f5f5" stroke="none">
@@ -71,8 +97,6 @@
       <text x="800" y="466"><tspan font-weight="bold">C</tspan>&#160;&#160;Optimizations</text>
     </g>
   </g>
-  <text x="590" y="624" text-anchor="middle" font-size="12" fill="#555">Can start once enough C is proven</text>
-  <text x="880" y="290" text-anchor="middle" font-size="12" fill="#555">Can be rebuilt without C</text>
 
   <!-- forward -->
   <g stroke="#222" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)">
@@ -108,7 +132,7 @@
 
   <!-- legend -->
   <g font-size="12" fill="#333">
-    <line x1="20" y1="722" x2="985" y2="722" stroke="#ddd" stroke-width="1"/>
+    <rect x="14" y="722" width="978" height="84" rx="8" fill="#fff"/>
     <g fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M30 744H70" stroke="#222" marker-end="url(#arrow)"/>
       <path d="M270 744H310" stroke="#c0392b" marker-end="url(#back)"/>

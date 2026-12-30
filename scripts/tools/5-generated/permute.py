@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A permuter: small rewrites of one function's C that do not change what it does, kept when the compiled code gets closer to the game's.
 
-    python3 tools/7-reduction/permute.py <file.c> <function> [--image NAME] [--iters N] [--jobs J] [--seed S] [--out PATH]
+    python3 tools/5-generated/permute.py <file.c> <function> [--image NAME] [--iters N] [--jobs J] [--seed S] [--out PATH]
 
 Run in the repo; --image an overlay (default 1ST_READ.BIN). The score is tools/common/fcmp.py --score: instructions the C and the original do not
 have in common, addresses masked (0: the instructions match; the build still decides about the pool). Each round, J candidates of one or two rewrites

@@ -28,14 +28,14 @@ def main(argv):
     didx = {}
     for a, (sz, n) in dst['byaddr'].items():
         if sz >= 4:
-            didx.setdefault(M.mask(P.code(dst, a, sz)), []).append(a)
+            didx.setdefault(M.mask(P.code(dst, a, sz), a), []).append(a)
     taken = {n for sz, n in dst['byaddr'].values()} | set(dst['names'].values())
     out, why = {}, Counter()
     conflicts = []
     for n, (a, sz) in sorted(src['funcs'].items()):
         if n.startswith('FUN_') or sz < 4:
             continue
-        cands = didx.get(M.mask(P.code(src, a, sz)), [])
+        cands = didx.get(M.mask(P.code(src, a, sz), a), [])
         if len(cands) != 1:
             why['no match' if not cands else 'ambiguous'] += 1
             continue

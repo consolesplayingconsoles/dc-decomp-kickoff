@@ -34,7 +34,9 @@ A rule is a text file of `key value` lines; `#` starts a comment:
                         file        one original source file at a time, as far as the code shows one: the functions a
                                     `bsr`, a branch or a shared pool ties together (tools/5-generated/srcmap.py). A
                                     compiler and its options are chosen for a source file, so this is the stretch for a
-                                    rule about either; a file that shows nothing stays undecided
+                                    rule about either; a file that shows nothing stays undecided. The file is a guess,
+                                    and one guess can cover two source files: the stretch printed runs from the first
+                                    function with a `find` to the last, and the functions around them stay undecided
                         <bytes>     blocks of that many bytes of address (default 0x10000)
     when            when the rule decides for a stretch: `find` or `against`, a comparison (>=, <=, >, <, ==) and a
                     number, joined by `and` (default: find >= 1)
@@ -44,12 +46,22 @@ A rule is a text file of `key value` lines; `#` starts a comment:
     says            what the rule says about a stretch it decides for, one or more options: `<compiler>/<release>`, a
                     compiler alone (`shc`, `codewarrior`: the family, when the rule names no release) or a flag
                     starting with `-`. Several releases are a list of candidates: the rule cannot tell them apart.
+    bridge          a number of bytes: the rule also answers for code that shows nothing, when it lies between two
+                    of the rule's stretches, is no bigger than either of them and no bigger than this. A small
+                    function shows none of a compiler's habits; between two files built one way it was very likely
+                    built that way too. That answer is a guess: a bridged stretch never counts as a stretch for another
+                    bridge, however often this runs. Between a stretch of one rule and a stretch of another nothing is
+                    said: either could have built that code
     from            where the rule was learned
 
-Stretches side by side where the same rule decides are printed as one, with their counts added.
+Stretches side by side where the same rule decides are printed as one, with their counts added. A bridged stretch has
+its own line, with no counts:
+
+    8c220400-8c220480  family/shc  between two stretches of it  shc  (from: ...)
 
 --write puts each stretch into compiler_scan.txt as a hint line (tools/common/compiler_scan.py), for the tools that compile
-to read: `hint <start> <rule> <what it says>   # to <end>: find <n>, against <m>`. The hints these rules left in an earlier
+to read: `hint <start> <rule> <what it says>   # to <end>: find <n>, against <m>`, and a bridged stretch with what it lies
+between in place of the counts. The hints these rules left in an earlier
 run are replaced; every other line of the file, ranges and hints written by hand, stays as it is.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
@@ -191,12 +203,12 @@ def parse(text, name):
                     raise _Bad('needs takes one rule name')
                 rule[key].append(value)
                 continue
-            if key not in ('over', 'when', 'says', 'from'):
-                raise _Bad('%r is not a key (find, against, needs, over, when, says, from)' % key)
+            if key not in ('over', 'when', 'says', 'from', 'bridge'):
+                raise _Bad('%r is not a key (find, against, needs, over, when, says, bridge, from)' % key)
             if key in seen:
                 raise _Bad('a second %s line' % key)
             seen.add(key)
-            rule[key] = {'over': _over, 'when': _when, 'says': _says, 'from': str}[key](value)
+            rule[key] = {'over': _over, 'when': _when, 'says': _says, 'from': str, 'bridge': _number}[key](value)
             if key == 'over' and rule[key] != 'file' and rule[key] <= 0:
                 raise _Bad('over is file, or a number of bytes above 0')
         except _Bad as e:
@@ -281,6 +293,7 @@ def scan(rules, exe, base, funcs, start=None, end=None):
                 cell[f[0]] = len(extent)
             extent.append((listed[first][0], listed[last][0] + listed[last][1]))
     counts = [{} for _ in rules]
+    shown = [{} for _ in rules]                             # a rule's file: its first and last function with a find
     after = None                                            # where the code of the function before this one ends
     for a, size, _ in listed:
         before, after = after, None
@@ -290,13 +303,16 @@ def scan(rules, exe, base, funcs, start=None, end=None):
             continue
         code = shdis.reachable(exe, base, a, a + size)
         after = max(code) + 2 if code else None
-        for rule, count in zip(rules, counts):
+        for rule, count, seen in zip(rules, counts, shown):
             for i, key in enumerate(('find', 'against')):
                 for pattern in rule[key]:
                     for pc in _hits(pattern, exe, base, a, size, code, before):
                         count.setdefault(cell[a] if rule['over'] == 'file' else pc // rule['over'], [0, 0])[i] += 1
+                        if rule['over'] == 'file' and key == 'find':
+                            lo, hi = seen.get(cell[a], (a, a + size))
+                            seen[cell[a]] = (min(lo, a), max(hi, a + size))
     names = {rule['name']: i for i, rule in enumerate(rules)}
-    done, busy = {}, set()
+    done, busy, whole = {}, set(), {}                       # whole: the files a rule decided for, for the rules that need it
 
     def decided(i):
         """[[start, end, find, against]] for rule i, stretches side by side joined."""
@@ -310,16 +326,22 @@ def scan(rules, exe, base, funcs, start=None, end=None):
         for other in rule['needs']:
             if other not in names:
                 sys.exit('[ERROR] rule %s needs rule %s, which is not among the rules read' % (rule['name'], other))
-            inside.append(decided(names[other]))
-        got, before = [], None
+            decided(names[other])
+            inside.append(whole[names[other]])
+        got, before, whole[i] = [], None, []
         for k in sorted(counts[i]):                         # k: a file, or a block of addresses
             n = dict(zip(('find', 'against'), counts[i][k]))
             lo, hi = extent[k] if rule['over'] == 'file' else (k * rule['over'], (k + 1) * rule['over'])
             if not all(TESTS[op](n[what], than) for what, op, than in rule['when']):
                 continue
-            if not all(any(a <= lo and hi <= b for a, b, _, _ in spans) for spans in inside):
+            if not all(any(a <= lo and hi <= b for a, b in spans) for spans in inside):
                 continue
-            if before == k - 1:
+            if whole[i] and whole[i][-1][1] == lo:
+                whole[i][-1] = (whole[i][-1][0], hi)
+            else:
+                whole[i].append((lo, hi))
+            lo, hi = shown[i].get(k, (lo, hi)) if rule['over'] == 'file' else (lo, hi)
+            if before == k - 1 and got[-1][1] == lo:
                 got[-1][1:] = [hi, got[-1][2] + n['find'], got[-1][3] + n['against']]
             else:
                 got.append([lo, hi, n['find'], n['against']])
@@ -329,6 +351,43 @@ def scan(rules, exe, base, funcs, start=None, end=None):
         return got
 
     return [(lo, hi, rule, f, g) for i, rule in enumerate(rules) for lo, hi, f, g in decided(i)]
+
+
+def bridges(found, funcs, base):
+    """[(start, end, rule)], by address: the code between two stretches of scan()'s found that a rule with a `bridge` line
+    answers for. Both stretches are that rule's own, no rule decided anything between them, and the code holds at least one
+    function of funcs and is no bigger than either stretch nor than the rule's bridge bytes. Only stretches a rule decided
+    are edges, never what this returns, so running it again changes nothing."""
+    top = base & 0xE0000000
+    starts = sorted(set((f[0] & 0x1FFFFFFF) | top for f in funcs if f[1] > 0))
+    edges = sorted(((lo, hi, rule) for lo, hi, rule, _, _ in found if rule.get('bridge')),
+                   key=lambda e: (e[0], e[1], e[2]['name']))
+    out = []
+    for (alo, ahi, ra), (blo, bhi, rb) in zip(edges, edges[1:]):
+        size = blo - ahi
+        if ra is not rb or size <= 0 or size > min(ahi - alo, bhi - blo) or size > ra['bridge']:
+            continue
+        if any(lo < blo and ahi < hi for lo, hi, _, _, _ in found):      # something was decided there: it shows something
+            continue
+        if any(ahi <= a < blo for a in starts):
+            out.append((ahi, blo, ra))
+    return out
+
+
+def _repo(rules, start=None, end=None):
+    """(scan(), bridges()) for the repo this runs in."""
+    with open('BASE') as f:
+        base = int(f.read().strip(), 16)
+    with open('1ST_READ.BIN', 'rb') as f:
+        exe = f.read()
+    funcs = []
+    with open('functions.txt') as f:
+        for line in f:
+            p = line.split()
+            if len(p) >= 4 and p[0] == 'F':
+                funcs.append((int(p[1], 16), int(p[2]), p[3]))
+    found = scan(rules, exe, base, funcs, start, end)
+    return found, bridges(found, funcs, base)
 
 
 def _decided(rules, start=None, end=None):
@@ -348,8 +407,12 @@ def _decided(rules, start=None, end=None):
 
 def report(rules, start=None, end=None):
     """The lines for the repo this runs in."""
-    return ['%08x-%08x  %s  find %d against %d  %s  (from: %s)' % (lo, hi, rule['name'], f, g, ' '.join(rule['says']), rule['from'])
-            for lo, hi, rule, f, g in _decided(rules, start, end)]
+    found, between = _repo(rules, start, end)
+    lines = ['%08x-%08x  %s  find %d against %d  %s  (from: %s)'
+             % (lo, hi, rule['name'], f, g, ' '.join(rule['says']), rule['from']) for lo, hi, rule, f, g in found]
+    lines += ['%08x-%08x  %s  between two stretches of it  %s  (from: %s)'
+              % (lo, hi, rule['name'], ' '.join(rule['says']), rule['from']) for lo, hi, rule in between]
+    return lines
 
 
 def write_hints(rules, start=None, end=None):
@@ -375,8 +438,11 @@ def write_hints(rules, start=None, end=None):
     if os.path.exists(compiler_scan.PATH):
         with open(compiler_scan.PATH) as f:
             kept = [line for line in f.read().splitlines() if not ours(line)]
+    found, between = _repo(rules, start, end)
     hints = ['hint %08x %s %s    # to %08x: find %d, against %d' % (lo, rule['name'], ' '.join(rule['says']), hi, f, g)
-             for lo, hi, rule, f, g in sorted(_decided(rules, start, end), key=lambda r: (r[0], r[2]['name']))]
+             for lo, hi, rule, f, g in sorted(found, key=lambda r: (r[0], r[2]['name']))]
+    hints += ['hint %08x %s %s    # to %08x: between two stretches of it' % (lo, rule['name'], ' '.join(rule['says']), hi)
+              for lo, hi, rule in between]
     if hints or os.path.exists(compiler_scan.PATH):            # a file with nothing left in it stays, empty
         with open(compiler_scan.PATH, 'w') as f:
             f.write(''.join(line + '\n' for line in kept + hints))

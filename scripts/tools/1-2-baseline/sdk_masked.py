@@ -91,14 +91,16 @@ def words(buf, off, n):
     return list(struct.unpack_from('<%dH' % n, buf, off)) if n > 0 else []
 
 
-def mask(ws):
-    """Layout-dependent fields zeroed; literal-pool words reached by loads become None."""
+def mask(ws, at=0):
+    """Layout-dependent fields zeroed; literal-pool words reached by loads become None. at: the address of the first word (a
+    long load's target is rounded down to a multiple of 4 of the address, see pool_longs); without it, taken to be on one."""
     out = list(ws)
+    skew = at & 2
     pool = set()
     for i, w in enumerate(ws):
         hi = w >> 12
         if hi == 0xD:                               # mov.l @(disp,pc),Rn
-            t = ((2 * i + 4) & ~3) // 2 + 2 * (w & 0xFF)
+            t = (((2 * i + 4 + skew) & ~3) - skew) // 2 + 2 * (w & 0xFF)
             pool.update((t, t + 1))
             out[i] = w & 0xFF00
         elif hi == 0x9:                             # mov.w @(disp,pc),Rn
@@ -116,11 +118,11 @@ def mask(ws):
     return tuple(out)
 
 
-def mask_function(ws):
+def mask_function(ws, at=0):
     """mask() for one function from its entry: a word between its instructions that none of them reaches or loads (a pool
     it branches over, which its neighbours load from) is not compared either. A function that jumps through a register
     cannot be followed and keeps mask() as it is; so does everything after the last instruction reached."""
-    out = list(mask(ws))
+    out = list(mask(ws, at))
     seen, todo = set(), [0]
     while todo:
         i = todo.pop()
@@ -300,7 +302,7 @@ def one_round(exe, base, funcs, inside, extra, libs, index, order, files):
         if not unnamed(name) or sz < MIN_SIZE or not inside(a):
             continue
         n = sz // 2
-        g = mask_function(words(exe, a - base, n))
+        g = mask_function(words(exe, a - base, n), a)
         gp = pool_longs(exe, a - base, n, a)
         cands = {}
         for i in index.get(g[:4], ()):
@@ -308,11 +310,12 @@ def one_round(exe, base, funcs, inside, extra, libs, index, order, files):
             if avail < sz * 0.8:
                 continue
             m = min(n, avail // 2)
-            lw = mask_function(words(buf, off, m))
+            la = order[(t, l)][lname]
+            lw = mask_function(words(buf, off, m), la)
             r = 1.0 if lw == g and m == n else SequenceMatcher(None, g, lw, autojunk=False).ratio()
             if r < MIN_RATIO:
                 continue
-            lp = pool_longs(buf, off, m)
+            lp = pool_longs(buf, off, m, la)
             agree = clash = 0
             for k in set(gp) & set(lp):
                 if not lp[k]:               # left unresolved by a library linked alone (a call into another library): no name
@@ -400,7 +403,7 @@ def by_listing(exe, base, funcs, mods):
                 g0 = ga - off
                 if g0 < base or g0 - base + 2 * len(lw) > len(exe):
                     continue
-                gw = mask(words(exe, g0 - base, len(lw)))
+                gw = mask(words(exe, g0 - base, len(lw)), g0)
                 same = sum(1 for x, y in zip(lw, gw) if x == y or x is None or y is None)
                 if same >= 0.98 * len(lw):
                     for o2, n2 in fns:
@@ -424,7 +427,7 @@ def by_position(exe, base, funcs, inside, order, where):
                     continue
                 buf, off = where[key + (n1,)]
                 n = (a2 - a1) // 2
-                lw, gw = mask(words(buf, off, n)), mask(words(exe, a1 - base, n))
+                lw, gw = mask(words(buf, off, n), d[n1]), mask(words(exe, a1 - base, n), a1)
                 if len(lw) < n:
                     continue
                 score = sum(1 for x, y in zip(lw, gw) if x == y or x is None or y is None) / float(n)
@@ -477,7 +480,8 @@ def main(argv):
     index = {}
     for i, lib in enumerate(libs):
         if lib[5] >= 8:
-            index.setdefault(mask_function(words(lib[3], lib[4], lib[5] // 2))[:4], []).append(i)
+            at = order[(lib[0], lib[1])][lib[2]]
+            index.setdefault(mask_function(words(lib[3], lib[4], lib[5] // 2), at)[:4], []).append(i)
     where = {(t, l, nm): (buf, off) for t, l, nm, buf, off, _, _ in libs}
     mods = load_listings(listing_dirs)
     flist, inside, extra = load_repo(repo)

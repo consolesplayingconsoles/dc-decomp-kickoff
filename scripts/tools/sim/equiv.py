@@ -92,7 +92,74 @@ def functions():
     return out
 
 
-def sdk_env():
+def compile_with(cfile):
+    """(release, [flags]): what the file is compiled with, as the build compiles it (tools/common/compiler_scan.py, settled):
+    its header's release and options, else its range's, else the repo's default's, laid over the check's flags."""
+    import compiler_scan
+    said = compiler_scan.settled(cfile, FLAGS.split())
+    return said['release'], said['flags']
+
+
+CW_FLAGS = __import__('compiler_scan').CODEWARRIOR_FLAGS      # CodeWarrior's own options, before a range's
+
+
+def compiler_of(cfile):
+    """The compiler the file is compiled with: codewarrior for a unit in a CodeWarrior range (compiler_scan.txt), else shc.
+    A compiler is never replaced by another."""
+    import compiler_scan
+    return compiler_scan.settled(cfile, FLAGS.split())['compiler']
+
+
+def codewarrior_at(release):
+    """(the CodeWarrior program of a release as the container that compiles sees it, the docker arguments that mount what
+    holds it). It comes with the user's SDK: under SDK_PATH (/sdk) or in the folder of releases (DC_SDK_ROOT, /sdkroot). One
+    that is not there ends the run by name. For a release whose compiler is a plugin of the CodeWarrior program, it is the
+    plugin."""
+    import compiler_scan
+    sdk, _ = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    program = os.path.abspath(compiler_scan.place_codewarrior(release, sdk, root))
+    if (program + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(program, sdk).replace(os.sep, '/'), []
+    return '/sdkroot/' + os.path.relpath(program, root).replace(os.sep, '/'), ['-v', root + ':/sdkroot:ro']
+
+
+def codewarrior_steps(cfile, me, at, rel, options, release=None):
+    """The shell steps that compile a CodeWarrior unit to the object the linker is given (build/equiv/<stem>.obj): CodeWarrior
+    (at: its program in the container) with its own options and the range's after them, its ELF object read into assembly
+    source (tools/common/cw_object.py, mounted at /cwtools), and the source assembled by asmsh (rel: the SDK's tools). It is
+    given the file's own folder for its headers, and SHC's built-ins before the file (tools/common/cw_builtins.h). A release whose compiler is a plugin is run by the wrapper, looked for first."""
+    import compiler_scan
+    stem = os.path.splitext(os.path.basename(cfile))[0]
+    words = compiler_scan.codewarrior_words(release, at)
+    plugin = len(words) > 1 and words[1] == '-dll'
+    run = (compiler_scan.WRAPPER_CHECK + ' wibo "%s" -dll "%s" %s "%s"' % ((words[0], at) + tuple(compiler_scan.PLUGIN_C))
+           if plugin else 'wibo "%s"' % at)
+    flags = ' '.join(words[5 if plugin else 1:] + list(options)
+                     + ['-I' + (os.path.dirname(os.path.relpath(cfile)) or '.').replace(os.sep, '/')])
+    return ('%s %s -prefix "Z:\\cwtools\\cw_builtins.h" -o build/equiv/%s.o %s > build/equiv/%s.shc.log 2>&1 '
+            '|| { cat build/equiv/%s.shc.log; exit 1; }; '
+            'python3 -I /cwtools/cw_object.py build/equiv/%s.o build/equiv/%s.s || exit 1; '
+            'wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
+            '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; '
+            % (run, flags, stem, os.path.relpath(cfile).replace(os.sep, '/'), me, me, stem, stem, rel, stem, stem, me, me))
+
+
+def proved_with(cfile, said=True):
+    """The line of a function's entry in docs/equivalent.md that says what compiled its file: the compiler and release its
+    header, its range or the repo's default names, and the flags. A pass holds for the compiler that produced it. said: not used."""
+    release, flags = compile_with(cfile)
+    if compiler_of(cfile) == 'codewarrior':
+        return 'compiled with `codewarrior` %s, `%s`' % (release, ' '.join(
+            __import__('compiler_scan').codewarrior_flags(release).split() + flags))
+    return 'compiled with `shc` %s, `%s`' % (release, ' '.join(flags))
+
+
+def sdk_env(release=None):
+    """(the SDK folder, where the compiler's folder is under it). No release: the repo's own compiler, the first under SDK_PATH.
+    A release named: the compiler under SDK_PATH that says it is that release (tools/common/compiler_scan.py, place); one that
+    is not there ends the run: nothing is compiled with another in its name."""
     env = dict(os.environ)
     if not env.get('SDK_PATH') and os.path.exists('.env'):
         for line in open('.env'):
@@ -102,8 +169,25 @@ def sdk_env():
     sdk = env.get('SDK_PATH') or sys.exit('[ERROR] no SDK_PATH (.env or environment)')
     for root, _, files in os.walk(sdk):
         if any(f.lower() == 'shc.exe' for f in files):
+            if release:
+                import compiler_scan
+                root = compiler_scan.place(release, sdk, root)
             return os.path.abspath(sdk), os.path.relpath(root, sdk)
     sys.exit('[ERROR] no shc.exe under %s' % sdk)
+
+
+def compiler_at(release):
+    """(the folder of the compiler to run as the container that compiles sees it, the docker arguments that mount what holds it).
+    SDK_PATH is mounted at /sdk; a release found in the folder of releases (DC_SDK_ROOT) is under /sdkroot."""
+    import compiler_scan
+    sdk, rel = sdk_env()
+    root = compiler_scan.sdk_root()
+    root = os.path.abspath(root) if root else None
+    mounts = ['-v', root + ':/sdkroot:ro'] if root else []
+    folder = os.path.abspath(compiler_scan.place(release, sdk, os.path.join(sdk, rel)))
+    if (folder + os.sep).startswith(sdk + os.sep):
+        return '/sdk/' + os.path.relpath(folder, sdk).replace(os.sep, '/'), mounts
+    return '/sdkroot/' + os.path.relpath(folder, root).replace(os.sep, '/'), mounts
 
 
 def compiler_path(cfile):
@@ -112,31 +196,47 @@ def compiler_path(cfile):
     return os.path.relpath(cfile).replace(os.sep, '\\')
 
 
-def shc_call(cfile, me, rel, obj, *extra):
+def shc_call(cfile, me, rel, obj, *extra, flags=None, at=None):
     """(the lines of the compiler's command file, the command that runs it). The compiler stops with "Command parameter buffer
     overflow" on a long command line, and the file's path is in it twice, so the source, the output and every option go in a
-    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file."""
-    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + FLAGS.split()
-    return lines, 'wibo "/sdk/%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (rel, me)
+    -subcommand file (build/equiv/<me>.shc.sub, written by the caller) and the command line is the same length for every file.
+    rel: the compiler's folder under the SDK, or at: its folder as the container sees it (compiler_at); flags: the flags to
+    compile with, the check's own when not given (compile_with)."""
+    lines = [compiler_path(cfile)] + list(extra) + ['-object=%s' % obj] + (FLAGS.split() if flags is None else list(flags))
+    return lines, 'wibo "%s/shc.exe" -subcommand="build\\equiv\\%s.shc.sub"' % (at or '/sdk/' + rel, me)
 
 
 def compile_link(cfile, defines):
     """shc + lnk + elf2bin in the dc-tools container: (bytes, {symbol: address})."""
     sdk, rel = sdk_env()
+    release, flags = compile_with(cfile)
+    cw = compiler_of(cfile) == 'codewarrior'
+    if cw:                                 # CodeWarrior's program, and the reader of its objects, mounted beside the SDK
+        cw_at, mounts = codewarrior_at(release)
+        mounts = mounts + ['-v', os.path.dirname(os.path.abspath(sys.modules['compiler_scan'].__file__)) + ':/cwtools:ro']
+        at = '/sdk/' + rel
+    else:
+        at, mounts = compiler_at(release)  # the compiler alone may be another release's: the assembler and the linker are the repo's
     stem = os.path.splitext(os.path.basename(cfile))[0]
     os.makedirs('build/equiv', exist_ok=True)
-    tw = 'Z:' + ('/sdk/' + rel).replace('/', '\\')
+    tw = 'Z:' + at.replace('/', '\\')
     me = '%s.%d' % (stem, os.getpid())      # the compiler's temp folder and the logs are per run: compiles may run side by side
     sub = ['elf', 'start P(%08X)' % SCRATCH, 'output build\\equiv\\%s.elf' % stem,
            'print build\\equiv\\%s.map' % stem, 'input build\\equiv\\%s.obj' % stem]
     sub += ['define %s(%08X)' % (n, a) for n, a in sorted(defines.items())] + ['exit']
     open('build/equiv/%s.sub' % stem, 'w').write('\n'.join(sub) + '\n')
+    for kind in ('elf', 'bin', 'map'):       # an earlier run's: a link that fails writes none, and they would be read as this run's
+        if os.path.exists('build/equiv/%s.%s' % (stem, kind)):
+            os.remove('build/equiv/%s.%s' % (stem, kind))
     inline = '#pragma inline_asm' in open(cfile, errors='replace').read()      # C with assembly text: shc to assembly source, then asmsh
-    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []))
+    lines, shc = shc_call(cfile, me, rel, 'build\\equiv\\%s.%s' % (stem, 's' if inline else 'obj'), *(['-code=asm'] if inline else []),
+                          flags=flags, at=at)
     open('build/equiv/%s.shc.sub' % me, 'w').write('\n'.join(lines) + '\n')
     first = ('SHC_LIB="$TW" SHC_INC="$TW" SHC_TMP="Z:\\app\\build\\tmp\\%s" %s '
              '> build/equiv/%s.shc.log 2>&1 || { cat build/equiv/%s.shc.log; exit 1; }; ' % (me, shc, me, me))
-    if inline:                               # C with assembly text: shc to assembly source, then asmsh
+    if cw:
+        first = codewarrior_steps(cfile, me, cw_at, rel, flags, release)
+    elif inline:                             # C with assembly text: shc to assembly source, then asmsh
         first += ('wibo "/sdk/%s/asmsh.exe" "build\\equiv\\%s.s" -object="build\\equiv\\%s.obj" -cpu=sh4 -endian=little '
                   '> build/equiv/%s.asm.log 2>&1 || { cat build/equiv/%s.asm.log; exit 1; }; ' % (rel, stem, stem, me, me))
     steps = ('set -e; mkdir -p build/tmp/%s; ' % me + first +
@@ -144,7 +244,7 @@ def compile_link(cfile, defines):
              'wibo "/sdk/%s/elf2bin.exe" -s %08X "build\\equiv\\%s.elf" "build\\equiv\\%s.bin" > build/equiv/%s.elf2bin.log 2>&1 || true; '
              'rm -rf build/tmp/%s'
              % (rel, stem, me, rel, SCRATCH, stem, stem, me, me))
-    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro', '-v', os.getcwd() + ':/app', '-w', '/app',
+    r = subprocess.run(['docker', 'run', '--rm', '-v', sdk + ':/sdk:ro'] + mounts + ['-v', os.getcwd() + ':/app', '-w', '/app',
                         '-e', 'TW=' + tw, os.environ.get('DC_TOOLS_IMAGE', 'dc-tools'), 'bash', '-c', steps],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if r.returncode:
@@ -726,6 +826,64 @@ def fmt_words(ptr):
     return n
 
 
+C_IMAGE = [None, 0, frozenset()]   # [the compiled C's bytes, their address, the text of its file's string literals], set by main
+
+_LITERAL = re.compile(rb"""/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])*'|"((?:[\x81-\x9f\xe0-\xfc][\x40-\xfc]|\\.|[^"\\\n])*)\"""", re.S)
+_ESCAPE = re.compile(rb'([\x81-\x9f\xe0-\xfc][\x40-\xfc])|\\(x[0-9A-Fa-f]+|[0-7]{1,3}|\r?\n|.)', re.S)
+_ESCAPES = {b'n': b'\n', b't': b'\t', b'r': b'\r', b'a': b'\a', b'b': b'\b', b'f': b'\f', b'v': b'\v', b'\n': b'', b'\r\n': b''}
+
+
+def _literal_char(m):
+    """The bytes one escape of a string literal stands for; a two-byte character as it is."""
+    if m.group(1):
+        return m.group(1)
+    e = m.group(2)
+    if e[:1] == b'x' and len(e) > 1:
+        return bytes([int(e[1:], 16) & 0xFF])
+    if e[:1] in b'01234567':
+        return bytes([int(e, 8) & 0xFF])
+    return _ESCAPES.get(e, e)
+
+
+def string_literals(text):
+    """The strings a C file writes, as the bytes in memory up to the zero that ends each: escapes read, neighbours joined, two-byte
+    (Shift-JIS) characters kept whole. text: the file's bytes, or the same as latin-1 text."""
+    data = text if isinstance(text, bytes) else text.encode('latin-1')
+    strings, end, joins = [], 0, False
+    for m in _LITERAL.finditer(data):
+        joins = joins and not data[end:m.start()].strip()             # nothing but space (or a comment) since the last string
+        end = m.end()
+        if m.group(1) is not None:
+            s = _ESCAPE.sub(_literal_char, m.group(1))
+            if joins:
+                strings[-1] += s
+            else:
+                strings.append(s)
+            joins = True
+        elif m.group(0)[:1] == b"'":
+            joins = False
+    return {part for s in strings for part in s.split(b'\0')}
+
+
+def text_at(image, at, v):
+    """The bytes from address v of an image linked at `at` up to the next zero; None when v is not in it or no zero ends them."""
+    o = (v & 0x1FFFFFFF) - (at & 0x1FFFFFFF)
+    if image is None or not 0 <= o < len(image):
+        return None
+    end = image.find(b'\0', o)
+    return None if end < 0 else bytes(image[o:end])
+
+
+def same_text(vx, vy):
+    """Whether vy, a value of the C's side, points at a string literal of its file and vx, the original's, at the same text in the
+    game. Only a text the file writes counts: a table whose first bytes read as one would be compared up to its first zero only."""
+    image, at, literals = C_IMAGE
+    text = text_at(image, at, vy)
+    if text is None or not (any(s.endswith(text) for s in literals) if text else b'' in literals):
+        return False
+    return text_at(FMT_EXE[0], FMT_EXE[1], vx) == text
+
+
 NOSTACK = set()    # the callees whose proven C takes no argument on the stack (no_stack_callees), set by compared_arity
 
 
@@ -945,6 +1103,24 @@ def out_compared(a, outs):
     return [r for r in outs if s.get(r, True)]
 
 
+def moved_store(wx, wy, xs, ys):
+    """Where the two sides differ in what they stored between two calls, or '': the words stored since the last call are compared at
+    each call, and after the last one. Compared only as they stand at the end, a store moved past a call passed, and the real
+    callee read the old value. wx, wy: the writes of each side in order; a call's `stores` (sh4sim) says how many came before it."""
+    if len(xs) != len(ys) or not all('stores' in c for c in list(xs) + list(ys)):
+        return ''
+    fx = fy = 0
+    for i in range(len(xs) + 1):
+        tx, ty = (xs[i]['stores'], ys[i]['stores']) if i < len(xs) else (len(wx), len(wy))
+        mx, my = final(wx[fx:tx]), final(wy[fy:ty])
+        for at in sorted(set(mx) | set(my)):
+            if mx.get(at) != my.get(at):
+                where = 'before call %d (%s)' % (i + 1, xs[i]['to']) if i < len(xs) else 'after the last call'
+                return 'writes: %s, byte %s: original %s / C %s' % (where, at, mx.get(at, 'not stored'), my.get(at, 'not stored'))
+        fx, fy = tx, ty
+    return ''
+
+
 def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     """The parts of two runs that must agree, and the first difference. back maps an address in
     the compiled C (one of its own functions or data) to the game's address of the same name."""
@@ -952,7 +1128,14 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
     fix = lambda h: '%08X' % back.get(int(h, 16), int(h, 16))
     # a 4-byte value that is the address of one of the file's own names (a stored callback, a table's address put in a struct): the
     # game's address of that name, as for a call's target and arguments. Other sizes are compared as they are.
-    own = lambda size, h: fix(h) if size == 4 else h
+    # Where the C points at a string literal of its own with the text the original's value points at, it is the original's value.
+    def meant(vx, vy):
+        if vy in back:
+            return back[vy]
+        return vx if vx != vy and same_text(vx, vy) else vy
+    mean = lambda hx, hy: fix(hy) if hx is None else '%08X' % meant(int(hx, 16), int(hy, 16))
+    means = lambda hx, hy: [mean(hx[i] if i < len(hx) else None, v) for i, v in enumerate(hy)]
+    own = lambda size, hx, hy: mean(hx, hy) if size == 4 else hy
     for k in ('error', 'out', 'kept_changed', 'calls', 'writes', 'devices', 'cache', 'sr', 'seq_used', 'xf'):
         x, y = a.get(k), b.get(k)
         if k == 'kept_changed' and not a.get('error'):      # r8-r14 and r15 handed back as they came: C that writes one without saving it
@@ -969,16 +1152,26 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
             thru = [thunk_args(c) for c in xs]
             x = [callview(c['to'], c['r4-r7'], c['fr4-fr11'], arity, c.get('stack'), set_since(c, 'chg', 'wr'), ind, set_since(c, 'fchg', 'fwr'), indmap, c.get('stackw'), c.get('stackchg'), pushed_words(c), thru[i]) for i, c in enumerate(xs)]
             o = lambda i: xs[i] if i < len(xs) else None
-            y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', [fix(v) for v in c['r4-r7']]), dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity, fix(c['stack']) if c.get('stack') else None,
+            theirs = lambda i, key: (o(i) or {}).get(key)
+            y = [callview(fix(c['to']), dropped(c, o(i), 'chg', 'wr', means(theirs(i, 'r4-r7') or [], c['r4-r7'])),
+                          dropped(c, o(i), 'fchg', 'fwr', c['fr4-fr11']), arity,
+                          mean(theirs(i, 'stack'), c['stack']) if c.get('stack') else None,
                           set_since(xs[i], 'chg', 'wr') if i < len(xs) else None, ind, set_since(xs[i], 'fchg', 'fwr') if i < len(xs) else None, indmap,
-                          [fix(v) for v in c.get('stackw', [])], xs[i].get('stackchg') if i < len(xs) else None,
+                          means(theirs(i, 'stackw') or [], c.get('stackw', [])), xs[i].get('stackchg') if i < len(xs) else None,
                           pushed_words(xs[i]) if i < len(xs) else 0, thru[i] if i < len(xs) else None) for i, c in enumerate(y)]
         if k == 'writes':                 # the final value at each address: the order of plain stores
-            x = final(x)                 # is the compiler's business (devices keep their order)
-            y = final([[fix(w[0]), w[1], own(w[1], w[2])] for w in y])
+            wx, stored = list(x or []), {}      # is the compiler's business (devices keep their order), but not past a call
+            for at, size, v in wx:
+                if size == 4:
+                    stored.setdefault(at, []).append(v)
+            wy = [[fix(w[0]), w[1], w[2]] for w in y or []]
+            for w in wy:                 # against each value the original stores at that address
+                w[2] = next((v for v in stored.get(w[0], []) if own(w[1], v, w[2]) == v), own(w[1], None, w[2]))
+            x, y = final(wx), final(wy)
         if k == 'devices' and y:         # each access is [kind, address, size, value]; a value the function wrote
-            y = [list(d[:3]) + [own(d[2], d[3])] + list(d[4:]) if len(d) >= 4 and d[0] == 'w' else list(d) for d in y]
             x = [list(d) for d in x or []]
+            y = [list(d[:3]) + [own(d[2], x[i][3] if i < len(x) and len(x[i]) > 3 else None, d[3])] + list(d[4:])
+                 if len(d) >= 4 and d[0] == 'w' else list(d) for i, d in enumerate(y)]
         if k == 'cache':                  # the operation and its 32-byte line; a line of the stack is the frame layout's
             line = lambda h: stackish('%08X' % (int(h, 16) & ~31))
             x, y = [[o, line(h)] for o, h in x or []], [[o, line(fix(h))] for o, h in y or []]
@@ -991,7 +1184,11 @@ def same(a, b, outs, back, arity=None, ind=None, indmap=None, own_value=None):
                                                                   json.dumps(y[i]) if i < len(y) else 'none')
             return False, '%s: original %s / C %s' % (k, json.dumps(x)[:SHOW], json.dumps(y)[:SHOW])
         if k == 'calls':
-            why = same_bufs(xs, b.get('calls') or [], x, y) or passed_on(xs, b.get('calls') or [], own_value)
+            why = same_bufs(xs, b.get('calls') or [], x, y, meant) or passed_on(xs, b.get('calls') or [], own_value)
+            if why:
+                return False, why
+        if k == 'writes':
+            why = moved_store(wx, wy, a.get('calls') or [], b.get('calls') or [])
             if why:
                 return False, why
     return True, ''
@@ -1030,12 +1227,13 @@ def alias_unusable(case, orig):
     return bool(case.get('alias')) and bool(orig.get('error'))
 
 
-def same_bufs(xs, ys, xv, yv):
+def same_bufs(xs, ys, xv, yv, meant=lambda vx, vy: vy):
     """A local buffer handed to a call: the words each side's body stored from the argument on, without a gap, since its last
     call (sh4sim bufs), compared up to the shorter run. Past it lies another local that the other side keeps elsewhere (the
     frame layout is the compiler's); the saved registers are not counted. Then the words the callee reads through the argument
     (sh4sim reach), wherever they lie, and the
-    records those point on to. Only an argument the call is compared on as the stack."""
+    records those point on to. Only an argument the call is compared on as the stack. meant(original's word, C's word): the C's
+    word, with an address of its own given as the game's (same)."""
     for i, (cx, cy) in enumerate(zip(xs, ys)):
         bx, by = cx.get('bufs') or {}, cy.get('bufs') or {}
         mx, my = cx.get('bufmask') or {}, cy.get('bufmask') or {}
@@ -1044,6 +1242,7 @@ def same_bufs(xs, ys, xv, yv):
             if k >= len(xv[i][1]) or xv[i][1][k] != 'STACK' or k >= len(yv[i][1]) or yv[i][1][k] != 'STACK':
                 continue
             for o, (vx, vy) in enumerate(zip(bx[r], by[r])):
+                vy = meant(vx, vy)
                 # only the bytes either side stored: the rest of the word is what the frame held (a 9-byte buffer's third word)
                 mask = (mx[r][o] | my[r][o]) if r in mx and r in my else 0xFFFFFFFF
                 if (vx ^ vy) & mask and not (stackish('%08X' % vx) == 'STACK' == stackish('%08X' % vy)):    # a stack address: the frames differ
@@ -1060,6 +1259,7 @@ def same_bufs(xs, ys, xv, yv):
             wy = {o: (v, s) for o, v, s in ry[r]}
             for o in sorted(set(wx) & set(wy)):
                 (vx, sx), (vy, sy) = wx[o], wy[o]
+                vy = meant(vx, vy)
                 if (sx or sy) and vx != vy and not (stackish('%08X' % vx) == 'STACK' == stackish('%08X' % vy)):
                     return 'calls: call %d (%s) reads %s+%d: original %08X%s / C %08X%s' % (
                         i + 1, xv[i][0], r, o, vx, '' if sx else ' (not stored)', vy, '' if sy else ' (not stored)')
@@ -1258,6 +1458,7 @@ def main(argv):
     base = int(open('BASE').read().strip(), 16)
     exe_bytes = open('1ST_READ.BIN', 'rb').read()
     FMT_EXE[:] = [exe_bytes, base]
+    C_IMAGE[:] = [code, SCRATCH, string_literals(open(cfile, 'rb').read())]
     rets = returns(cfile)
     swapped = original_results(cfile, rets, funcs)
     unreturned = void_but_used(cfile, rets, funcs)
@@ -1411,7 +1612,7 @@ def main(argv):
         if ok:
             unrun[fn] = unrun_text(total, seen)
             evidence[fn] = (start, size, cfile, counts,
-                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:]])
+                            [c.get('about', '') for k in ('dev', 'holdout') for c in sets.get(k, [])] + ['the cases run %s' % covtext, unrun[fn], aside[2:], proved_with(cfile)])
         report(fn)
     if quiet:
         print('%d EQUIVALENT, %d DIFFERS, %d without cases or not compiled' % (

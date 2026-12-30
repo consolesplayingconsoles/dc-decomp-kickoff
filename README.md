@@ -1,27 +1,26 @@
-# dc-decomp-kickoff
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/graphics/logo-dark.svg">
+    <img src="docs/graphics/logo.svg" alt="Kickoff" width="360">
+  </picture>
+</p>
 
-dc-decomp-kickoff is a **full decomp toolset** for Dreamcast games, from your disc and a Katana SDK to a game that plays on real hardware and beyond (mods, translations, native ports...). Its tools name the functions, write the C, prove it against the original on an SH-4 simulator and build the game from it. Documentation and tested prompt files guide your AI agent through each game's own quirks, such as unusual assembly, edge cases and runtime bugs.
+<h1 align="center">dc-decomp-kickoff</h1>
+
+## Overview
+
+dc-decomp-kickoff is a **full multi-port decomp toolset** for Sega Dreamcast games. Its equivalence and matching pipelines take your disc and a Katana SDK to proven C and a game that plays on real hardware, with support for [native ports, mods and language translations](#decomp-based-projects).
 
 **Welcome to 1998!**
 
-What you get, in short (every tool, step by step, is in the [tools tables](docs/README.md#tools-step-by-step)):
+What you get (every tool, step by step, is in the [tools tables](docs/README.md#tools-step-by-step)):
 
-* **Byte-identical rebuild**, one assembly file per function
-* **Functions named** from SDK signatures and your optional sources
-* **SDK code** looked up in what other decomps have done, with [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide)
-* **Compilers and options** read from the game's code, with the [rules](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/tree/main/rules) of dc-sdk-decomp-guide
+* **Byte-identical rebuild**, one assembly file per function, with functions named from SDK signatures
+* **Compilers, options and SDK code** identified with [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide)
+* **[Equivalent C](docs/equivalent-pipeline.md)**, checked in an SH-4 simulator trained on a real Dreamcast
+* **Matching C** that rebuilds the original bytes
 * **Text, model, texture and audio maps**, browsable in [Shuriken Explorer](https://github.com/consolesplayingconsoles/dc-shuriken-explorer)
-  * Visualizations of model skeletons and animations
-  * Custom per-game plugin support for models, text, textures and audio
-  * Side by side C/SH-4 assembly comparison per function
-  * Text visualization for translators (translators please reach out with feature requests)
-* **Equivalent C** checked on test cases in an SH-4 simulator, or **matching C** that rebuilds the original bytes
-* **SH-4 simulator** trained on a real Dreamcast over the coder's cable
-  * A more complete training on a NAOMI board (the same SH-4), over a much faster NetDIMM and OpenJVS setup (future versions)
-* **Builds the game** and a disc image from the C
-* **Runtime repair** with Flycast GDB (with extra debug functions if using the [flycast-debug fork](https://github.com/consolesplayingconsoles/flycast-debug))
-* **Runtime repair** over a serial debugger (coder's cable required)
-* **Agent plan, rules and tools** in [`AGENTS.md`](template/AGENTS.md)
+* **Runtime repair** with [Flycast GDB](https://github.com/consolesplayingconsoles/flycast-debug) or a [serial debugger](scripts/tools/9-runtime/README.md#serial-debugger-serial_debugpy-dbg_patch_templatepy-serial_payload) on the console
 
 What the decomp then enables (the [decomp-based projects](#decomp-based-projects)):
 
@@ -30,8 +29,6 @@ What the decomp then enables (the [decomp-based projects](#decomp-based-projects
 * **C. [Optimizations](scripts/tools/C-optimizations/README.md)** of the game's own code (early stage, contributors welcome)
 * **D. [Language translations](scripts/tools/D-translation/README.md)**, from the text maps (no C needed; early stage, contributors welcome)
 
-C and D come with the setup and the build only: the specialist tools are still to be written. If translating or optimizing games is what you do, your experience is welcome: please [contribute](CONTRIBUTING.md).
-
 The process was worked out on real Dreamcast decomps and is refined with every game that goes through it, so each decomp is easier than the last.
 
 ## The decompilation steps
@@ -39,7 +36,7 @@ The process was worked out on real Dreamcast decomps and is refined with every g
 Claude uses the dc-decomp-kickoff skill to start the repo and follows these steps. **Following them can guide you all the way to 100%**, and you are free to fork at any moment and
 follow your own strategy. Every step ends by printing the decomp's progress.
 
-![The nine steps, where each one goes back to, and the decomp-based projects](docs/flow.svg)
+![The nine steps, where each one goes back to, and the decomp-based projects](docs/graphics/flow.svg)
 
   
 | #  | Step                                    | You provide                          | What it does                                                                                                                                                                                  |
@@ -49,7 +46,7 @@ follow your own strategy. Every step ends by printing the decomp's progress.
 | 3  | **Asset mapping**                       |                                      | Writes the text, model, texture and audio maps.                                                                                                                                               |
 | 4 (optional)  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
 | 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
-| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function is checked equivalent on test cases in a simulator. The plan is in [`AGENTS.md`](template/AGENTS.md).                         |
+| 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function passes the check. The plan is in [`AGENTS.md`](template/AGENTS.md).                         |
 | 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code, so the build from C fits where the original code was; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
 | 9  | **Runtime repairs**                     | Flycast GDB, coder's cable (optional) | Traces each stop to its function and step, fixes it there and builds again, until the game is stable (`status.txt`: boots to menu, playable, stable). Flycast GDB and a serial debugger help. After a tools update, a read-only survey lists the generated functions worth generating again. |
@@ -69,6 +66,8 @@ What a decomp makes possible. They are not steps, so they have letters and no or
 | C | **Optimizations**        | Your disc (`.gdi`)         | Changes to the game's own code for speed, as a mod. At an early stage; contributions are welcome ([README](scripts/tools/C-optimizations/README.md)). |
 | D | **Language translation** | Your disc (`.gdi`)         | The game's text in another language. It needs no C, since the build takes the assembly for whatever has no C yet: the text map and the text dump of step 3 say where the text is, and the game is rebuilt with the changed text and written into a copy of your disc. |
 
+C and D come with the setup and the build only: the specialist tools are still to be written. If translating or optimizing games is what you do, your experience is welcome: please [contribute](CONTRIBUTING.md).
+
 ## What it reads
 
 | Map        | Reads today                                                                                                                                                       | Otherwise                                                             |
@@ -87,7 +86,7 @@ complete.
 ### Complete
 
 Game name links to the author's repository. A game is listed as complete if:
-- 100% of the game's code functions have covered equivalent C
+- 100% of the game's code functions have covered equivalent C, or the game has a full matching build
 - It runs stable on Flycast
 
 `Status` shows if it also runs on Dreamcast or has a native port.

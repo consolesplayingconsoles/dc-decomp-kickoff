@@ -91,7 +91,7 @@ Every function that is not done is in one of these states, each named for the fi
 | Done | the check passed |
 
 Functions the compiler has no C for (control registers the SDK headers have no intrinsic for, registers other than r4-r7 read
-as inputs, double precision under `-fpu=single`) are counted apart as "No C form" and leave the denominator.
+as inputs, double precision in a range of `compiler_scan.txt` that carries no `-fpu=double` or `-fpu=mixed`) are counted apart as "No C form" and leave the denominator.
 
 ## Step 4: boosts
 
@@ -160,7 +160,7 @@ Drawing the cases is the slow part: the original runs in the simulator for every
 function up to its size limit that has no C yet. The functions it cannot do are not retried: retry rounds found nothing (see
 `evidence.md`). How long it takes depends on the machine, so this doc gives no figures: the first run on a game is a short try
 run that measures them (`SKILL.md`, step 5). How runs are started, named, resumed and written again, and what each leaves in
-`state/`: [`tools/5-generated/README.md`](../scripts/tools/5-generated/README.md#how-the-step-works).
+`state/`: [`tools/5-generated/README.md`](../scripts/tools/5-generated/README.md#how-it-works).
 
 ## Step 6: agentic decomp
 
