@@ -6,7 +6,7 @@ and stands in for the hardware and the boot ROM. The tools that build and check 
 [tools/A-port/](../tools/A-port/README.md).
 
 Keep console pointers as 32-bit words. At a data access, use `guest_addr` from [runtime/port.h](runtime/port.h).
-Linux uses the address directly. Apple silicon uses [two host banks](macos-arm64/README.md#console-addresses).
+Each port provides `guest_memory.h` on the compiler's include path. Linux uses the address directly. Apple silicon uses [two host banks](macos-arm64/README.md#console-addresses).
 The interpreter folds mirrors before translating. Host pointers, file handles and function dispatch keys stay separate.
 
 ## What is here

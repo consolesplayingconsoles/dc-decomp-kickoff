@@ -120,9 +120,11 @@ class Compiled(unittest.TestCase):
         cls.chunks = xlate.write(root, [('f', BASE)], os.path.join(cls.tmp, 'xlate.inc'))
         shutil.rmtree(root)
         rt = os.path.join(os.path.dirname(TOOLS), '..', 'template', 'port', 'runtime')
+        port = os.path.join(rt, '..', 'linux-x86-64')  # the x86 interpreter uses direct addressing
         cdir = os.path.join(HERE, 'c')
         cls.exe = os.path.join(cls.tmp, 't')
-        r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
+        r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + port,
+                            '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
                             '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c')] + cls.chunks + ['-lm']
                            + (['-Wl,-pagezero_size,0x1000'] if sys.platform == 'darwin' else []),       # the console's addresses are below 4 GB (tests/c/Makefile)
                            capture_output=True, text=True)

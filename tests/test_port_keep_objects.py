@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), 'scripts', 'tools')
@@ -55,6 +56,25 @@ class KeepObjects(unittest.TestCase):
                                                       os.path.join(self.tmp, 'tools', 'A-port', 'linux-x86-64', 'native_build.py'))
         self.nb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.nb)
+
+    def test_changed_port_memory_header_rebuilds_translated_code(self):
+        """A cached translation embeds the selected port's inline address conversion."""
+        port = os.path.join(self.tmp, 'port', self.nb.PORT)
+        os.makedirs(port)
+        os.makedirs(self.nb.OUT, exist_ok=True)
+        for path, age in ((os.path.join(self.tmp, 'chunk.c'), 1),
+                          (os.path.join(self.nb.OUT, 'chunk.host.o'), 2),
+                          (os.path.join(port, 'guest_memory.h'), 3)):
+            with open(path, 'w'):
+                pass
+            stamp = os.path.getmtime(self.nb.__file__) + age
+            os.utime(path, (stamp, stamp))
+        with mock.patch.object(self.nb, 'program_name', return_value=('test', 'test')), \
+                mock.patch.object(self.nb, 'aspect_defines', return_value=[]), \
+                mock.patch.object(self.nb.subprocess, 'run') as compile_host:
+            compile_host.return_value.returncode = 0
+            self.nb.host_compile('chunk.c', headers=True)
+            self.assertTrue(compile_host.called, 'recompile when guest_memory.h is newer than the object')
 
     def test_default(self):
         self.assertTrue(self.nb.needs_compile(100, [50, 60], [150], False))

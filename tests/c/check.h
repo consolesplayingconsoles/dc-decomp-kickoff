@@ -1,7 +1,7 @@
 /* check.h: what the C tests share. CHECK(condition, "what was wanted ...") prints the file, the line and the message when
    the condition is false, and the test goes on; check_done(name) prints the test's result and is its exit code (0 every
    check passed, 1 one failed). console_map(address, size) maps memory at a console address the runtime's C reads and
-   writes (RAM at 0x8C000000, the registers at 0xA05F8000 ...): Apple silicon uses the same translated windows as the port. */
+   writes (RAM at 0x8C000000, the registers at 0xA05F8000 ...): the selected port supplies the mapper. */
 #ifndef CHECK_H
 #define CHECK_H
 #include <stdint.h>
@@ -35,11 +35,7 @@ static inline void console_map(uintptr_t address, size_t size)
     size_t mask = (size_t)getpagesize() - 1;
     uintptr_t page = address & ~mask;
     size_t len = (size + (address - page) + mask) & ~mask;
-#if defined(__APPLE__) && defined(__aarch64__)
-    if (mac_map_guest(page, len, -1) == MAP_FAILED) {
-#else
-    if (mmap((void *)page, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED) {
-#endif
+    if (guest_map_zero(page, len) == MAP_FAILED) {
         perror("console_map");
         _Exit(2);
     }
