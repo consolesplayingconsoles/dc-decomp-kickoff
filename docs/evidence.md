@@ -155,6 +155,7 @@ Steps 1 to 4 were run together on every game: read the kickoff run entries, list
 - Crazy Taxi: [Decomp-based project A: stalls, the save file, the pause screen and the street objects (2026-11-20)](evidence/crazy-taxi.md#decomp-based-project-a-stalls-the-save-file-the-pause-screen-and-the-street-objects-2026-11-20)
 - Charge 'N Blast: [Decomp-based project A: from a black screen to the title, through the interpreter and a renderer's own register convention (2026-12-22)](evidence/charge-n-blast.md#decomp-based-project-a-from-a-black-screen-to-the-title-through-the-interpreter-and-a-renderers-own-register-convention-2026-12-22)
 - Charge 'N Blast: [Decomp-based project A: a debug print that read its format from a register nobody set (2026-12-24)](evidence/charge-n-blast.md#decomp-based-project-a-a-debug-print-that-read-its-format-from-a-register-nobody-set-2026-12-24)
+- Cosmic Smash: [Decomp-based project A: three runtime gaps between a build that ran to the first draw and one that drew (2026-12-27)](evidence/cosmic-smash.md#decomp-based-project-a-three-runtime-gaps-between-a-build-that-ran-to-the-first-draw-and-one-that-drew-2026-12-27)
 
 **Decomp-based project D: Language translation**
 
@@ -280,6 +281,12 @@ File: [docs/evidence/charge-n-blast.md](evidence/charge-n-blast.md)
 
 - [Decomp-based project A: from a black screen to the title, through the interpreter and a renderer's own register convention (2026-12-22)](evidence/charge-n-blast.md#decomp-based-project-a-from-a-black-screen-to-the-title-through-the-interpreter-and-a-renderers-own-register-convention-2026-12-22)
 - [Decomp-based project A: a debug print that read its format from a register nobody set (2026-12-24)](evidence/charge-n-blast.md#decomp-based-project-a-a-debug-print-that-read-its-format-from-a-register-nobody-set-2026-12-24)
+
+## Cosmic Smash
+
+File: [docs/evidence/cosmic-smash.md](evidence/cosmic-smash.md)
+
+- [Decomp-based project A: three runtime gaps between a build that ran to the first draw and one that drew (2026-12-27)](evidence/cosmic-smash.md#decomp-based-project-a-three-runtime-gaps-between-a-build-that-ran-to-the-first-draw-and-one-that-drew-2026-12-27)
 
 ## NAOMI
 

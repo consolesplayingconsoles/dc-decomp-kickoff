@@ -7,7 +7,8 @@
 
     whole      every byte of the state is put back
     matrix     the last column of the matrix (the end of the back float bank) is
-    modes      the size, precision and bank modes of the float unit are */
+    modes      the size, precision and bank modes of the float unit are
+    nested     a handler's own code reaches a safe point and saves again: each restore returns the state its save took */
 #include <string.h>
 
 #include "check.h"
@@ -46,5 +47,20 @@ int main(void)
     CHECK(!memcmp(&c, before, sizeof c), "whole: the interrupted code finds the state it had");
     CHECK(!memcmp(&c.xf[12], before + ((char *)&c.xf[12] - (char *)&c), 16), "matrix: its last column is the interrupted code's");
     CHECK(!memcmp(&c.sz, before + ((char *)&c.sz - (char *)&c), 16), "modes: the float modes are the interrupted code's");
+
+    /* nested: the interrupted code, then the handler's own code interrupted at a safe point, each saving and restoring */
+    for (i = 0; i < sizeof c; i++)
+        before[i] = (unsigned char)(i * 5 + 3);
+    memcpy(&c, before, sizeof c);
+    interp_save();                                       /* the interrupt arrives */
+    memset(&c, 0x11, sizeof c);                          /* the handler runs with its own registers */
+    static unsigned char handler[sizeof c];
+    memcpy(handler, &c, sizeof c);
+    interp_save();                                       /* a safe point inside the handler's code */
+    memset(&c, 0x22, sizeof c);
+    interp_restore();
+    CHECK(!memcmp(&c, handler, sizeof c), "nested: the handler finds its own registers after the inner restore");
+    interp_restore();
+    CHECK(!memcmp(&c, before, sizeof c), "nested: the interrupted code finds the state it had, not the handler's");
     return check_done("sh4_interrupt");
 }

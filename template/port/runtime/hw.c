@@ -172,7 +172,15 @@ void hw_deliver(void)
         REG(GAME_INTEVT_COPY) = (uint32_t)evt;                 /* where the game's exception code keeps it (game.h) */
         port_interrupts++;
         interp_save();                                         /* the interpreter may be waiting on a host function: its registers survive the handler */
+        REG(0xA05F6900u) = 0; REG(0xA05F6904u) = 0; REG(0xA05F6908u) = 0;
         ((void (*)(int))fn)(evt);
+        /* a handler that clears a status bit through an address it computes (a table of register and value) stores into the
+           plain register file, not through the hardware model: the word it left is the write-1-to-clear mask */
+        { uint32_t w;
+          if ((w = REG(0xA05F6900u))) __atomic_and_fetch(&ist_nrm, ~w, __ATOMIC_SEQ_CST);
+          if ((w = REG(0xA05F6904u))) __atomic_and_fetch(&ist_ext, ~w, __ATOMIC_SEQ_CST);
+          if ((w = REG(0xA05F6908u))) __atomic_and_fetch(&ist_err, ~w, __ATOMIC_SEQ_CST);
+          REG(0xA05F6900u) = 0; REG(0xA05F6904u) = 0; REG(0xA05F6908u) = 0; }
         interp_restore();
         port_sr = sr;
         port_game_fp_leave(fp);
@@ -402,10 +410,47 @@ static void sq_mark_page(uint32_t page, uint32_t keep)
     sq_page_ready[page] = 1;
 }
 
+/* The MMU: a game that turns it on maps the store-queue windows with TLB entries (the SDK's syMmuAddEntry, size code 1 to 4 =
+   1 KB, 4 KB, 64 KB, 1 MB) and QACR does not name the destination then: the entry does. */
+static struct { uint32_t virt, phys, size; } mmu_tlb[64];
+
+int hw_mmu_add(uint32_t phys, uint32_t virt, int size)
+{
+    static const uint32_t sz[5] = {0, 0x400, 0x1000, 0x10000, 0x100000};
+    if (size < 1 || size > 4)
+        return 0xFF;
+    for (int i = 0; i < 64; i++)
+        if (!mmu_tlb[i].size) {
+            mmu_tlb[i].size = sz[size];
+            mmu_tlb[i].virt = virt & ~(sz[size] - 1);
+            mmu_tlb[i].phys = phys & 0x1FFFFFFFu & ~(sz[size] - 1);
+            return i;
+        }
+    return 0xFF;
+}
+
+int hw_mmu_delete(int entry)
+{
+    if (entry >= 0 && entry < 64)
+        mmu_tlb[entry].size = 0;
+    return 0;
+}
+
+static int mmu_translate(uint32_t a, uint32_t *dest)
+{
+    for (int i = 0; i < 64; i++)
+        if (mmu_tlb[i].size && a - mmu_tlb[i].virt < mmu_tlb[i].size) {
+            *dest = mmu_tlb[i].phys + (a - mmu_tlb[i].virt);
+            return 1;
+        }
+    return 0;
+}
+
 void hw_sq_flush(uint32_t a)
 {
     uint32_t qacr = REG(0xFF000038u + ((a >> 5) & 1) * 4);
     uint32_t dest = ((qacr & 0x1C) << 24) | (a & 0x03FFFFE0u);
+    mmu_translate(a & ~31u, &dest);                       /* a mapped window goes where its entry says */
     uint32_t page = ((a & ~31u) - SQ_BASE) >> 12, k = (a >> 5) & 1;
     sq_mark_page(page, (a & ~31u) - 32);
     sq_mark_page(page + 1, (a & ~31u) - 32);

@@ -19,14 +19,16 @@ int kdGetDeviceInfo(int port)
     return (int)(rec & 0x00FFFFFFu | 0x0C000000u);
 }
 
-/* the system layer: the host has no hardware to initialise, no caches, no MMU, and a clock of its own (the Dreamcast's counts seconds
+/* the system layer: the host has no hardware to initialise, no caches, an MMU only as far as the store-queue windows go (hw.c), and a clock of its own (the Dreamcast's counts seconds
    since 1950) */
 #define NOP0(name) int name(void) { return 0; }
 NOP0(syRtcInit)
 NOP0(syRtcFinish)
 NOP0(syCachePurgeAll)
-NOP0(syMmuAddEntry)
-NOP0(syMmuDeleteEntry)
+int hw_mmu_add(uint32_t phys, uint32_t virt, int size);   /* hw.c: the store-queue windows' TLB entries */
+int hw_mmu_delete(int entry);
+int syMmuAddEntry(int phys, int virt, int size) { return hw_mmu_add((uint32_t)phys, (uint32_t)virt, size); }
+int syMmuDeleteEntry(int entry) { return hw_mmu_delete(entry); }
 NOP0(syIntAdrChk_init)
 NOP0(syRtcDbgWriteLog)
 /* syCblCheckCable: the cable type, 0 VGA (a host window is a progressive 640x480) */
