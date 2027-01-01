@@ -22,3 +22,13 @@ The entries for this game, filed by step. The index and the rules are in [docs/e
 - Where it ended: 20 s headless with the frames going on and no stall, no fault; the frames not yet looked at on a screen. Two other
   ports of the kit (a NAOMI-library game and another Dreamcast game) were built with the same three changes on a branch and ran as before,
   with the same screenshots, so they are not affected by them.
+
+## A call that pushes fewer words than the definition takes
+
+- Where: a function stores its fourth argument in its frame (`mov.l r4,@(4,r15)`), pushes one word and calls a function defined with
+  seven integers. Fifteen functions have this shape.
+- What the generator wrote: five arguments, so the C left the sixth and seventh as zeros. The original leaves them as the caller's frame
+  holds them: the seventh is the stored fourth argument.
+- The fix (`gen_equiv/gen_core.py`, `frame_word_target`): the words above the pushes are read from the frame, up to the words the callee
+  reads past its own frame, or all its definition takes when it walks them by address. Never more than the definition takes.
+  Covered by `tests/test_frame_stack_args.py` (the cap case fails without the limit).
