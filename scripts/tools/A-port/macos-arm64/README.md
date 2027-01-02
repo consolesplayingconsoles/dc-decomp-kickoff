@@ -2,7 +2,7 @@
 
 The game as a macOS program on Apple silicon, on the runtime the host ports share (`port/runtime/`).
 
-**Early stage.** This folder is the place for the port's tools and prompts: it has none yet. Contributions are welcome.
+**Early stage.** The template has the guest address and RAM mapping layer in `port/macos-arm64/`. See its README for the standalone memory test. The compiler, runner and display still need to be integrated before a game can be built.
 
 ## Where it has been done
 
