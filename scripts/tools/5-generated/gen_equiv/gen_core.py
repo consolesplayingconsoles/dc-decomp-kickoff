@@ -1124,6 +1124,14 @@ def int_stack_words(fname):
     return callee_stack_words(fname) or (max(0,d[0]-4) if d else 0)
 
 
+def frame_word_target(fname):
+    """Stack words a call to the function passes when fewer are pushed: the ones its code reads past a7, all its definition takes when it
+    walks them by address (as a variadic print does). Never more than the definition takes, when it has one."""
+    n=max(int_stack_words(fname),def_stack_total(fname)) if callee_takes_stack_address(fname) else int_stack_words(fname)
+    if def_arity(fname) is not None: n=min(n,def_stack_total(fname))
+    return n
+
+
 def variadic_seen(types): return '...' in types
 def isfp(v): return isinstance(v,tuple) and v[0]=='fpend'      # a float kept on the pending stack
 STACKY=('stack','read r15','addr of local','fpush','addr loop variable','ex (\'addr\'')
@@ -2218,6 +2226,16 @@ def _run(name,passthru=False,frame=False,flat=False):
                     args.append('*(int *)((int)stk + @@F:%d@@%s)'%(-c.D,' + %d'%(4*j_) if j_ else '')); types.append('int')
                 elif isfp(v): args.append(fx(v[1])); types.append('float')
                 else: args.append(ex(v)); types.append('int')
+            if (not ind and not hidden and not variadic and c.pend and not getattr(c,'sarg',None)
+                    and not any(isfp(v) for v in c.pend) and not def_stack_words(fname)
+                    and len(c.pend)<frame_word_target(fname)):
+                # fewer words pushed than the callee reads past a7 (all its definition takes, when it walks them by address, as a variadic
+                # print does): the rest are the words right above the pushes, which the function
+                # stored in its frame before (FUN_8c02a69c, Cosmic Smash: `mov.l r4,@(4,r15)`, then one push, a call to a seven-integer
+                # function: the sixth is a word it never set, the seventh is a4). Left out, the C passed zeros there.
+                if not c.frame: raise Skip('stack words of the callee read from the frame')      # the first reading keeps the stack symbolic: read again with the frame as an array
+                for k_ in range(len(c.pend),frame_word_target(fname)):
+                    args.append('*(int *)((int)stk + @@F:%d@@ + %d)'%(-c.D,4*k_)); types.append('int')
             if (not ind and not hidden and c.frame and callee_takes_stack_address(fname)
                     and not any(isfp(v) for v in c.pend)):
                 # a variadic print given a pointer to the words after the ones pushed: those the function stored in its frame before the
