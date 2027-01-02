@@ -20,7 +20,7 @@
 #include "nlib.c"
 
 /* what nlib.c takes from the rest of the runtime: the list buffer is plain RAM here */
-void hw_bus_write(uint32_t a, const void *src, uint32_t n) { memcpy((void *)(uintptr_t)a, src, n); }
+void hw_bus_write(uint32_t a, const void *src, uint32_t n) { memcpy((void *)guest_addr(a), src, n); }
 static float xf[16];
 float *interp_xf(void) { return xf; }
 int32_t kmSetBorderColor(uint32_t argb) { (void)argb; return 0; }
@@ -58,7 +58,7 @@ static void reset(void)
     for (int k = 0; k < 5; k++)
         U32(0x8C00F800u + 4u * k) = 0;
     U32(0x8C00F800u) = LIST;
-    memset((void *)(uintptr_t)LIST, 0, 0x1000);
+    memset((void *)guest_addr(LIST), 0, 0x1000);
 }
 
 static int out_count(void) { return (int)((U32(0x8C00F800u) - LIST) / 32); }   /* 32-byte intensity vertices */

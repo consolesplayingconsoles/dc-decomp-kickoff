@@ -256,7 +256,7 @@ static void bind_state(const struct rdraw *d)
     glUniform1i(u_textured, d->textured);
     glUniform1i(u_ignore_tex_alpha, d->ignore_tex_alpha);
     /* PT_ALPHA_REF: the punch-through list's alpha threshold (0-255) */
-    glUniform1f(u_alpha_ref, (float)(*(volatile uint32_t *)(uintptr_t)0xA05F811Cu & 255) / 255.0f);
+    glUniform1f(u_alpha_ref, (float)(*(volatile uint32_t *)guest_addr(0xA05F811Cu) & 255) / 255.0f);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(func[d->depth_func & 7]);
     glDepthMask(d->depth_write ? GL_TRUE : GL_FALSE);
@@ -432,7 +432,7 @@ static void mark_hud(void)
     for (unsigned i = 0; i < ndraws; i++)
         draws[i].anchor = 0;
 #ifdef GAME_HUD_MODE
-    if (PORT_WIDE <= 1.0f || render_target_w > 0 || *(volatile int32_t *)(uintptr_t)GAME_MAIN_MODE != GAME_HUD_MODE)
+    if (PORT_WIDE <= 1.0f || render_target_w > 0 || *(volatile int32_t *)guest_addr(GAME_MAIN_MODE) != GAME_HUD_MODE)
         return;
     /* a race: the city's 3D on screen (6,000 to 24,000 vertices in the recorded races; the driver select, in the same mode,
        about 1,800 in all) */

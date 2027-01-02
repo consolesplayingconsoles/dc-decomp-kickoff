@@ -40,7 +40,7 @@ int interp_call(uint32_t addr, int a0, int a1, int a2, int a3, int a4, int a5, i
 /* puts the code at CODE and runs it with r4 = a */
 static int run(const uint16_t *code, int n, int a)
 {
-    memcpy((void *)(uintptr_t)CODE, code, (size_t)n * 2);
+    memcpy((void *)guest_addr(CODE), code, (size_t)n * 2);
     return interp_call(CODE, a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 #define RUN(a, ...) run((const uint16_t[]){__VA_ARGS__}, (int)(sizeof((const uint16_t[]){__VA_ARGS__}) / 2), a)

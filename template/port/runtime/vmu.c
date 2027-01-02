@@ -30,9 +30,9 @@
 #define USER_BLOCKS 200
 #define DRIVE 0
 
-#define U8(a) (*(volatile uint8_t *)(uintptr_t)(a))
-#define U16(a) (*(volatile uint16_t *)(uintptr_t)(a))
-#define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
+#define U8(a) (*(volatile uint8_t *)guest_addr(a))
+#define U16(a) (*(volatile uint16_t *)guest_addr(a))
+#define U32(a) (*(volatile uint32_t *)guest_addr(a))
 
 const char *port_vmu_dir;
 static char dir[1024];
@@ -90,9 +90,8 @@ static void set_dir(void)
 }
 
 /* a card file's host path; 0 for a name that is no card file name (1-12 characters) */
-static int path_of(uint32_t name, char *out, size_t size)
+static int path_of(const char *n, char *out, size_t size)
 {
-    const char *n = (const char *)(uintptr_t)name;
     size_t len = strnlen(n, 13);
     if (!len || len > 12 || strchr(n, '/'))
         return 0;
@@ -100,7 +99,7 @@ static int path_of(uint32_t name, char *out, size_t size)
     return 1;
 }
 
-static long file_bytes(uint32_t name)
+static long file_bytes(const char *name)
 {
     char p[1100];
     struct stat st;
@@ -243,7 +242,7 @@ int32_t bu_disk_info(int32_t drive, uint32_t info)
     int free_blocks = USER_BLOCKS - used_blocks();
     if (free_blocks < 0)
         free_blocks = 0;
-    memset((void *)(uintptr_t)info, 0, 0x38);
+    memset((void *)guest_addr(info), 0, 0x38);
     U16(info + 0x20) = 256;
     U16(info + 0x22) = 255;
     U16(info + 0x24) = (uint16_t)free_blocks;
@@ -261,16 +260,17 @@ int32_t bu_disk_info(int32_t drive, uint32_t info)
 int32_t bu_file_info(int32_t drive, uint32_t name, uint32_t info) __asm__("buGetFileInfo");
 int32_t bu_file_info(int32_t drive, uint32_t name, uint32_t info)
 {
+    const char *filename = (const char *)guest_addr(name);
     char p[1100];
     struct stat st;
     if (!ours(drive))
         return BUD_ERR_NO_DISK;
-    if (!path_of(name, p, sizeof p) || stat(p, &st) != 0)
+    if (!path_of(filename, p, sizeof p) || stat(p, &st) != 0)
         return BUD_ERR_FILE_NOT_FOUND;
     uint32_t blocks = (uint32_t)((st.st_size + BLOCK - 1) / BLOCK);
     U32(info) = blocks * BLOCK;
     U16(info + 4) = (uint16_t)blocks;
-    U8(info + 6) = (uint8_t)is_exec((const char *)(uintptr_t)name);
+    U8(info + 6) = (uint8_t)is_exec(filename);
     U8(info + 7) = 0;
     U16(info + 8) = 0;
     put_time(info + 0xA, st.st_mtime);
@@ -280,8 +280,9 @@ int32_t bu_file_info(int32_t drive, uint32_t name, uint32_t info)
 int32_t bu_exists(int32_t drive, uint32_t name) __asm__("buIsExistFile");
 int32_t bu_exists(int32_t drive, uint32_t name)
 {
-    int32_t r = !ours(drive) ? BUD_ERR_NO_DISK : file_bytes(name) >= 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
-    LOG("exists %.12s, drive %d: %d\n", (const char *)(uintptr_t)name, drive, r);
+    const char *filename = (const char *)guest_addr(name);
+    int32_t r = !ours(drive) ? BUD_ERR_NO_DISK : file_bytes(filename) >= 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
+    LOG("exists %.12s, drive %d: %d\n", filename, drive, r);
     return r;
 }
 
@@ -289,9 +290,10 @@ int32_t bu_exists(int32_t drive, uint32_t name)
 int32_t bu_file_size(int32_t drive, uint32_t name) __asm__("buGetFileSize");
 int32_t bu_file_size(int32_t drive, uint32_t name)
 {
-    long n = ours(drive) ? file_bytes(name) : -1;
+    const char *filename = (const char *)guest_addr(name);
+    long n = ours(drive) ? file_bytes(filename) : -1;
     int32_t r = !ours(drive) ? BUD_ERR_NO_DISK : n < 0 ? BUD_ERR_FILE_NOT_FOUND : (int32_t)((n + BLOCK - 1) / BLOCK);
-    LOG("size %.12s, drive %d: %d\n", (const char *)(uintptr_t)name, drive, r);
+    LOG("size %.12s, drive %d: %d\n", filename, drive, r);
     return r;
 }
 
@@ -299,20 +301,21 @@ int32_t bu_file_size(int32_t drive, uint32_t name)
 int32_t bu_load(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks) __asm__("buLoadFile");
 int32_t bu_load(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks)
 {
+    const char *filename = (const char *)guest_addr(name);
     char p[1100];
     if (!ours(drive))
         return -1;
-    FILE *f = path_of(name, p, sizeof p) ? fopen(p, "rb") : 0;
+    FILE *f = path_of(filename, p, sizeof p) ? fopen(p, "rb") : 0;
     if (!f)
         last_error = BUD_ERR_FILE_NOT_FOUND;
     else {
-        size_t want = (size_t)(blocks > 0 ? blocks : 0) * BLOCK, got = fread((void *)(uintptr_t)buf, 1, want, f);
+        size_t want = (size_t)(blocks > 0 ? blocks : 0) * BLOCK, got = fread((void *)guest_addr(buf), 1, want, f);
         if (got < want)
-            memset((char *)(uintptr_t)buf + got, 0, want - got);
+            memset((char *)guest_addr(buf) + got, 0, want - got);
         fclose(f);
         last_error = BUD_ERR_OK;
     }
-    LOG("load %.12s, %d blocks: %d\n", (const char *)(uintptr_t)name, blocks, last_error);
+    LOG("load %.12s, %d blocks: %d\n", filename, blocks, last_error);
     post(drive, 11, last_error);
     return 0;
 }
@@ -321,26 +324,27 @@ int32_t bu_load(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks)
 int32_t bu_save(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks, uint32_t tm, int32_t flags) __asm__("buSaveFile");
 int32_t bu_save(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks, uint32_t tm, int32_t flags)
 {
+    const char *filename = (const char *)guest_addr(name);
     char p[1100], tmp[1200];
     (void)tm;
     (void)flags;
     if (!ours(drive))
         return -1;
-    long had = file_bytes(name);
+    long had = file_bytes(filename);
     int have_blocks = had < 0 ? 0 : (int)((had + BLOCK - 1) / BLOCK);
-    if (!path_of(name, p, sizeof p))
+    if (!path_of(filename, p, sizeof p))
         last_error = BUD_ERR_GENERIC;
     else if (blocks - have_blocks > USER_BLOCKS - used_blocks())
         last_error = BUD_ERR_DISK_FULL;
     else {
         snprintf(tmp, sizeof tmp, "%s.tmp", p);
         FILE *f = fopen(tmp, "wb");
-        int ok = f && fwrite((const void *)(uintptr_t)buf, BLOCK, (size_t)blocks, f) == (size_t)blocks;
+        int ok = f && fwrite((const void *)guest_addr(buf), BLOCK, (size_t)blocks, f) == (size_t)blocks;
         if (f && fclose(f) != 0)
             ok = 0;
         last_error = ok && rename(tmp, p) == 0 ? BUD_ERR_OK : BUD_ERR_GENERIC;
     }
-    LOG("save %.12s, %d blocks: %d\n", (const char *)(uintptr_t)name, blocks, last_error);
+    LOG("save %.12s, %d blocks: %d\n", filename, blocks, last_error);
     post(drive, 12, last_error);
     return 0;
 }
@@ -351,7 +355,7 @@ int32_t bu_delete(int32_t drive, uint32_t name)
     char p[1100];
     if (!ours(drive))
         return -1;
-    last_error = path_of(name, p, sizeof p) && unlink(p) == 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
+    last_error = path_of((const char *)guest_addr(name), p, sizeof p) && unlink(p) == 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
     post(drive, 13, last_error);
     return 0;
 }
@@ -377,7 +381,7 @@ int32_t bu_find_next(int32_t drive, uint32_t name)
 {
     if (!ours(drive))
         return BUD_ERR_NO_DISK;
-    if (!nth_file(find_at, (char *)(uintptr_t)name))
+    if (!nth_file(find_at, (char *)guest_addr(name)))
         return BUD_ERR_FILE_NOT_FOUND;
     find_at++;
     return BUD_ERR_OK;
@@ -395,9 +399,9 @@ int32_t bu_find_exec(int32_t drive, uint32_t name)
     char x[13] = {0};
     if (!ours(drive))
         return BUD_ERR_NO_DISK;
-    if (!exec_name(x) || file_bytes((uint32_t)(uintptr_t)x) < 0)
+    if (!exec_name(x) || file_bytes(x) < 0)
         return BUD_ERR_FILE_NOT_FOUND;
-    memcpy((void *)(uintptr_t)name, x, 13);
+    memcpy((void *)guest_addr(name), x, 13);
     return BUD_ERR_OK;
 }
 
@@ -406,21 +410,22 @@ int32_t bu_find_exec(int32_t drive, uint32_t name)
 int32_t bu_save_exec(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks, uint32_t tm, int32_t flags) __asm__("buSaveExecFile");
 int32_t bu_save_exec(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks, uint32_t tm, int32_t flags)
 {
+    const char *filename = (const char *)guest_addr(name);
     char p[1100], tmp[1200];
     (void)tm;
     (void)flags;
     if (!ours(drive))
         return -1;
-    long had = file_bytes(name);
+    long had = file_bytes(filename);
     int have_blocks = had < 0 ? 0 : (int)((had + BLOCK - 1) / BLOCK);
-    if (!path_of(name, p, sizeof p))
+    if (!path_of(filename, p, sizeof p))
         last_error = BUD_ERR_GENERIC;
     else if (blocks - have_blocks > USER_BLOCKS - used_blocks())
         last_error = BUD_ERR_DISK_FULL;
     else {
         snprintf(tmp, sizeof tmp, "%s/.exec.tmp", dir);
         FILE *f = fopen(tmp, "wb");
-        int ok = f && fwrite((const void *)(uintptr_t)buf, BLOCK, (size_t)blocks, f) == (size_t)blocks;
+        int ok = f && fwrite((const void *)guest_addr(buf), BLOCK, (size_t)blocks, f) == (size_t)blocks;
         if (f && fclose(f) != 0)
             ok = 0;
         last_error = ok && rename(tmp, p) == 0 ? BUD_ERR_OK : BUD_ERR_GENERIC;
@@ -428,12 +433,12 @@ int32_t bu_save_exec(int32_t drive, uint32_t name, uint32_t buf, int32_t blocks,
             snprintf(tmp, sizeof tmp, "%s/.exec", dir);
             f = fopen(tmp, "wb");
             if (f) {
-                fwrite((const void *)(uintptr_t)name, 1, strnlen((const char *)(uintptr_t)name, 12), f);
+                fwrite(filename, 1, strnlen(filename, 12), f);
                 fclose(f);
             }
         }
     }
-    LOG("save executable %.12s, %d blocks: %d\n", (const char *)(uintptr_t)name, blocks, last_error);
+    LOG("save executable %.12s, %d blocks: %d\n", filename, blocks, last_error);
     post(drive, 13, last_error);
     return 0;
 }
@@ -447,7 +452,7 @@ int32_t bu_set_attr(int32_t drive, uint32_t name, int32_t attr, int32_t copy)
     (void)copy;
     if (!ours(drive))
         return -1;
-    last_error = file_bytes(name) >= 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
+    last_error = file_bytes((const char *)guest_addr(name)) >= 0 ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
     post(drive, 10, last_error);
     return 0;
 }

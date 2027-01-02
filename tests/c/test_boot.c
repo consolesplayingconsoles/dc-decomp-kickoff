@@ -20,8 +20,8 @@ static char out[4096];
 /* one frame: the words set, port_boot_step run with stderr into a file; what it printed */
 static const char *frame(unsigned long n, int mode, int sub)
 {
-    *(volatile int *)GAME_MAIN_MODE = mode;
-    *(volatile int *)GAME_SUB_MODE = sub;
+    *(volatile int *)guest_addr(GAME_MAIN_MODE) = mode;
+    *(volatile int *)guest_addr(GAME_SUB_MODE) = sub;
     port_frames = n;
     fflush(stderr);
     FILE *f = freopen("build/test_boot.err", "w+", stderr);
