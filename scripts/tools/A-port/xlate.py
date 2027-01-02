@@ -190,7 +190,7 @@ def generate(root, funcs, chunk=CHUNK):
         out.append('        {0x%08XU, %d, 0x%08XU},' % (addr, size, h))
     out.append('    };\n    unsigned i, k;\n    const char *e = getenv("PORT_XLATE");\n    if (e && e[0] == \'0\') return 0;')
     out.append('    for (i = 0; i < sizeof f / sizeof f[0]; i++) {\n        u32 h = 0x811C9DC5u;')
-    out.append('        for (k = 0; k < f[i].n; k++) h = (h ^ ((const unsigned char *)(uintptr_t)f[i].a)[k]) * 0x01000193u;')
+    out.append('        for (k = 0; k < f[i].n; k++) h = (h ^ ((const unsigned char *)guest_addr(f[i].a))[k]) * 0x01000193u;')
     out.append('        if (h != f[i].h) { printf("xlate: the code at %08X is not the code the build read: translation is off\\n", f[i].a); return 0; }')
     out.append('    }\n    return 1;\n}\n')
     out.append('static int xlate_run(void)\n{\n    void (*f)(void);\n    int ran = 0;\n    if (xl_ok < 0) xl_ok = xl_check();\n    if (!xl_ok) return 0;')

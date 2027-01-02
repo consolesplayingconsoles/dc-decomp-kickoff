@@ -15,6 +15,7 @@ The inputs are made up here: a few instruction words in a made-up executable. No
                     translated and interpreted (PORT_XLATE=0), and says which of the two it ran
 """
 import os
+import platform
 import shutil
 import struct
 import subprocess
@@ -80,6 +81,11 @@ class Translation(unittest.TestCase):
         text = self.gen([MOV1, RTS, NOP], [(BASE, 600, 'f')], [('f', BASE)])
         self.assertNotIn('static void xl_0', text, 'its code is not all in the file')
 
+    def test_code_hash_reads_mapped_guest_bytes(self):
+        """The runtime may map console code above the first four GiB."""
+        text = self.gen([RTS, NOP], [(BASE, 4, 'f')], [('f', BASE)])
+        self.assertIn('guest_addr(f[i].a)', text, 'translate the code address before hashing its bytes')
+
     def test_the_code_hash_table_has_the_function(self):
         text = self.gen([MOV1, RTS, NOP], [(BASE, 6, 'f')], [('f', BASE)])
         self.assertIn('{0x8C010000U, 6, 0x', text, 'the build checks the code in memory is the code it read')
@@ -120,13 +126,17 @@ class Compiled(unittest.TestCase):
         cls.chunks = xlate.write(root, [('f', BASE)], os.path.join(cls.tmp, 'xlate.inc'))
         shutil.rmtree(root)
         rt = os.path.join(os.path.dirname(TOOLS), '..', 'template', 'port', 'runtime')
-        port = os.path.join(rt, '..', 'linux-x86-64')  # the x86 interpreter uses direct addressing
+        arm = sys.platform == 'darwin' and platform.machine() == 'arm64'
+        port = os.path.join(rt, '..', 'macos-arm64' if arm else 'linux-x86-64')
+        mapping = [os.path.join(port, 'mac_memory.c')] if arm else []
+        if sys.platform == 'darwin' and not arm:
+            mapping = ['-Wl,-pagezero_size,0x1000']
         cdir = os.path.join(HERE, 'c')
         cls.exe = os.path.join(cls.tmp, 't')
         r = subprocess.run([cls.cc, '-O1', '-I' + cls.tmp, '-I' + cdir, '-I' + rt, '-I' + port,
                             '-I' + os.path.join(rt, '..', 'third_party', 'sa_numeric'), '-DPORT_NAME="t"', '-DPORT_TITLE="t"', '-DPORT_ASPECT_W=4', '-DPORT_ASPECT_H=3',
                             '-o', cls.exe, os.path.join(cdir, 'test_sh4_xlate.c'), os.path.join(rt, 'sh4.c')] + cls.chunks + ['-lm']
-                           + (['-Wl,-pagezero_size,0x1000'] if sys.platform == 'darwin' else []),       # the console's addresses are below 4 GB (tests/c/Makefile)
+                           + mapping,
                            capture_output=True, text=True)
         if r.returncode:
             raise AssertionError('sh4.c with xlate.inc does not compile: %s' % r.stderr[-600:])

@@ -1,6 +1,9 @@
 /* test_sh4.c: template/port/runtime/sh4.c, the interpreter that runs the original code of functions with no C.
    Run with the other C tests: make -C tests/c.
 
+   A tail call reaches a native function and returns through an interpreter stub.
+   The integer and floating-point results must both survive the boundary.
+
    The banked registers. With SR.RB = 0 the code runs on bank 0 of r0-r7; ldc / stc reach the other bank's R0_BANK..R7_BANK.
    Some games keep values there in ordinary code (a loop keeps its state in the other bank between calls). The interpreter
    stopped at the first of these with "unknown instruction".
@@ -14,12 +17,25 @@
 #include "check.h"
 #include "interp.h"
 
-/* what sh4.c reaches outside itself: no hardware, no host functions */
+/* The last integer comes from the console stack, the last float from fr11. */
+#define ARGS int a, int b, int c, int d, int e, int f, int g, int h, \
+             float f4, float f5, float f6, float f7, float f8, float f9, float f10, float f11
+static float float_result(ARGS) { return f4 + f11; }
+static int int_result(ARGS) { return b + h; }
+
 int port_sr, port_fr15;
 volatile int port_host_depth;
-const struct port_entry port_table[1];
-const unsigned port_table_size = 0;
-const struct port_entry *port_lookup(uint32_t addr) { (void)addr; return 0; }
+const struct port_entry port_table[] = {
+    {0x8C020000u, float_result, "float_result", 0},
+    {0x8C020004u, int_result, "int_result", 0}
+};
+const unsigned port_table_size = 2;
+const struct port_entry *port_lookup(uint32_t addr)
+{
+    for (unsigned i = 0; i < port_table_size; ++i)
+        if (addr == port_table[i].addr) return &port_table[i];
+    return NULL;
+}
 const struct port_entry *port_nearest(uint32_t addr) { (void)addr; return 0; }
 uint8_t port_mmio_r8(uint32_t a) { (void)a; return 0; }
 uint16_t port_mmio_r16(uint32_t a) { (void)a; return 0; }
@@ -36,6 +52,8 @@ int interp_call(uint32_t addr, int a0, int a1, int a2, int a3, int a4, int a5, i
                 float f4, float f5, float f6, float f7, float f8, float f9, float f10, float f11);
 
 #define CODE 0x8C010000u
+
+PORT_INTERP(test_entry, CODE)
 
 /* puts the code at CODE and runs it with r4 = a */
 static int run(const uint16_t *code, int n, int a)
@@ -67,5 +85,15 @@ int main(void)
     /* mov r15,r1; stc.l r2_bank,@-r15; mov r15,r0; sub r1,r0; rts; add #4,r15 */
     CHECK(RUN(0, 0x61F3, 0x4FA3, 0x60F3, 0x3018, 0x000B, 0x7F04) == -4, "memory: stc.l moves the pointer down by 4");
 
+    /* jmp @r4; nop. Call the stub through the result type the caller expects. */
+    const uint16_t jump[] = {0x442B, 0x0009};
+    memcpy((void *)guest_addr(CODE), jump, sizeof jump);
+    float (*volatile call_float)(ARGS) = (float (*)(ARGS))port_interp_test_entry;
+    int (*volatile call_int)(ARGS) = port_interp_test_entry;
+    float result = call_float(0x8C020000u, 0, 0, 0, 0, 0, 0, 0, 1.25f, 0, 0, 0, 0, 0, 0, -4.5f);
+    CHECK(result == -3.25f, "the native float result returns through fr0 and the stub, got %g", result);
+    CHECK(interp_f0 == -3.25f, "the interpreter captured the native float result");
+    CHECK(call_int(0x8C020004u, 12, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0) == 42,
+          "the integer result survives the float register transfer");
     return check_done("test_sh4");
 }

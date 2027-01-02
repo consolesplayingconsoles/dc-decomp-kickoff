@@ -646,12 +646,12 @@ def aspect_defines(root):
 
 
 def host_compile(src, quiet=False, headers=False):
-    """the object of a runtime file; headers: not compiled again when the object is newer than the file, the runtime's headers, the port's memory header and this script"""
+    """the object of a runtime file; headers: not compiled again when the object is newer than the file, the runtime's headers, the port's memory and CPU headers and this script"""
     o = os.path.join(OUT, os.path.splitext(os.path.basename(src))[0] + '.host.o')
     if headers:
         deps = [os.path.join(ROOT, src), __file__] + [os.path.join(ROOT, 'port', 'runtime', h) for h in os.listdir(os.path.join(ROOT, 'port', 'runtime'))
                                                         if h.endswith('.h')]
-        deps.append(os.path.join(ROOT, 'port', PORT, 'guest_memory.h'))
+        deps.extend(os.path.join(ROOT, 'port', PORT, h) for h in ('guest_memory.h', 'port_cpu.h'))
         if not needs_compile(os.path.getmtime(o) if os.path.exists(o) else None, [os.path.getmtime(d) for d in deps], [], False):
             return o
     name, title = program_name(ROOT)

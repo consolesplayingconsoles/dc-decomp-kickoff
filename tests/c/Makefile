@@ -42,14 +42,14 @@ TESTS := $(BUILD)/test_draw $(BUILD)/test_boot $(BUILD)/test_system $(BUILD)/tes
          $(BUILD)/test_shim $(BUILD)/test_adx $(BUILD)/test_port_memory
 
 ifneq ($(MAPDEPS),)
-TESTS += $(BUILD)/test_mac_memory
+TESTS += $(BUILD)/test_mac_memory $(BUILD)/test_mac_fp
 endif
 
 .PHONY: test clean
 test: $(TESTS)
 	@status=0; for t in $(TESTS); do $(RUN) ./$$t || status=1; done; exit $$status
 
-$(TESTS): $(RUNTIME)/port.h $(MEMORY_PORT)/guest_memory.h $(MAPDEPS)
+$(TESTS): $(RUNTIME)/port.h $(MEMORY_PORT)/guest_memory.h $(MEMORY_PORT)/port_cpu.h $(MAPDEPS)
 $(BUILD)/test_port_memory: test_port_memory.c check.h fixture_port/guest_memory.h | $(BUILD)
 	$(CC) -Ifixture_port $(CFLAGS) -o $@ $<
 
@@ -58,6 +58,8 @@ $(BUILD)/test_files: $(RUNTIME)/files.c
 $(BUILD)/test_game: $(RUNTIME)/game.c
 $(BUILD)/test_shim: $(RUNTIME)/shim.c
 $(BUILD)/test_adx: $(RUNTIME)/adx.c $(RUNTIME)/sound.h
+
+$(BUILD)/test_mac_fp: $(MAC_PORT)/mac_fp.c
 
 $(BUILD)/test_mac_memory: test_mac_memory.c check.h $(MAC_PORT)/mac_memory.c $(MAC_PORT)/mac_memory.h | $(BUILD)
 	$(CC) $(CFLAGS) -I$(MAC_PORT) -o $@ $< $(MAC_PORT)/mac_memory.c

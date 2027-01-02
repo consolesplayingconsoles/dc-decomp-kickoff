@@ -1,6 +1,6 @@
 # macOS on Apple silicon
 
-This is the memory layer of a native port. The game compiler, entry point and display are still to come.
+This folder provides guest memory, floating-point hooks and interpreter support. The game compiler, entry point and display are still to come.
 
 ## Console addresses
 
@@ -12,6 +12,19 @@ Call `mac_map_guest(address, size, fd)` from [mac_memory.c](mac_memory.c) during
 
 For shared RAM, create a temporary file, size it with `ftruncate`, then pass the same descriptor for every mirror. Each view starts at file offset zero. Close the file after mapping. Pass -1 for independent zero-filled windows. Release successful mappings with `munmap`.
 
+## Interpreter and floating-point rules
+
+Put this folder on the compiler's include path and link `mac_memory.c` and `mac_fp.c` with the runtime.
+The interpreter can call a function whose result type is unknown. [port_cpu.h](port_cpu.h) transfers the float
+result between the host's `s0` and the guest's `fr0` while the integer result travels through `w0`.
+The same mapping used by the interpreter lets ahead-of-time translations check the original code bytes in guest RAM.
+
+[mac_fp.c](mac_fp.c) saves the floating-point control register (FPCR) on entry to a game interrupt.
+It follows the runtime's interrupt convention of rounding toward zero and flushing subnormals to zero.
+Host calls use round-to-nearest with subnormals enabled. The outermost host call restores the previous
+FPCR before delivering pending interrupts. These tests establish the hook behavior only. The runner's
+startup settings still need validation with games.
+
 ## Check on Apple silicon
 
 From the kickoff checkout, with Xcode Command Line Tools installed, run
@@ -22,11 +35,11 @@ make -C tests/c TESTS=build/test_mac_memory
 
 The test uses the normal page-zero size. It checks bank boundaries, pointer round trips, shared writes, collisions and cleanup after a failed mapping. It needs no game files.
 
-For a check through the runtime, run the boot logger, interpreter address lookup, file reads and interrupt tests.
+Check the interpreter, native calls, floating-point control and interrupt handling with synthetic inputs.
 
 ```sh
-make -C tests/c TESTS="build/test_boot build/test_interp build/test_files build/test_hw build/test_hw_fp"
+make -C tests/c TESTS="build/test_mac_fp build/test_sh4 build/test_sh4_interrupt build/test_hw_fp"
+python3 -m unittest tests.test_port_xlate
 ```
 
-These tests map guest pages with the same helper as the standalone test. The complete suite also builds
-the Linux platform code and the interpreter's x86 float return path, which still require x86.
+The full C suite also builds the two Linux platform tests, which require x86.

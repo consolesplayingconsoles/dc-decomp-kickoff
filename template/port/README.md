@@ -6,12 +6,13 @@ and stands in for the hardware and the boot ROM. The tools that build and check 
 [tools/A-port/](../tools/A-port/README.md).
 
 Keep console pointers as 32-bit words. At a data access, use `guest_addr` from [runtime/port.h](runtime/port.h).
-Each port provides `guest_memory.h` on the compiler's include path. Linux uses the address directly. Apple silicon uses [two host banks](macos-arm64/README.md#console-addresses).
+Each port supplies `guest_memory.h` for addresses and `port_cpu.h` for the interpreter's float return register.
+Put the port folder on the compiler's include path. Linux uses the address directly. Apple silicon uses [two host banks](macos-arm64/README.md#console-addresses).
 The interpreter folds mirrors before translating. Host pointers, file handles and function dispatch keys stay separate.
 
 ## What is here
 
-`runtime/` is shared by the host ports. What one port needs of its own (its entry, window, drawing and build) is a folder beside it, named after the port: [linux-x86-64/](linux-x86-64/README.md) and [macos-arm64/](macos-arm64/README.md) (memory only).
+`runtime/` is shared by the host ports. What one port needs of its own (its entry, window, drawing and build) is a folder beside it, named after the port: [linux-x86-64/](linux-x86-64/README.md) and [macos-arm64/](macos-arm64/README.md) (memory, floating-point hooks and interpreter support).
 
 | path | what it is |
 |---|---|
