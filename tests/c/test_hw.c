@@ -15,7 +15,16 @@
     kept       a flush of each queue with nothing stored since (the NAOMI library's shadow volume close) sends that
                queue's last block again, not what the memory under it held
     partial    one word stored: that word is new, the other seven are the queue's kept ones
-    page       the first block of the next page, flushed with nothing stored, sends the kept block too */
+    page       the first block of the next page, flushed with nothing stored, sends the kept block too
+
+   A game that turns the MMU on maps the store-queue windows with TLB entries (the SDK's syMmuAddEntry), and QACR does not name
+   the destination then:
+    mapped     a flush inside a mapped window goes where the entry says
+    unmapped   a window with no entry, or one deleted again, goes where QACR says
+
+   And an interrupt handler's clear of a status bit (hw_deliver):
+    cleared    a handler that clears its bit through an address it computes (a store into the plain register file, not
+               through the hardware model) is delivered once, not until the guard ends */
 #include <pthread.h>
 #include <string.h>
 #include <signal.h>
@@ -32,7 +41,9 @@
 int port_sr, port_fr15;
 void interp_save(void) {}
 void interp_restore(void) {}
-void port_game_irq(int evt) { (void)evt; }
+static void (*irq_hook)(int);
+static int irq_calls;
+void port_game_irq(int evt) { irq_calls++; if (irq_hook) irq_hook(evt); }
 unsigned port_game_fp_enter(void) { return 0; }
 void port_game_fp_leave(unsigned was) { (void)was; }
 const struct port_entry *port_lookup(uint32_t addr) { (void)addr; return 0; }
@@ -64,7 +75,7 @@ static void store_queues(void)
 {
     console_map(0xFF000038u, 8);
     REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;          /* both queues to RAM at 0x0C000000 */
-    console_map(0xE0010000u, 0x3000);              /* the runtime maps the whole area: a flush marks the next page too */
+    console_map(0xE0010000u, 0x4000);              /* the runtime maps the whole area: a flush marks the next page too */
     console_map(0x8C010000u, 0x2000);
     memset((void *)(uintptr_t)0xE0010000u, 0x55, 0x2000); /* what the memory held before: never sent but where stored */
 
@@ -90,6 +101,52 @@ static void store_queues(void)
     hw_sq_flush(0xE0011000u);                            /* SQ0, first block of the next page, nothing stored */
     CHECK(DST(0xE0011000u)[0] == 0x900 && DST(0xE0011000u)[1] == 0x101, "page: SQ0's kept block, got %08X %08X",
           DST(0xE0011000u)[0], DST(0xE0011000u)[1]);
+}
+
+int hw_mmu_add(uint32_t phys, uint32_t virt, int size);   /* hw.c */
+int hw_mmu_delete(int entry);
+
+static void store_queues_mmu(void)
+{
+    console_map(0x8C004000u, 0x1000);
+    console_map(0x8C012000u, 0x1000);                       /* where QACR points for the window */
+    memset((void *)(uintptr_t)0x8C004000u, 0, 0x1000);
+    REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;
+    int e = hw_mmu_add(0x0C004000u, 0xE0012000u, 2);       /* a 4 KB window: virtual 0xE0012000 is RAM 0x0C004000 */
+    store(0xE0012040u, 0x300);
+    hw_sq_flush(0xE0012040u);
+    uint32_t *at = (uint32_t *)(uintptr_t)0x8C004040u;
+    CHECK(at[0] == 0x300 && at[7] == 0x307, "mapped: the block at the entry's physical address, got %08X", at[0]);
+    CHECK(DST(0xE0012040u)[0] != 0x300, "mapped: and not where QACR points, got %08X", DST(0xE0012040u)[0]);
+
+    hw_mmu_delete(e);
+    store(0xE0012060u, 0x400);
+    hw_sq_flush(0xE0012060u);
+    CHECK(sent(0xE0012060u, 0x400), "unmapped: a deleted entry sends where QACR says, got %08X", DST(0xE0012060u)[0]);
+}
+
+static void clear_hook(int evt)                          /* a handler clearing bit 7 of ISTNRM through a computed address */
+{
+    (void)evt;
+    REG(0xA05F6900u) = 1u << 7;
+}
+
+static void interrupt_clear(void)
+{
+    console_map(0xA05F6000u, 0x1000);
+    console_map(0xFFD00000u, 0x100000);                    /* the timer unit: nothing running, nothing asking */
+    console_map(0x8C000000u, 0x1000);
+    console_map(0x8C00F000u, 0x1000);                      /* the INTEVT copy and the default handler word (test_hw_game.h) */
+    REG(0x8C000000u + 0x200u + ((0x320u - 0x200u) >> 3)) = GAME_DEFAULT_HANDLER;
+    REG(0xA05F6930u) = 1u << 7;                          /* IML6NRM: bit 7 asks for level 6 */
+    irq_hook = clear_hook;
+    irq_calls = 0;
+    port_sr = 0;
+    hw_raise(7);
+    hw_deliver();
+    CHECK(irq_calls == 1, "cleared: the handler ran once, ran %d times", irq_calls);
+    CHECK(!(ist_nrm & (1u << 7)), "cleared: the bit its handler cleared is not pending, ISTNRM %08X", (unsigned)ist_nrm);
+    irq_hook = 0;
 }
 
 static double ms(void)
@@ -141,5 +198,7 @@ int main(void)
     CHECK(v == 0, "gives_up: still 0, got %u", v);
     CHECK(took > 1800 && took < 3000, "gives_up: after about two seconds, took %.0f ms", took);
     store_queues();
+    store_queues_mmu();
+    interrupt_clear();
     return check_done("test_hw");
 }
