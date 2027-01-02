@@ -64,7 +64,7 @@ of a decomp:
 - **In the build** (step 8) the libraries stay the original bytes. C for them is optional: the game builds, runs and is
   repaired without it.
 - **In the progress figures** a library function leaves the count once it is proven to be the SDK's own: either the SDK source
-  the user supplied compiles to the same bytes (`tools/5-generated/sdk_source.py`, step 5), or the bytes are in the SDK's
+  the user supplied compiles to the same bytes (`tools/1-2-baseline/sdk_source.py`, step 2), or the bytes are in the SDK's
   compiled libraries as they are, apart from what the linker fills in (`tools/1-2-baseline/sdk_identical.py`, step 2). Both
   are byte proofs, not behaviour checks. A library function with neither proof is counted like
   the game's own code, and needs Equivalent C for the decomp to reach 100%. So the SDK material the user brings decides how

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sdk_source.py: library functions the SDK's own source reproduces. Run in the repo. Stdlib only (Python 3.6).
 
-    python3 tools/5-generated/sdk_source.py <source folder> [<source folder> ...]
+    python3 tools/1-2-baseline/sdk_source.py <source folder> [<source folder> ...]
 
 A source folder is a dump of the SDK's library C (the Shinobi or Kamui library source, or another release's). For every
 function of functions.txt that a .c file there defines, the file is compiled with the compiler that built that part of
@@ -23,6 +23,16 @@ Writes:
   build/sdk-source/         scratch: copies of the sources, compiler logs, results.tsv (why a file did not compile)
 
 A function whose listed bytes (functions.txt) hold no return or tail jump is reported, not counted: its size is wrong.
+
+    python3 tools/1-2-baseline/sdk_source.py --sweep <source folder> [<source folder> ...]
+
+Which compiler built the library: the same comparison once under every SHC release that is there, was not built after the
+game's date (the `dated` line of compiler_scan.txt) and, where the rules left hints in the library's code, is named by one of them
+(compiler_rules.py --write), each standing in for `default sdk`. The source is the library's original C,
+so how many functions a release reproduces is a fair measure of it. Prints the count of each release and the source files where
+they do not agree, and writes one hint line for each such file into compiler_scan.txt (quirk `sdk-source`, at the file's first
+function, naming the releases that reproduce the most of it). It writes no sdk-source/ and no sdk-verified.txt: the default and
+the ranges stay yours to write, and the run without --sweep then uses them.
 Needs Docker and the dc-tools image, and SDK_PATH (.env or environment), as build.sh does.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
@@ -186,13 +196,108 @@ def include_dirs(path, tree, incs):
     return [rel(d) for d in dirs + incs] + [rel(os.path.join(i, 'SHC')) for i in incs]
 
 
+TRY = None      # a sweep's release: it stands in for `default sdk` while it is tried (compiler_of)
+QUIRK = 'sdk-source'
+
+
+def candidates(date, order=None, built=None, named=None):
+    """The releases a sweep tries, in the table's order: every one but those built after the game's date, and, when the rules
+    named releases for the library's code (named, see hinted()), only those. A release with no build date stays: nothing is
+    known against it."""
+    import compiler_scan
+    order = list(compiler_scan.RELEASES) if order is None else order
+    built = compiler_scan.BUILT if built is None else built
+    return [r for r in order if not (date and built.get(r) and built[r] > date) and (not named or r in named)]
+
+
+def hinted():
+    """The SHC releases the hints of compiler_scan.txt name in library code (tools/1-2-baseline/compiler_rules.py --write
+    leaves them): what the code itself says the library can have been built with. Empty when no hint there names one."""
+    import compiler_scan
+    return set(o.split('/', 1)[1] for a, h in compiler_scan.hints() if compiler_scan.library(a)
+               for o in h['options'] if o.startswith('shc/'))
+
+
+def told(found):
+    """found: {release: {function: source file}}, what each release reproduced. ({release: how many}, the source files the
+    releases do not reproduce alike, as [(file, {release: how many of that file})] in name order)."""
+    counts = {r: len(v) for r, v in found.items()}
+    files = sorted(set(f for v in found.values() for f in v.values()))
+    apart = []
+    for f in files:
+        each = {r: frozenset(n for n, g in v.items() if g == f) for r, v in found.items()}
+        if len(set(each.values())) > 1:
+            apart.append((f, {r: len(v) for r, v in each.items()}))
+    return counts, apart
+
+
+def sweep_hints(found, first):
+    """The hint lines of a sweep: one for each source file the releases tell apart, at its first function (first: {file:
+    address}), naming the releases that reproduce the most of it; the count of every release is in the note."""
+    lines = []
+    for f, each in told(found)[1]:
+        top = max(each.values())
+        lines.append('hint %08x %s %s    # %s: %s' % (first[f], QUIRK, ' '.join('shc/' + r for r in found if each[r] == top),
+                                                 os.path.basename(f), ', '.join('%s %d' % (r, each[r]) for r in found)))
+    return lines
+
+
+def write_sweep(lines):
+    """Put the hint lines into compiler_scan.txt in place of those an earlier sweep left; every other line stays. How many."""
+    import compiler_scan
+    kept = []
+    if os.path.exists(compiler_scan.PATH):
+        with open(compiler_scan.PATH) as fp:
+            kept = [l for l in fp.read().splitlines() if l.split('#')[0].split()[:1] != ['hint'] or l.split()[2:3] != [QUIRK]]
+    with open(compiler_scan.PATH, 'w') as fp:
+        fp.write(''.join(l + '\n' for l in kept + lines))
+    return len(lines)
+
+
+def there(release):
+    """Whether the compiler of a release is on this machine (the folder of releases, or the SDK's own)."""
+    import equiv
+    try:
+        equiv.compiler_at(release)
+        return True
+    except SystemExit:
+        return False
+
+
+def sweep(argv):
+    """--sweep: compare() once under each candidate release, then say what the releases reproduce and write the hints."""
+    global TRY
+    import compiler_scan
+    tried = [r for r in candidates(compiler_scan.dated(), named=hinted()) if there(r)]
+    if not tried:
+        sys.exit('[ERROR] no SHC release to try: set DC_SDK_ROOT to the folder that holds them (.env)')
+    found, first = {}, {}
+    for r in tried:
+        TRY = r
+        verified, funcs = compare(argv, False)
+        TRY = None
+        found[r] = {n: path for n, (path, _) in verified.items()}
+        for n, path in found[r].items():
+            first[path] = min(first.get(path, funcs[n][0][0]), funcs[n][0][0])
+        print('%-8s %d functions reproduced' % (r, len(found[r])), flush=True)
+    counts, apart = told(found)
+    print('%d source files the releases do not reproduce alike:' % len(apart))
+    for f, each in apart:
+        print('  %-28s %s' % (os.path.basename(f), '  '.join('%s %d' % (r, each[r]) for r in tried)))
+    print('%d hint lines written to compiler_scan.txt (%s)' % (write_sweep(sweep_hints(found, first)), QUIRK))
+
+
 def compiler_of(address):
     """(compiler, release or None, flags): what built the library code at address, as compiler_scan.txt says it for every
     tool that compiles: the range around the address, else the repo's default for library code (`default sdk`); a repo that
     defines none ends the run. The options of the speaker are laid over the flags. Another compiler
     than SHC is named with no flags: its code is not compiled with SHC."""
     import compiler_scan
-    said = compiler_scan.entry(address) or compiler_scan.default('sdk')
+    said = compiler_scan.entry(address)
+    if said is None:
+        said = compiler_scan.default('sdk')
+        if said is not None and TRY is not None and said['compiler'] == 'shc':      # a sweep: this release, the default's options
+            said = dict(said, release=TRY)
     if said is None:
         compiler_scan._last([], 'sdk')              # ends the run: the default of the library code is not defined
     if said['compiler'] != 'shc':
@@ -256,6 +361,15 @@ def definitions(path):
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
+    if '--sweep' in argv[1:]:
+        return sweep([a for a in argv if a != '--sweep'])
+    compare(argv)
+
+
+def compare(argv, write=True):
+    """The comparison over the source folders of argv. write: sdk-source/, sdk-verified.txt, the units and the report; without
+    it only what was verified is returned, with the functions of functions.txt ({name: (source file, its C)}, {name: [(start,
+    size)]})."""
     global RELWIN
     folders = [a for a in argv[1:] if os.path.isdir(a)]
     if not folders:
@@ -360,12 +474,14 @@ def main(argv):
                     if same:
                         verified[n] = (path, defs[n])
                         break
+    if not write:
+        return verified, funcs
     os.makedirs('sdk-source', exist_ok=True)
     for f in glob.glob('sdk-source/*.c'):
         os.remove(f)
     for n, (path, text) in sorted(verified.items()):
         open('sdk-source/%s.c' % n, 'w').write('/* %s, from the SDK source you supplied: its own code */\n%s\n' % (os.path.basename(path), text))
-    open('sdk-verified.txt', 'w').write('# functions whose bytes the SDK source reproduces (tools/5-generated/sdk_source.py); the C is in sdk-source/, git-ignored\n'
+    open('sdk-verified.txt', 'w').write('# functions whose bytes the SDK source reproduces (tools/1-2-baseline/sdk_source.py); the C is in sdk-source/, git-ignored\n'
                                         + ''.join(n + '\n' for n in sorted(verified)))
     with open(os.path.join(WORK, 'results.tsv'), 'w') as f:
         for path, why, detail, k in report:

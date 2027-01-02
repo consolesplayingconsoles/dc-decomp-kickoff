@@ -42,10 +42,10 @@ follow your own strategy. Every step ends by printing the decomp's progress.
 | #  | Step                                    | You provide                          | What it does                                                                                                                                                                                  |
 |----|-----------------------------------------|--------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1  | **Decomp project setup**                | The disc as a `.gdi`, a Katana SDK   | Installs the tools (Docker, Python 3) and checks your game disc and SDK.                                                                                                                      |
-| 2  | **Signature-driven baseline**           |                                      | Splits the executable into one assembly file per function, rebuilds it **byte for byte**, names functions by signature.                                                                       |
+| 2  | **Signature-driven baseline**           | SDK library sources (optional)       | Splits the executable into one assembly file per function, rebuilds it **byte for byte**, names functions by signature. Finds the compilers, and matches the SDK's own library source against the original bytes.                                                                       |
 | 3  | **Asset mapping**                       |                                      | Writes the text, model, texture and audio maps.                                                                                                                                               |
 | 4 (optional)  | **Opportunity-driven optional boosts**  | [The materials](#install)            | Uses what you hand over (a later port, a prototype, cheat codes...) to save work in later steps.                                                                                              |
-| 5  | **Incremental script-generated decomp** | SDK library sources                  | Matches the SDK's own library source against the original bytes, then checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
+| 5  | **Incremental script-generated decomp** |                                      | Checks script-generated C on test cases in a simulator, with directed cases for what they miss. Matching projects do matching C here.           |
 | 6  | **Experience-driven agentic decomp**    |                                      | Takes what is left one pocket at a time, writing C and test cases until each function passes the check. The plan is in [`AGENTS.md`](template/AGENTS.md).                         |
 | 7  | **Code size reduction**                 |                                      | Shrinks the compiled C to the size of the original game code, so the build from C fits where the original code was; a smaller function replaces the old one only if it still passes the check.                                                      |
 | 8  | **Build from C**                        | The disc as a `.gdi`                 | Builds the executable and a disc image from the C (`make disc GDI="your disc.gdi"`). The SDK stays the original bytes by default; building it from C too is possible, and is work on your side.                                                                                                          |
@@ -103,6 +103,7 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-13 | [Power Stone 2](https://github.com/FrescoFlacko/power-stone-2) |  | Matching C, by FrescoFlacko. |  |
 | 2026-12-20 | [Bangai-O](https://github.com/TimeLincoln/bangaio) | ![Bangai-O progress](https://raw.githubusercontent.com/TimeLincoln/bangaio/main/badges/progress.svg) | By TimeLincoln. Native port for Linux and Windows. |  |
 | 2026-12-22 | [Power Stone](https://github.com/FrescoFlacko/power-stone) |  | Matching C, by FrescoFlacko. |  |
+| 2026-12-22 | [Crazy Taxi](https://github.com/SuperDuperSoft/crazy-taxi-1-decomp) |  | Matching C, US version, by SirGiggles2 and SuperDuperSoft. |  |
 
 ### In progress 
 
@@ -112,8 +113,8 @@ Game name links to the author's repository. A game is listed as complete if:
 | 2026-12-07 | [Rayman 2: The Great Escape](https://github.com/Subarasheese/ray2dc-decomp) | ![Rayman 2 progress](https://raw.githubusercontent.com/Subarasheese/ray2dc-decomp/main/badges/progress.svg) |  |  |
 | 2026-12-12 | [Donald Duck: Goin' Quackers](https://github.com/Subarasheese/donald_dc-decomp) | ![Donald Duck progress](https://raw.githubusercontent.com/Subarasheese/donald_dc-decomp/main/badges/progress.svg) |  |  |
 | 2026-12-20 | [Crazy Taxi (NAOMI) for MiSTer](https://gitlab.com/catallo/crazy-taxi-naomi-port) |  | NAOMI, by catallo. Runs natively on the MiSTer. |  |
-| 2026-12-22 | [Crazy Taxi and Crazy Taxi 2](https://github.com/SirGiggles2/crazy-taxi-matching) |  | Matching C, by SirGiggles2. |  |
 | 2026-12-22 | [SoulCalibur](https://github.com/FrescoFlacko/soulcalibur) |  | Matching C, by FrescoFlacko. |  |
+| 2026-12-26 | [Charge 'N Blast](https://github.com/TimeLincoln/chargenblast) | ![Charge 'N Blast progress](https://raw.githubusercontent.com/TimeLincoln/chargenblast/main/badges/progress.svg) | By TimeLincoln. Native port for Linux. |  |
 
 ### Experiments
 

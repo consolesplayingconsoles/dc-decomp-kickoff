@@ -198,7 +198,7 @@ What moved the numbers, in order of size:
   code for the argument registers it uses before writing them (`callee_arity`). Crazy Taxi: 50 more functions; Virtua Tennis: 546.
 - **Library source with a missing header.** The Shinobi backup library source needs a private header (`sg_bup2.h`) that no SDK
   folder holds. Seven names were missing; a reconstruction in the repo's `sdk-headers/` (the file handle's layout read from the
-  game's own `vmsfs_fopen`) made the library compile, and the byte comparison keeps only what matches. `tools/5-generated/sdk_source.py` also
+  game's own `vmsfs_fopen`) made the library compile, and the byte comparison keeps only what matches. `tools/1-2-baseline/sdk_source.py` also
   stubs any other missing header, and `sdk-patches.txt` (file, old text, new text) edits the staged source: the game was built with
   the library's `USE_STATIC` off, which took 366 verified functions to 396. About 40 functions of that file differ in code, not in
   values: probably another version of the library.

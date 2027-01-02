@@ -89,6 +89,7 @@ code = open(W + '/u.bin', 'rb').read()
 syms = {m_[0]: int(m_[1], 16) for m_ in re.findall(r'(_\w+)\s*\n?\s*H\'([0-9A-Fa-f]{8})', open(W + '/u.map', errors='replace').read())}
 # each function's instructions: from its label to its last instruction before the pool (the .s says which lines are code)
 funcs, cur = [], None
+places = {}                              # a function's label: where each of its instructions is, from the label (the .s says)
 for line in text.splitlines():
     mm = re.match(r'^(_\w+):\s*; function: (\w+)', line)
     if mm:
@@ -108,6 +109,7 @@ for line in text.splitlines():
     elif d.startswith(('.DATA.W', '.RES.W')):
         cur[2] += 2 * (len(d.split(None, 1)[1].split(',')) if d.startswith('.DATA') else int(d.split()[1]))
     elif re.match(r'^\s+[A-Z][A-Z0-9/.]*\b', line) and not d.startswith('.'):
+        places.setdefault(cur[1], []).append(cur[2])
         cur[2] += 2
         cur[3] = cur[2]
 exe = open('1ST_READ.BIN', 'rb').read()
@@ -135,19 +137,24 @@ for item in funcs:
     same = len(mine) <= size // 2 and M.mask(tuple(mine), o) == M.mask(tuple(orig), a) if mine else False
     if want_score:
         ow_s = struct.unpack_from('<%dH' % (size // 2), exe, a - base)
-        # the original's instructions only: up to its first pool load target
-        lim_s, k_s = a + size, 0
-        for j, w2 in enumerate(ow_s):
-            pc = a + 2 * j
-            if pc >= lim_s:
-                break
-            if w2 >> 12 == 0xD:
-                t2 = (pc & ~3) + 4 + (w2 & 0xFF) * 4
-                if a < t2 < lim_s:
-                    lim_s = t2
-            k_s = j + 1
-        om_s = M.mask(tuple(ow_s[:k_s]), a)
-        mm_s = M.mask(tuple(mine), o)
+        if CW:                               # its source is words: both sides up to the first pool load target
+            lim_s, k_s = a + size, 0
+            for j, w2 in enumerate(ow_s):
+                pc = a + 2 * j
+                if pc >= lim_s:
+                    break
+                if w2 >> 12 == 0xD:
+                    t2 = (pc & ~3) + 4 + (w2 & 0xFF) * 4
+                    if a < t2 < lim_s:
+                        lim_s = t2
+                k_s = j + 1
+            om_s = M.mask(tuple(ow_s[:k_s]), a)
+            mm_s = M.mask(tuple(mine), o)
+        else:                                # the instructions of both sides, whole: a pool in the middle of the code is left out of each
+            reach = shdis.reachable(bytes(exe), base, a, a + size)
+            # each instruction masked by itself: a pool word that reads as a load would blank the words it seems to load
+            om_s = tuple(M.mask((ow_s[(pc - a) // 2],))[0] for pc in sorted(reach) if (pc - a) // 2 < len(ow_s))
+            mm_s = tuple(M.mask((mine[k // 2],))[0] for k in places.get(sym, ()) if k // 2 < len(mine))
         same_n = sum(b_[2] for b_ in difflib.SequenceMatcher(None, mm_s, om_s, autojunk=False).get_matching_blocks())
         print('SCORE %s %d' % (name, (len(mm_s) - same_n) + (len(om_s) - same_n)))
     if want_loads:

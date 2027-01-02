@@ -24,6 +24,13 @@ For example:
     default game codewarrior r9            # the game's code
     default sdk shc 5.1r13                 # the libraries; the ranges below are the files another release built
 
+The game's date, when the repo states it, on a line of its own: the date in the disc's header, or an earlier one a dated
+prototype of the same code gives:
+    dated <YYYY-MM-DD>                     # how it is known
+A compiler cannot have built a game it is younger than. Each SHC release has the day it was built (shc-releases.tsv): a
+default or a range naming a release built after the game's date ends the run, with both dates. Nothing else is decided by
+the date: a release built before it stays the repo's to name, as does one the table has no build date for.
+
 An overlay (overlays/<name>/, tools/overlay/README.md) is compiled in its own folder. A compiler_scan.txt there holds its
 ranges, and a default of its own when it has one. A default it does not state is the repo's, from the root's file; the
 root's ranges are addresses of the main executable and never speak for an overlay.
@@ -194,6 +201,39 @@ def _hint(where, p, note, line):
     return address, {'quirk': quirk, 'options': options, 'note': note, 'from': where}
 
 
+DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def dated(path=PATH):
+    """The game's date, YYYY-MM-DD: the `dated` line of compiler_scan.txt. None when the repo states none."""
+    found = None
+    for where, p, note, line in _lines(path):
+        if p[0] != 'dated':
+            continue
+        if len(p) != 2 or not DATE.match(p[1]):
+            sys.exit('[ERROR] %s: want dated <YYYY-MM-DD>, got: %s' % (where, line))
+        if found:
+            sys.exit('[ERROR] %s: the game\'s date is already stated at %s' % (where, found[0]))
+        found = where, p[1]
+    return found[1] if found else None
+
+
+def younger(compiler, release, date):
+    """The day a release was built when that is after date, else None: a compiler cannot have built a game it is younger
+    than. None too with no date, and for a release the table has no build date for: nothing is known against it."""
+    day = BUILT.get(release) if compiler == 'shc' else None
+    return day if date and day and day > date else None
+
+
+def _possible(said, date):
+    """A default or a range as it is, unless its release was built after the game's date: that ends the run."""
+    day = younger(said['compiler'], said['release'], date)
+    if day:
+        sys.exit('[ERROR] %s: %s %s was built on %s, after the game\'s date, %s (the dated line): it cannot have compiled '
+                 'this game' % (said['from'], said['compiler'], said['release'], day, date))
+    return said
+
+
 def _read(path=PATH):
     return _kept(path, lambda: _read_file(path))
 
@@ -203,9 +243,13 @@ def _read_file(path):
     a range that crosses another, a range written twice and a second default of a kind. defaults: {kind: entry}, of the
     kinds (game, sdk) a line states."""
     rs, hs, own = [], [], {}
+    date = dated(path)
     for where, p, note, line in _lines(path):
+        if p[0] == 'dated':
+            continue
         if p[0] == 'default':
             kind, said = _default(where, p, line)
+            _possible(said, date)
             if kind in own:
                 sys.exit('[ERROR] %s: the default of the %s code is already stated at %s' % (where, kind, own[kind]['from']))
             own[kind] = said
@@ -213,6 +257,7 @@ def _read_file(path):
             hs.append(_hint(where, p, note, line))
         else:
             rs.append(_range(where, p, line))
+            _possible(rs[-1][2], date)
     rs.sort(key=lambda r: (r[0], -r[1]))
     around = []                                     # the ranges the one being read is inside, widest first
     for r in rs:
@@ -595,12 +640,24 @@ def releases(path=TABLE):
     with open(path) as fp:
         for line in fp:
             if line.strip() and not line.startswith('#'):
-                release, text, driver, passes, without, rejects = line.rstrip('\n').split('\t')
+                release, text, driver, passes, without, rejects = line.rstrip('\n').split('\t')[:6]
                 out[release] = (text, driver, passes, *(tuple(w for w in x.split(',') if w != '-') for x in (without, rejects)))
     return out
 
 
+def built(path=TABLE):
+    """{release: the day its driver was built, YYYY-MM-DD} of the table at path; a release whose row has none is not in it."""
+    out = {}
+    with open(path) as fp:
+        for line in fp:
+            p = line.rstrip('\n').split('\t')
+            if line.strip() and not line.startswith('#') and len(p) > 6 and p[6] != '-':
+                out[p[0]] = p[6]
+    return out
+
+
 RELEASES = releases()
+BUILT = built()
 NAMED = ('shc-v%s', 'shc-v%s-dl', 'katana-r9-shc-v%s')
 SUBS = ('bin', os.path.join('utils', 'compiler', 'Shc', 'bin'), '')
 

@@ -9,4 +9,9 @@
 # A part another compiler or other options built, as a range of addresses; the narrowest range around an address wins:
 #   <start hex> <end hex> <compiler> <release> [options]     # how it is known
 #
+# The game's date, when it is known (the date in the disc's header, or an earlier one from a dated prototype of the same code):
+#   dated <YYYY-MM-DD>     # how it is known
+# A compiler cannot have built a game it is younger than: a release built after this date is refused in the lines above and
+# left out of the hints. Every release built before it stays yours to choose.
+#
 # The hint lines are written by tools/1-2-baseline/compiler_rules.py --write: places worth a look, they settle nothing.

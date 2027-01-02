@@ -12,20 +12,11 @@ action is about, and what is done in the repo afterwards.
 `setup/banners.py`, `setup/sdk_scan.py`), and every disc file is classified so code outside the main executable is found
 ([overlay_scan.py](overlay_scan.py)).
 
-**Step 2, from the executable to a repo that rebuilds it.**
-
-1. **Functions.** Ghidra analyses the executable (`setup/ghidra/`); [missed_funcs.py](missed_funcs.py) and
-   [seed_funcs.py](seed_funcs.py) find code the analysis did not reach, [checksizes.py](checksizes.py) and
-   [dupnames.py](dupnames.py) check the list it leaves (`functions.txt`).
-2. **Names.** The SDK's library code is named by signature, then by comparing instructions with the addresses masked
-   ([sdk_masked.py](sdk_masked.py)). [sdk_identical.py](sdk_identical.py) lists the open functions whose bytes are verbatim in
-   the SDK's libraries (`sdk-identical.txt`), which progress counts as done. [sdk_txt.py](sdk_txt.py) records which code is the SDK's, so progress counts the
-   game's own code apart.
-3. **The split.** [split_asm.py](split_asm.py) writes one assembly file per function and the link order; assembling and
-   linking them gives back the original, byte for byte. That build (`bash build.sh`, `MATCH`) is the baseline every later
-   change is held to.
-4. **C in place of assembly.** A C file with a `@unit` header replaces the pieces it covers: [units.py](units.py) puts it in
-   the link order and [fill.py](fill.py) lays its compiled code out like the original. The header is described below.
+**Step 2, from the executable to a repo that rebuilds it.** The executable is taken apart and put back together. Its code is
+divided into functions, the functions that are the SDK's get their names, and the whole is written out as one assembly file per
+function whose build gives back the original byte for byte. The compilers that built it are found along the way, because from
+here on C replaces that assembly piece by piece, and each piece has to compile to the bytes it replaces or be proven to behave
+the same.
 
 [symbolize.py](symbolize.py) and [movecheck.py](movecheck.py) make and check the movable form of the split, where every
 address is a name, for a build whose code changes size (step 8).
@@ -34,17 +25,24 @@ address is a name, for a build whose code changes size (step 8).
 
 What each of the kickoff's actions is about and what to watch for (the paths are the kickoff's):
 
-- **Which SDK: the forms a release comes in.** If the user already has several SDKs, they can instead point at one folder holding all of them (images, zips or folders) and run `sdk_scan.py <that folder> <1ST_READ.BIN>`. Older releases ship inside InstallShield cabinets: `scripts/tools/1-2-baseline/setup/sdk_unpack.sh <image> <out>` lays any of them out as plain files (Docker, any OS) before `sdk_sigs.sh`. The 1998-1999 releases (R1.42J, 2.00J) are InstallShield 3 self-extractors instead: `python3 scripts/tools/1-2-baseline/setup/is3_extract.py <SETUP.EXE> <out>` (stdlib) unpacks every archive inside. Some discs also carry a samples zip with prebuilt sample programs and their link maps: those link the release's libraries, so hashing them (ELFs in `elf/`, `map_names.py` output in `names/`, then `ExportSigs.java` in folder mode as `sdk_sigs.sh` does) is a signature table too, with no installer to unpack.
-- **Ghidra: how much it finds.** Compare the bytes inside functions with the executable's size. A game is often mostly data (models, tables), so a third can be normal; a whole region with `rts` instructions and no functions is code the analysis never reached. `scripts/tools/1-2-baseline/seed_funcs.py` lists function starts in uncovered stretches; re-import with `-preScript SeedFuncs.java <seeds.txt>` after `DcPre.java` so the analysis follows them. Code reached only through switch tables (`braf` / `jmp @Rn` with a table of offsets) or runs of function pointers stays hidden to both: read those tables when a region still looks like unreached code.
-- **Names: the SDK table.** Any SDK layout: the Hitachi tools and the `.lib` files are found by name. Build once per SDK and keep the table beside the SDK folders (not in a scratch dir): it is minutes to an hour of hashing to rebuild.
-- **Names: why all tables in one run.** A hash that two releases name differently stays ambiguous, so twin stubs (byte-identical code under unrelated names) are never named by which release has which. Only unique matches are applied; the same tables always give the same names. A unique match on a tiny function (a few instructions) can still be a collision with unrelated library code: report short names that make no sense where they sit (a video-player function in a game that plays no video) as suspect, never silently trust them.
-- **Names: what the headers give.** `ApplyHeaders.java` parses the release's headers into the program (R10.1: 2,372 prototypes, 423 structs such as `PDS_PERIPHERAL`, `NJS_OBJECT`, `KMVERTEX`), gives every named function that has a public prototype its real signature, and types the literal-pool words SH-4 calls through, so the decompiler shows `PDS_PERIPHERAL *` where it showed `undefined4`. Only the public API gets a prototype (one named function in five: the rest are library internals).
-- **The masked SDK pass.** `sdk_masked.py` names library code the hashes missed (internal library builds, twin stubs, statics, starts the split missed; `docs/sdk-signatures.md`).
-- **Missed functions.** `missed_funcs.py` lists code the analysis did not make into functions (callbacks reached only through tables, getters only through literal pools, state handlers merged into a neighbour, whole functions in a big gap when something points at an entry). Expect hundreds, about half backed by a pointer. They matter for C units, whose ends must be function boundaries.
-- **Routines listed code reaches.** `boundaries.py --discover` finds what listed code jumps or calls to, and the code addresses in pool words it loads and passes on: callbacks, state handlers; each candidate checked, data refused; round after round until one adds nothing, since a routine named only by another unlisted one shows later. Without the values, Jet Set Radio's 830 such routines (151 KB) stayed unlisted until the build from C (step 8) refused to hand on their addresses; from the executable alone the first round names 816 of them.
-- **Function sizes.** The analysis ends a function at a literal pool in the middle of its body, and a size shorter than the code makes every case of that function run to the simulator's step cap (Virtua Tennis: 49 generator timeouts, ~600 short sizes; `tests/checksizes`).
-- **Compiler rules.** `compiler_rules.py` reads which compiler and options built each part of the game from the code itself, one original source file at a time, and writes what it finds into `compiler_scan.txt` as hint lines: the compiler family, the releases it can be, an option. Nothing is compiled.
-- **The game build.** `disc.sh` writes `build/disc/`: a copy of the user's disc with the rebuilt executable and every file under `disc/` (same path as on the disc) written in place, error correction recomputed, read back to verify. A smaller file is padded; a **bigger** one moves into free sectors (GD-ROMs often carry a whole filler track) and its directory entry is repointed.
+- **1.1 Which SDK: the forms a release comes in.** If the user already has several SDKs, they can instead point at one folder holding all of them (images, zips or folders) and run `sdk_scan.py <that folder> <1ST_READ.BIN>`. Older releases ship inside InstallShield cabinets: `scripts/tools/1-2-baseline/setup/sdk_unpack.sh <image> <out>` lays any of them out as plain files (Docker, any OS) before `sdk_sigs.sh`. The 1998-1999 releases (R1.42J, 2.00J) are InstallShield 3 self-extractors instead: `python3 scripts/tools/1-2-baseline/setup/is3_extract.py <SETUP.EXE> <out>` (stdlib) unpacks every archive inside. Some discs also carry a samples zip with prebuilt sample programs and their link maps: those link the release's libraries, so hashing them (ELFs in `elf/`, `map_names.py` output in `names/`, then `ExportSigs.java` in folder mode as `sdk_sigs.sh` does) is a signature table too, with no installer to unpack.
+- **1.2 The game's other builds.** Hidden Palace lists a game's prototypes with their build dates, and Redump each region's retail disc with its header (product number, version, date). Regions mastered within weeks of each other are likely one build tree with one toolchain, so what is learned about one region's compilers is worth trying on the others; a prototype is an earlier build of the same code. The `dated` line of `compiler_scan.txt` stays this disc's own date: a compiler newer than a prototype can still have built the final game. A site's date is checked against the disc's header where the user has the disc, and the header wins. dc-sdk-decomp-guide's `COMPILERS.md` lists the compiler each SDK release ships: for the release the game's libraries come from, that compiler is the first to try for the game code.
+- **2.1 Ghidra: how much it finds.** Compare the bytes inside functions with the executable's size. A game is often mostly data (models, tables), so a third can be normal; a whole region with `rts` instructions and no functions is code the analysis never reached. `scripts/tools/1-2-baseline/seed_funcs.py` lists function starts in uncovered stretches; re-import with `-preScript SeedFuncs.java <seeds.txt>` after `DcPre.java` so the analysis follows them. Code reached only through switch tables (`braf` / `jmp @Rn` with a table of offsets) or runs of function pointers stays hidden to both: read those tables when a region still looks like unreached code. The analysis runs from `setup/ghidra/`.
+- **2.2 Names.** **The SDK table.** Any SDK layout: the Hitachi tools and the `.lib` files are found by name. Build once per SDK and keep the table beside the SDK folders (not in a scratch dir): it is minutes to an hour of hashing to rebuild. **Why all tables in one run.** A hash that two releases name differently stays ambiguous, so twin stubs (byte-identical code under unrelated names) are never named by which release has which. Only unique matches are applied; the same tables always give the same names. A unique match on a tiny function (a few instructions) can still be a collision with unrelated library code: report short names that make no sense where they sit (a video-player function in a game that plays no video) as suspect, never silently trust them. **What the headers give.** `ApplyHeaders.java` parses the release's headers into the program (R10.1: 2,372 prototypes, 423 structs such as `PDS_PERIPHERAL`, `NJS_OBJECT`, `KMVERTEX`), gives every named function that has a public prototype its real signature, and types the literal-pool words SH-4 calls through, so the decompiler shows `PDS_PERIPHERAL *` where it showed `undefined4`. Only the public API gets a prototype (one named function in five: the rest are library internals).
+- **2.3 The split.** [split_asm.py](split_asm.py) writes one assembly file per function and the link order; assembling and linking them gives back the original, byte for byte. That build (`bash build.sh`, `MATCH`) is the baseline every later change is held to.
+- **2.4 The masked SDK pass.** `sdk_masked.py` names library code the hashes missed (internal library builds, twin stubs, statics, starts the split missed; `docs/sdk-signatures.md`). [sdk_identical.py](sdk_identical.py) lists the open functions whose bytes are verbatim in the SDK's libraries (`sdk-identical.txt`), which progress counts as done. [sdk_txt.py](sdk_txt.py) records which code is the SDK's, so progress counts the game's own code apart.
+- **2.5 Missed functions.** `missed_funcs.py` lists code the analysis did not make into functions (callbacks reached only through tables, getters only through literal pools, state handlers merged into a neighbour, whole functions in a big gap when something points at an entry). Expect hundreds, about half backed by a pointer. They matter for C units, whose ends must be function boundaries.
+- **2.6 Routines listed code reaches.** `boundaries.py --discover` finds what listed code jumps or calls to, and the code addresses in pool words it loads and passes on: callbacks, state handlers; each candidate checked, data refused; round after round until one adds nothing, since a routine named only by another unlisted one shows later. Without the values, Jet Set Radio's 830 such routines (151 KB) stayed unlisted until the build from C (step 8) refused to hand on their addresses; from the executable alone the first round names 816 of them.
+- **2.7 Function sizes.** The analysis ends a function at a literal pool in the middle of its body, and a size shorter than the code makes every case of that function run to the simulator's step cap (Virtua Tennis: 49 generator timeouts, ~600 short sizes; `tests/checksizes`). [checksizes.py](checksizes.py) and [dupnames.py](dupnames.py) check the list the analysis leaves (`functions.txt`).
+- **2.8 Compiler rules.** `compiler_rules.py` reads which compiler and options built each part of the game from the code itself, one original source file at a time, and writes what it finds into `compiler_scan.txt` as hint lines: the compiler family, the releases it can be, an option. Nothing is compiled. When `compiler_scan.txt` states the game's date (`dated <YYYY-MM-DD>`), a release built after that date is left out, and the build date of every release the rules named is printed beside the game's. The guide's `COMPILERS.md` lists the compilers and what can run them.
+- **2.9 Library sources (optional in an equivalent decomp, highly recommended in a matching one).** Ask the user for the Shinobi or Kamui library source dump (a path, or "no"). With it:
+  `python3 tools/1-2-baseline/sdk_source.py <source folder>...` in the repo. It
+  compiles them with the SDK's own shc and keeps every function whose bytes they reproduce: the exact C goes to
+  `sdk-source/` (git-ignored), the names to `sdk-verified.txt`, and `progress.py` counts them in. Tell the user
+  what it wrote, and that `sdk-source/` is the SDK's own code: adding it to the repo is their choice.
+  Report its `suspect` lines as such. Count `@NAMED@` and `@NAMED_SDK@` after it.
+- **2.10 The library's compiler.** `sdk_source.py --sweep <source folder>...` runs the same comparison under every release the date and the rules (2.8) leave and counts the functions each reproduces: the source is the library's original C, so the release that reproduces the most built the libraries. Releases that tie wrote the same code there. The source files that tell releases apart are written into `compiler_scan.txt` as hint lines. This is the brute force Kodachi is recommended for (the guide's `COMPILERS.md`).
+- **2.11 The game build.** `disc.sh` writes `build/disc/`: a copy of the user's disc with the rebuilt executable and every file under `disc/` (same path as on the disc) written in place, error correction recomputed, read back to verify. A smaller file is padded; a **bigger** one moves into free sectors (GD-ROMs often carry a whole filler track) and its directory entry is repointed.
 
 In the repo afterwards, in both modes: naming. It is fast and safe, and worth doing first.
 
@@ -78,6 +76,7 @@ no arguments. Reading the code stays the evidence; a live value confirms it or s
 | [split_asm.py](split_asm.py) | Split a Dreamcast executable into one Hitachi asmsh source per function, and the link order. |
 | [units.py](units.py) | The link order with C units in place of the asm files they replace. |
 | [overlay_scan.py](overlay_scan.py) | Classify every file of an extracted disc (SH-4 code, ARM code, sound bank, texture, data) and prove whether it holds SH-4 code (`python3 tools/1-2-baseline/overlay_scan.py <dir> [--md]`). |
+| [sdk_source.py](sdk_source.py) | Compiles the library sources the user supplied with the SDK's shc; the functions whose bytes they reproduce go to `sdk-source/` (exact C, git-ignored) and `sdk-verified.txt` (names, counted by `progress.py`); the source files that reproduce whole are written as C units a build can take (`sdk-source/units/`). `--sweep`: the same under every release the date and the rules leave, to find which compiler built the library |
 | [sdk_txt.py](sdk_txt.py) | Mark which code is Sega's SDK (not the game) for the repo's progress report (`sdk.txt`): the boot block, the library block, single matches. |
 | [seed_funcs.py](seed_funcs.py) | Function starts the analysis never reached (stretches no function covers), as seeds for `setup/ghidra/SeedFuncs.java`. |
 | [apply_bin.py](apply_bin.py) | Write a modified executable's changes into the repo's asm data words. |
@@ -117,7 +116,7 @@ They run from the skill while the repo is being made: the SDK, its signatures an
 ### Files they read and write
 
 - Reads the disc image and the user's SDK folder (`.env`).
-- Writes `BASE`, `functions.txt`, `sdk.txt` and `sdk-identical.txt`; and `objects.txt` (the link order) and `asm/` (one piece
+- Writes `BASE`, `functions.txt`, `sdk.txt`, `sdk-identical.txt` and, from the SDK's library source, `sdk-verified.txt` and `sdk-source/` (git-ignored); and `objects.txt` (the link order) and `asm/` (one piece
   per function), both git-ignored and rebuilt by `setup.sh` from the user's own disc.
 
 ### Matching units: the `@unit` header and its options
@@ -125,7 +124,7 @@ They run from the skill while the repo is being made: the SDK, its signatures an
 A matching unit is a file under `src/` whose first line is an `@unit` header. `build.sh` compiles it with the SDK's `shc`, lays the result out
 like the original (`tools/1-2-baseline/fill.py`), assembles it and links it in place of the asm files in its range; the build must still
 print `MATCH`. In a project with `MODE: matching` (`status.txt`) this is what "done" means. In an `equivalent` project it is the bonus
-tier next to the cases (`tools/sim/equiv.py`). The same tools serve both; nothing here changes a unit that does not ask for it.
+tier next to the cases (`tools/sim/equiv.py`). The same tools serve both; nothing here changes a unit that does not ask for it. [units.py](units.py) puts the unit in the link order.
 
 #### The header
 
@@ -178,3 +177,16 @@ Nothing of its own at these steps.
 ## Matching path
 
 The `@unit` header above: in a project with `MODE: matching` it is what "done" means.
+
+What a matching decomp does in step 2 on top of the above:
+
+- **2.12 The library source.** Ask for it (2.9) and say it is highly recommended: it is the only way to find the library's compiler by
+  compiling, and every library function it reproduces is a finished function of the matching decomp.
+- **2.13 The library's compiler.** Read the counts of the sweep (2.10). One release reproduces the most: write it as `default sdk`.
+  Several tie, or there is no library source: it goes to the pick (2.15).
+- **2.14 The game's compiler.** The sweep does not speak for the game's own code. The date and the rules (2.8) leave one release:
+  write it as `default game`. They leave several: it goes to the pick (2.15).
+- **2.15 The pick.** For each default that several releases are left for: show the user those releases, with what is known of each,
+  and ask which to take. Where nothing tells them apart, propose the compiler that came with the game's SDK (the guide's
+  `COMPILERS.md`). Write the answer as that `default` line of `compiler_scan.txt`. It is a pick, not a finding: steps 5 and 6 replace
+  a default when new evidence appears, such as units that only match under another release.

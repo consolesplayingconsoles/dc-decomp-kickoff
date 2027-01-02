@@ -50,7 +50,7 @@ each by its title before you start it (`=== Step N of 9: <title> ===`), and end 
 **The steps are linear**: one after the other, none skipped, reordered or merged. The only steps left out are an optional one (step 4) and the ones the repo's mode does not have (`matching` mode: steps 1 to 4, then one step, Matching C). A step can go back to an earlier one, as the diagram shows ([`flow.svg`](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/graphics/flow.svg), "Back to an earlier step").
 
 In `matching` mode steps 1 to 4 are the same and the rest is one step: **5. Matching C**, the *Matching* section below (one original
-source file at a time; where you have the SDK's own library source, `tools/5-generated/sdk_source.py <folder>` reproduces library functions
+source file at a time; where you have the SDK's own library source, `tools/1-2-baseline/sdk_source.py <folder>` reproduces library functions
 byte for byte too). Say which step you are in, and end it with `python3 tools/progress.py`. The table is the `equivalent` mode's.
 
 | # | Step | State in this repo |
@@ -59,7 +59,7 @@ byte for byte too). Say which step you are in, and end it with `python3 tools/pr
 | 2 | Signature-driven baseline | done by the kickoff: the build matches, names applied |
 | 3 | Asset mapping | done by the kickoff |
 | 4 | Opportunity-driven optional boosts | whatever the user handed over; never look into their other code for more |
-| 5 | Incremental script-generated decomp | `tools/5-generated/sdk_source.py <folder>`, `python3 tools/5-generated/gen_equiv`, `python3 tools/5-generated/gen_equiv --retest` |
+| 5 | Incremental script-generated decomp | `python3 tools/5-generated/gen_equiv`, `python3 tools/5-generated/gen_equiv --retest` |
 | 6 | Experience-driven agentic decomp | you: pocket by pocket (library without source, the game's own code, runtime routines and tables), writing cases for the branches `equiv.py` says no case ran; RAM dumps (`"dump"`) for what depends on run-time state |
 | 7 | Code size reduction | `tools/7-reduction/`: `shrink.py` and `hoist.py` make the proven C small enough for the room the original code had (`make c` stops at `layout` while the C does not fit). How, and the coverage bar every rewrite is held to: [`tools/7-reduction/README.md`](tools/7-reduction/README.md) |
 | 8 | Build from C | `make c` builds the executable from the C (`build/mbuild/game.bin`) and `make disc GDI="<disc>.gdi"` a disc image with it. The SDK and the other libraries stay the original bytes by default; building them from C as well is possible, and is work for the user. What the builds do and what to settle before the first one: [`tools/8-build/README.md`](tools/8-build/README.md) |
@@ -150,7 +150,7 @@ When to try each tool and what to measure is in its row of its step's README ([6
 | `tools/5-generated/gen_equiv` (a try run, then the whole game) | Always first: it is the cheapest and runs in parallel | Functions gained, seconds per function, the blockers in `build/gen_failed.txt` |
 | `tools/5-generated/gen_equiv --draw src/<file>.c` | You wrote C by hand and need cases | Instructions the cases ran, as `equiv.py` reports them |
 | `tools/5-generated/gen_equiv --retest` | Generated functions have weak coverage | Coverage before and after |
-| `tools/5-generated/sdk_source.py` | You have the SDK's own library source | Functions verified byte-identical |
+| `tools/1-2-baseline/sdk_source.py` | You have the SDK's own library source | Functions verified byte-identical |
 | `tools/5-generated/classify.py`, `tools/1-2-baseline/missed_funcs.py` | Choosing what to take next, or finding code not listed as functions | Functions per class; code left unlisted |
 | `tools/5-generated/gen_equiv --recheck [--rebuild]` | You fixed the checker, the compiler flags or the C writer | Kept functions that now pass, without drawing their cases again (`state/kept`) |
 | `tools/5-generated/remaining.py` | Choosing what to take next | Functions and bytes per state, and per cause |

@@ -1,6 +1,6 @@
 # Step 5: script-generated decomp
 
-Step 5 writes C by script: the SDK's own library source where it reproduces the bytes, then generated C checked against the original in the simulator, then more cases for what the first ones missed. In a matching project it is matching C, one original source file at a time.
+Step 5 writes C by script: generated C checked against the original in the simulator, then more cases for what the first ones missed. In a matching project it is matching C, one original source file at a time.
 
 Do "What to do", then the path of the repo's mode (`grep '^MODE:' status.txt`; no `MODE:` line means `equivalent`), then end the step:
 `python3 tools/progress.py`, and in an equivalent project the instruction coverage `equiv.py` reports.
@@ -9,19 +9,12 @@ Do "What to do", then the path of the repo's mode (`grep '^MODE:' status.txt`; n
 
 For both modes, before the path.
 
-- **Library functions:** check [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) first (step 2).
-- **Library sources (optional).** Ask the user for the Shinobi or Kamui library source dump (a path, or "no"). With it:
-  `python3 tools/5-generated/sdk_source.py <source folder>...` in the repo. It
-  compiles them with the SDK's own shc and keeps every function whose bytes they reproduce: the exact C goes to
-  `sdk-source/` (git-ignored), the names to `sdk-verified.txt`, and `progress.py` counts them in. Tell the user
-  what it wrote, and that `sdk-source/` is the SDK's own code: adding it to the repo is their choice.
-  Report its `suspect` lines as such. Count `@NAMED@` and `@NAMED_SDK@` after it.
+- **5.1 Library functions:** check [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide) first (step 2).
 
 ### Tools for both paths
 
 | tool | what it does |
 |---|---|
-| [sdk_source.py](sdk_source.py) | Compiles the library sources the user supplied with the SDK's shc; the functions whose bytes they reproduce go to `sdk-source/` (exact C, git-ignored) and `sdk-verified.txt` (names, counted by `progress.py`); the source files that reproduce whole are written as C units a build can take (`sdk-source/units/`). |
 | [srcmap.py](srcmap.py) | The original source files of the executable, from the code alone: runs of functions tied by shared literal pools, `bsr` and branches (cells), written to `state/srcmap.tsv`. |
 | [../overlay/README.md](../overlay/README.md) | Games with code overlays: `overlays.tsv`, `overlays/<name>/`, `build.sh --overlay`, `build_overlays.sh`, `in.sh`, carrying a unit to every copy. |
 
@@ -52,7 +45,7 @@ run recorded.
 
 ### What to do
 
-1. **The first run is a try run.** The run is long on a big game and the machine stays busy: run it detached and keep working, and do not
+- **5.2 The first run is a try run.** The run is long on a big game and the machine stays busy: run it detached and keep working, and do not
    start a whole-game run while other work needs the machine. The first time, tell the user: "we'll do a short try run to be able to
    estimate bigger runs better", and run it on the smallest functions only (a small max size), detached. Then report what it measured
    (seconds per function, how many passed) and offer options based on that data. Each option says its gain and its wait as ranges, not
@@ -60,16 +53,16 @@ run recorded.
    machine): a range is enough to plan, and it says the machine stays busy meanwhile, so the user can plan around it. Run the chosen
    option detached. Later runs reuse the measured seconds per function. People accept waiting when the work is done for them and they
    know in advance how long it takes.
-2. **Generated C.** `python3 tools/5-generated/gen_equiv` writes Equivalent C for the functions that need no thinking, checked against the original in the SH-4 simulator.
+- **5.3 Generated C.** `python3 tools/5-generated/gen_equiv` writes Equivalent C for the functions that need no thinking, checked against the original in the SH-4 simulator.
    Report it apart from hand-written C. A function that passes is done; there is no coverage pass mark, and the total test coverage is the quality figure.
    A draw has a time limit (`max(60, size/8)` s times `GEN_TIME_FACTOR`). It is CPU time, not load: a small function with big call answers
    can need minutes. The first pass keeps the short limit, so one function that really hangs cannot hold a run; the run ends by printing the
    second pass for the functions that timed out, and only those: `GEN_TIME_FACTOR=8 python3 tools/5-generated/gen_equiv --jobs 1 <size> <names>`,
    smallest first, alone on the machine (`tools/5-generated/gen_equiv/secondpass.py`, `tests/test_gen_secondpass.py`).
-3. **Unlisted routines, after every generation or regeneration.** The agent runs `python3 tools/common/boundaries.py --discover`
+- **5.4 Unlisted routines, after every generation or regeneration.** The agent runs `python3 tools/common/boundaries.py --discover`
    and `python3 tools/5-generated/rawcalls.py`, and deals with what they list before going on (a routine the C reaches and
    `functions.txt` does not list stops the build from C much later).
-4. **Polish.** `python3 tools/5-generated/gen_equiv --direct` / `--retest` widen the cases, guided by how much of the original they run, and list functions whose C fails on them.
+- **5.5 Polish.** `python3 tools/5-generated/gen_equiv --direct` / `--retest` widen the cases, guided by how much of the original they run, and list functions whose C fails on them.
 
 Through all of it:
 
@@ -116,17 +109,17 @@ Through all of it:
 For a repo with `MODE: matching`: this step is the rest of the decomp. An equivalent project follows it too for each file it writes
 to match (step 6 there). How matching C is written: [getting a source file to match](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/matching-c.md); the `@unit` header and its options: [`tools/1-2-baseline/README.md`](../1-2-baseline/README.md).
 
-1. **Find the unit.** The compiler's literal pools are shared by every function of one source file,
+- **5.2 Find the unit.** The compiler's literal pools are shared by every function of one source file,
    and `bsr` calls only reach functions of the same file: a unit runs from just after the previous
    file's pool (and its padding) to the end of its own last pool. Both ends must be function
    boundaries in `functions.txt` (`units.py` refuses otherwise).
-2. **Write `src/<unit>.c`** with the `@unit` header, every function of the unit in address order.
+- **5.3 Write `src/<unit>.c`** with the `@unit` header, every function of the unit in address order.
    Globals and data the code uses go in `symbols.txt` (C names, no leading underscore).
-3. **Build.** `build.sh` compiles it (`shc` with the flags in `build.sh` plus the header's options),
+- **5.4 Build.** `build.sh` compiles it (`shc` with the flags in `build.sh` plus the header's options),
    lays it out like the original (`fill.py`) and links it in place. Iterate until `MATCH`.
    Compare function by function while iterating: the first wrong function shifts everything after
    it, so a whole-file byte compare says little.
-4. **Progress**: `python3 tools/progress.py`.
+- **5.5 Progress**: `python3 tools/progress.py`.
 
 A unit goes in only when all of it matches. One that will not match after a fair try stays asm,
 written down (what differs) for later; move on.

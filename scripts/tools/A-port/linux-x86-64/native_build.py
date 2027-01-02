@@ -46,7 +46,7 @@ INC_NAMES = ('inc', 'include', 'fl', 'fm')          # folders of a source tree t
 def _sdk_plan(root):
     """({source file path: {function: its text}}, [(function, why it gets no unit)]) for the functions whose only C is the
     SDK's own source: sdk-verified.txt lists them, sdk-source/<function>.c holds each one's text and names its source file,
-    and the folders tools/5-generated/sdk_source.py was given are staged under build/sdk-source/work. Left out: a function
+    and the folders tools/1-2-baseline/sdk_source.py was given are staged under build/sdk-source/work. Left out: a function
     with C in src/ or sdk/ (that C is the one the build uses) and a function inside a `hardware` range of sdk.txt"""
     import layout
     from sdk_place import definitions

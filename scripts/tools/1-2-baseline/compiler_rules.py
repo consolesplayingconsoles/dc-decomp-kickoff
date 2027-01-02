@@ -15,7 +15,7 @@ A rule is a text file of `key value` lines; `#` starts a comment:
     against  60?3 !0009     not in a delay slot
     over     0x10000
     when     find >= 8 and against <= 1
-    says     -extra=a=400
+    includes -extra=a=400
     from     the decomps it was learned from
 
     find, against   what is counted: instruction words one after the other, then a place (`in a delay slot`,
@@ -29,6 +29,7 @@ A rule is a text file of `key value` lines; `#` starts a comment:
                         probe after-gap-off <n> a function after such a gap that does not
                         probe pool-float <long> ...     a float loaded through r0 (`mova`, `fmov.s @r0,FRn`) whose pool
                                                         long is one of these
+                        probe named <name> ...  a function with one of these names (functions.txt)
                     Several find lines, or several against lines, count together.
     over            what the counts are taken over, and so what the rule decides for:
                         file        one original source file at a time, as far as the code shows one: the functions a
@@ -38,14 +39,24 @@ A rule is a text file of `key value` lines; `#` starts a comment:
                                     and one guess can cover two source files: the stretch printed runs from the first
                                     function with a `find` to the last, and the functions around them stay undecided
                         <bytes>     blocks of that many bytes of address (default 0x10000)
+                        game        the game's own code at once: what is found anywhere, in a library too, decides
+                                    for the code that is not a library's (sdk.txt); library code is left to the rules
+                                    that read it. The stretch printed runs from the first function to the end of the
+                                    last (a rule over the game takes no `needs`)
     when            when the rule decides for a stretch: `find` or `against`, a comparison (>=, <=, >, <, ==) and a
                     number, joined by `and` (default: find >= 1)
     needs           another rule, by name: this one decides only for a stretch that lies inside the stretches that one
                     decided for (a rule true of one compiler's code needs the rule that finds that code). Several
                     needs lines: every one of them. The rule it needs is read in the same run.
-    says            what the rule says about a stretch it decides for, one or more options: `<compiler>/<release>`, a
-                    compiler alone (`shc`, `codewarrior`: the family, when the rule names no release) or a flag
-                    starting with `-`. Several releases are a list of candidates: the rule cannot tell them apart.
+    includes        what the code of a stretch the rule decides for can have been built with, one or more options:
+                    `<compiler>/<release>`, a compiler alone (`shc`, `codewarrior`: the family, when the rule names no
+                    release) or a flag starting with `-`. Several releases are a list of candidates: the rule cannot
+                    tell them apart. (`says` is read as the same key.)
+    excludes        what cannot have built it, one or more `<compiler>/<release>`: the rule knows nothing of any other
+                    release. Those releases are left out of what the other rules include for code in that stretch, in
+                    the lines printed and in the hints; a rule left with no release there is printed as contradicted
+                    by this one and writes no hint. The rule's own line says what it excludes; it writes no hint. A
+                    rule has `includes` or `excludes`, not both.
     bridge          a number of bytes: the rule also answers for code that shows nothing, when it lies between two
                     of the rule's stretches, is no bigger than either of them and no bigger than this. A small
                     function shows none of a compiler's habits; between two files built one way it was very likely
@@ -63,6 +74,12 @@ its own line, with no counts:
 to read: `hint <start> <rule> <what it says>   # to <end>: find <n>, against <m>`, and a bridged stretch with what it lies
 between in place of the counts. The hints these rules left in an earlier
 run are replaced; every other line of the file, ranges and hints written by hand, stays as it is.
+
+The game's date, when compiler_scan.txt states it (`dated <YYYY-MM-DD>`): a compiler cannot have built a game it is younger
+than, so a release built after that date (the `built` column of tools/common/shc-releases.tsv) is left out of what a rule
+says, in the lines printed and in the hints. A rule left with no release is printed as contradicted by the date and writes
+no hint. After the stretches, the game's date and the build date of each release the rules named are printed: every
+release built before the date stays a candidate, and which of them it was is the reader's to decide.
 """
 import os as _tp_os, sys as _tp_sys  # noqa: E401  every tools folder on the import path (tools/toolpath.py)
 _tp_sys.path.insert(0, _tp_os.path.normpath(_tp_os.path.join(_tp_os.path.dirname(_tp_os.path.abspath(__file__)), '..')))
@@ -88,7 +105,7 @@ class _Bad(Exception):
 
 
 def _over(text):
-    return 'file' if text == 'file' else _number(text)
+    return text if text in ('file', 'game') else _number(text)
 
 
 def _number(text):
@@ -126,6 +143,10 @@ def _pool_float(exe, base, start, size, code, args, before):
     return out
 
 
+def _named(exe, base, start, size, code, args, before, name=None):
+    return [start] if name in args else []
+
+
 def _hex(text):
     try:
         return int(text, 16)
@@ -135,7 +156,9 @@ def _hex(text):
 
 # name: (the function that lists the addresses counted in one function, how a value is read, how many values)
 PROBES = {'start-on': (_start_on, _number, 1), 'start-off': (_start_off, _number, 1), 'pool-float': (_pool_float, _hex, None),
-          'after-gap-on': (_after_gap_on, _number, 1), 'after-gap-off': (_after_gap_off, _number, 1)}
+          'after-gap-on': (_after_gap_on, _number, 1), 'after-gap-off': (_after_gap_off, _number, 1),
+          'named': (_named, str, None)}
+BY_NAME = ('named',)                                       # the probes that are told the function's name
 
 
 def _pattern(text):
@@ -194,6 +217,10 @@ def parse(text, name):
             continue
         key, _, value = line.partition(' ')
         value = value.strip()
+        if key == 'includes':                               # the key's name; `says` is its older spelling
+            if 'says' in seen:
+                sys.exit('[ERROR] rule %s line %d: includes and says are the same key: a second one' % (name, n))
+            key = 'says'
         try:
             if key in ('find', 'against'):
                 rule[key].append(_pattern(value))
@@ -203,19 +230,26 @@ def parse(text, name):
                     raise _Bad('needs takes one rule name')
                 rule[key].append(value)
                 continue
-            if key not in ('over', 'when', 'says', 'from', 'bridge'):
-                raise _Bad('%r is not a key (find, against, needs, over, when, says, bridge, from)' % key)
+            if key not in ('over', 'when', 'says', 'excludes', 'from', 'bridge'):
+                raise _Bad('%r is not a key (find, against, needs, over, when, includes, excludes, bridge, from)' % key)
             if key in seen:
-                raise _Bad('a second %s line' % key)
+                raise _Bad('a second %s line' % ('includes' if key == 'says' else key))
             seen.add(key)
-            rule[key] = {'over': _over, 'when': _when, 'says': _says, 'from': str, 'bridge': _number}[key](value)
-            if key == 'over' and rule[key] != 'file' and rule[key] <= 0:
-                raise _Bad('over is file, or a number of bytes above 0')
+            rule[key] = {'over': _over, 'when': _when, 'says': _says, 'excludes': _excludes, 'from': str,
+                         'bridge': _number}[key](value)
+            if key == 'over' and rule[key] not in ('file', 'game') and rule[key] <= 0:
+                raise _Bad('over is file, game, or a number of bytes above 0')
         except _Bad as e:
             sys.exit('[ERROR] rule %s line %d: %s' % (name, n, e))
-    for key in ('find', 'says', 'from'):
+    for key in ('find', 'from'):
         if not rule.get(key):
             sys.exit('[ERROR] rule %s: no %s line' % (name, key))
+    if bool(rule.get('says')) == bool(rule.get('excludes')):
+        sys.exit('[ERROR] rule %s: it has %s (one of the two)' % (
+            name, 'both an includes and an excludes line' if rule.get('says') else 'no includes and no excludes line'))
+    if rule['over'] == 'game' and rule['needs']:
+        sys.exit('[ERROR] rule %s: a rule over the game takes no needs line' % name)
+    rule.setdefault('says', [])
     return rule
 
 
@@ -240,10 +274,11 @@ def _delayed(w):
             or w >> 12 in (0xA, 0xB) or w >> 8 in (0x8D, 0x8F))
 
 
-def _hits(pattern, exe, base, start, size, code, before=None):
-    """The addresses in one function where a pattern shows."""
+def _hits(pattern, exe, base, start, size, code, before=None, name=None):
+    """The addresses in one function where a pattern shows. name: the function's, for the probes that go by it."""
     if 'probe' in pattern:
-        return PROBES[pattern['probe']][0](exe, base, start, size, code, pattern['args'], before)
+        more = (name,) if pattern['probe'] in BY_NAME else ()
+        return PROBES[pattern['probe']][0](exe, base, start, size, code, pattern['args'], before, *more)
 
     def word(a):
         return struct.unpack_from('<H', exe, a - base)[0]
@@ -295,7 +330,12 @@ def scan(rules, exe, base, funcs, start=None, end=None):
     counts = [{} for _ in rules]
     shown = [{} for _ in rules]                             # a rule's file: its first and last function with a find
     after = None                                            # where the code of the function before this one ends
-    for a, size, _ in listed:
+    span = (listed[0][0], listed[-1][0] + listed[-1][1]) if listed else (base, base)     # all of the game's code
+
+    def key_of(rule, a, pc):
+        return cell[a] if rule['over'] == 'file' else 0 if rule['over'] == 'game' else pc // rule['over']
+
+    for a, size, fname in listed:
         before, after = after, None
         if (start is not None and a < here(start)) or (end is not None and a >= here(end)):
             continue
@@ -306,8 +346,8 @@ def scan(rules, exe, base, funcs, start=None, end=None):
         for rule, count, seen in zip(rules, counts, shown):
             for i, key in enumerate(('find', 'against')):
                 for pattern in rule[key]:
-                    for pc in _hits(pattern, exe, base, a, size, code, before):
-                        count.setdefault(cell[a] if rule['over'] == 'file' else pc // rule['over'], [0, 0])[i] += 1
+                    for pc in _hits(pattern, exe, base, a, size, code, before, fname):
+                        count.setdefault(key_of(rule, a, pc), [0, 0])[i] += 1
                         if rule['over'] == 'file' and key == 'find':
                             lo, hi = seen.get(cell[a], (a, a + size))
                             seen[cell[a]] = (min(lo, a), max(hi, a + size))
@@ -331,7 +371,8 @@ def scan(rules, exe, base, funcs, start=None, end=None):
         got, before, whole[i] = [], None, []
         for k in sorted(counts[i]):                         # k: a file, or a block of addresses
             n = dict(zip(('find', 'against'), counts[i][k]))
-            lo, hi = extent[k] if rule['over'] == 'file' else (k * rule['over'], (k + 1) * rule['over'])
+            lo, hi = (extent[k] if rule['over'] == 'file' else span if rule['over'] == 'game'
+                      else (k * rule['over'], (k + 1) * rule['over']))
             if not all(TESTS[op](n[what], than) for what, op, than in rule['when']):
                 continue
             if not all(any(a <= lo and hi <= b for a, b in spans) for spans in inside):
@@ -405,13 +446,99 @@ def _decided(rules, start=None, end=None):
     return scan(rules, exe, base, funcs, start, end)
 
 
+def _excludes(text):
+    for o in text.split():
+        compiler, slash, release = o.partition('/')
+        if o.startswith('-') or not slash or not release or compiler not in compiler_scan.COMPILERS:
+            raise _Bad('excludes takes <compiler>/<release> (%s), and %r is not one' % (', '.join(compiler_scan.COMPILERS), o))
+    if not text.split():
+        raise _Bad('excludes names no release')
+    return text.split()
+
+
+def included(rule):
+    """What the rule includes (its `includes` line, or `says`): empty for a rule that excludes."""
+    return rule.get('says') or []
+
+
+def _release(option):
+    """(compiler, release) of a `<compiler>/<release>` option; None for a flag or a family."""
+    compiler, slash, release = option.partition('/')
+    return (compiler, release) if slash and not option.startswith('-') else None
+
+
+def possible(rule, date):
+    """(what the rule says that can be, the releases it names that cannot: [(option, built)]) for a game of that date. A
+    release built after the date is left out; a rule whose releases are all left out says nothing: it is contradicted."""
+    says, out = [], []
+    for option in rule['says']:
+        day = compiler_scan.younger(*_release(option), date) if _release(option) else None
+        if day:
+            out.append((option, day))
+        else:
+            says.append(option)
+    if out and not any(_release(o) for o in says):
+        says = []
+    return says, out
+
+
+def left(rule, lo, hi, date, found):
+    """(what the rule includes for its stretch lo-hi that can be, why nothing is left or None). Out go the releases built
+    after the game's date (possible()) and those a rule of found excludes for code the stretch shares; a rule over the game
+    excludes nothing for a stretch of library code (sdk.txt). A rule left with no
+    release includes nothing there."""
+    can, late = possible(rule, date)
+    if not can:
+        return [], _contradicted(late, date) if late else None
+    gone = [(o, other['name']) for blo, bhi, other, _, _ in found if other.get('excludes') and blo < hi and lo < bhi
+            and not (other['over'] == 'game' and compiler_scan.library(lo))       # a rule over the game: its own code only
+            for o in can if o in other['excludes']]
+    rest = [o for o in can if o not in set(o for o, _ in gone)]
+    if gone and not any(_release(o) for o in rest):
+        by = sorted(set(n for _, n in gone))
+        out = sorted(set(o for o, _ in gone))
+        return [], 'contradicted by %s: %s cannot have built this code' % (', '.join(by), ', '.join(out))
+    return rest, None
+
+
+def _contradicted(out, date):
+    return 'contradicted by the date: %s, and the game is dated %s' % (
+        ', '.join('%s was built %s' % o for o in out), date)
+
+
+def _dates(rules, date):
+    """The lines that set the game's date beside the build date of every release the rules named."""
+    named = []
+    for rule in rules:
+        for option in rule['says']:
+            if _release(option) and option not in named:
+                named.append(option)
+    lines = ['dated %s: the game (compiler_scan.txt); a release built after it cannot have compiled it' % date]
+    for option in sorted(named):
+        compiler, release = _release(option)
+        day = compiler_scan.BUILT.get(release) if compiler == 'shc' else None
+        when = 'after the game: not a candidate' if day and day > date else 'before the game'
+        lines.append('  %-16s %s' % (option, 'built %s, %s' % (day, when) if day else 'no build date known'))
+    return lines
+
+
 def report(rules, start=None, end=None):
     """The lines for the repo this runs in."""
     found, between = _repo(rules, start, end)
+    date = compiler_scan.dated()
+
+    def says(rule, lo, hi):
+        if rule.get('excludes'):
+            return 'excludes ' + ' '.join(rule['excludes'])
+        can, why = left(rule, lo, hi, date, found)
+        return ' '.join(can) if can else why
+
     lines = ['%08x-%08x  %s  find %d against %d  %s  (from: %s)'
-             % (lo, hi, rule['name'], f, g, ' '.join(rule['says']), rule['from']) for lo, hi, rule, f, g in found]
+             % (lo, hi, rule['name'], f, g, says(rule, lo, hi), rule['from']) for lo, hi, rule, f, g in found]
     lines += ['%08x-%08x  %s  between two stretches of it  %s  (from: %s)'
-              % (lo, hi, rule['name'], ' '.join(rule['says']), rule['from']) for lo, hi, rule in between]
+              % (lo, hi, rule['name'], says(rule, lo, hi), rule['from']) for lo, hi, rule in between]
+    if date and lines:
+        lines += _dates([rule for _, _, rule, _, _ in found], date)
     return lines
 
 
@@ -439,10 +566,15 @@ def write_hints(rules, start=None, end=None):
         with open(compiler_scan.PATH) as f:
             kept = [line for line in f.read().splitlines() if not ours(line)]
     found, between = _repo(rules, start, end)
-    hints = ['hint %08x %s %s    # to %08x: find %d, against %d' % (lo, rule['name'], ' '.join(rule['says']), hi, f, g)
-             for lo, hi, rule, f, g in sorted(found, key=lambda r: (r[0], r[2]['name']))]
-    hints += ['hint %08x %s %s    # to %08x: between two stretches of it' % (lo, rule['name'], ' '.join(rule['says']), hi)
-              for lo, hi, rule in between]
+    date = compiler_scan.dated()
+
+    def can(rule, lo, hi):                                  # a rule the date or another rule contradicts writes no hint
+        return left(rule, lo, hi, date, found)[0]
+
+    hints = ['hint %08x %s %s    # to %08x: find %d, against %d' % (lo, rule['name'], ' '.join(can(rule, lo, hi)), hi, f, g)
+             for lo, hi, rule, f, g in sorted(found, key=lambda r: (r[0], r[2]['name'])) if can(rule, lo, hi)]
+    hints += ['hint %08x %s %s    # to %08x: between two stretches of it' % (lo, rule['name'], ' '.join(can(rule, lo, hi)), hi)
+              for lo, hi, rule in between if can(rule, lo, hi)]
     if hints or os.path.exists(compiler_scan.PATH):            # a file with nothing left in it stays, empty
         with open(compiler_scan.PATH, 'w') as f:
             f.write(''.join(line + '\n' for line in kept + hints))

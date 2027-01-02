@@ -21,10 +21,10 @@ run and stabilise the game from it. They are the milestones of the run, and the 
 | # | Title                               | What it covers                                                                                          | Where                                                 |
 |---|-------------------------------------|---------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
 | 1 | Decomp project setup                | the tools, the disc, the executable and its base, which SDK, where the repo goes                        | [Step 1](#step-1-decomp-project-setup)                |
-| 2 | Signature-driven baseline           | Ghidra, SDK names and types, the split, the repo and a byte-matching build, the game build              | [Step 2](#step-2-signature-driven-baseline)           |
+| 2 | Signature-driven baseline           | Ghidra, SDK names and types, the split, the repo and a byte-matching build, the compilers, the SDK's library source, the game build | [Step 2](#step-2-signature-driven-baseline)           |
 | 3 | Asset mapping                       | text, model, texture and audio maps                                                                     | [Step 3](#step-3-asset-mapping)                       |
 | 4 (optional) | Opportunity-driven optional boosts  | cheat codes, other regions, notes, a later port, a prototype, a sibling decomp                          | [Step 4](#step-4-opportunity-driven-optional-boosts)  |
-| 5 | Incremental script-generated decomp | the SDK's library source, generated C, the polish pass                                                  | [Step 5](#step-5-incremental-script-generated-decomp) |
+| 5 | Incremental script-generated decomp | generated C, the polish pass                                                                            | [Step 5](#step-5-incremental-script-generated-decomp) |
 | 6 | Experience-driven agentic decomp    | the hand-over, the repo's `AGENTS.md`, the loop                                                         | [Step 6](#step-6-experience-driven-agentic-decomp)    |
 | 7 | Code size reduction                 | the proven C made small enough to fit where the original code was, still proven                         | [Step 7](#step-7-code-size-reduction)                 |
 | 8 | Build from C                        | the executable built from the C, the image checks, a disc to play                                       | [Step 8](#step-8-build-from-c)                        |
@@ -206,9 +206,12 @@ The nine steps, in order. Each one is announced and closed as the section above 
    search terms for the user)
    ranks the publicly preserved Katana releases by how many of the game's library builds they
    contain. A full match: ask the user for the path of the folder where they keep that release, and only that. The
-   SDK's library sources are asked for in step 5, and the other extras in step 4. None: say the game was built with a
+   SDK's library sources are asked for in step 2, and the other extras in step 4. None: say the game was built with a
    release not in the list, and to pick a close one; suggest the one or two the script names. Other forms an SDK comes in (several at once, InstallShield cabinets,
    self-extractors, a samples zip): the step's README.
+- **The game's other builds.** Look the game up on Hidden Palace and Redump, and note each region's and each prototype's
+   build date and version in the repo's `README.md`, beside the disc's own. Where the user has the disc, its header is the
+   fact: a date that differs from it is noted as the site's. (Why, and what the dates are for: the step's README.)
 - **The repo: ask the user where to put it.** Suggest a default (a sibling of the current folder,
    named from the IP.BIN title: lowercase, spaces to hyphens, plus `-decomp`, e.g.
    `SOME GAME` -> `<parent>/some-game-decomp`), always written as an **absolute path**. Create it,
@@ -306,11 +309,16 @@ other projects, so it asks the user before each one; without it, go on as below.
    `boundaries.py` the file.
    Then `python3 tools/1-2-baseline/checksizes.py --extend --write`, `split_asm.py` and `bash build.sh` (`MATCH`).
    Then, with the rules folder of [dc-sdk-decomp-guide](https://github.com/consolesplayingconsoles/dc-sdk-decomp-guide/tree/main/rules):
-   `python3 tools/1-2-baseline/compiler_rules.py <rules folder> --write`.
+   `python3 tools/1-2-baseline/compiler_rules.py <rules folder> --write`. Before it, write the game's date into `compiler_scan.txt`
+   when it is known, `dated <YYYY-MM-DD>` (the date in the disc's header): a release built after it is then left out.
+   Then ask the user for the SDK's own library source (a folder's path, or "no"); in a matching project say it is highly recommended. With it:
+   `python3 tools/1-2-baseline/sdk_source.py --sweep <source folder>...`, which names the compiler that built the libraries.
    Then the repo's two defaults, written once into `compiler_scan.txt`: `default game <compiler> <release>` and
-   `default sdk <compiler> <release>`, the compiler the rules named for the game's code and for the library's. For SHC the
+   `default sdk <compiler> <release>`, the compiler the rules and the sweep named for the game's code and for the library's. For SHC the
    release is the one named inside the `shc.exe` beside the SDK's `asmsh.exe` (`Ver. 5.1(Release11)` is `5.1r11`); for CodeWarrior, the one of the SDK that
    brings it (`tools/common/codewarrior-releases.tsv`). No compiler is assumed: every tool that compiles C stops until both are defined.
+   Then, with that library source: `python3 tools/1-2-baseline/sdk_source.py <source folder>...` keeps every library function the
+   source reproduces byte for byte (`sdk-verified.txt`; the step's README: "Library sources").
 - **Game build**: `bash disc.sh <original .gdi>` writes `build/disc/`. To change the executable from a modified copy, `tools/1-2-baseline/apply_bin.py <repo> <original>
    <modified>` writes the changes into the asm data words; then `bash build.sh` (it prints DIFFERS,
    expected; `DC_EXPECT_CHANGES=1` makes that exit 0).
@@ -381,7 +389,7 @@ The maps open in [Shuriken Explorer](https://github.com/consolesplayingconsoles/
 
 ### Step 5: Incremental script-generated decomp
 
-Writes C by script: the SDK's own library source where it reproduces the bytes, then generated C checked against the original in the
+Writes C by script: generated C checked against the original in the
 simulator; in a matching project, matching C one original source file at a time.
 
 **Read `scripts/tools/5-generated/README.md` (in the repo: `tools/5-generated/README.md`) and follow it**: "What to do", then the path of
