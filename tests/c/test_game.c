@@ -6,6 +6,8 @@
 #include "game.c"
 
 void syIntInit(int a, int b) { CHECK(a == 7 && b == 9, "interrupt arguments read from RAM"); }
+int hw_mmu_add(uint32_t phys, uint32_t virt, int size) { (void)phys; (void)virt; (void)size; return 0; }
+int hw_mmu_delete(int entry) { (void)entry; return 0; }
 int sySqInit(void) { return 0; }
 void syTmrInit(void) {}
 int syChainInit(void) { return 0; }

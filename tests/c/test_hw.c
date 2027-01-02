@@ -76,7 +76,7 @@ static void store_queues(void)
     console_map(0xFF000038u, 8);
     REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;          /* both queues to RAM at 0x0C000000 */
     console_map(0xE0010000u, 0x4000);              /* the runtime maps the whole area: a flush marks the next page too */
-    console_map(0x8C010000u, 0x2000);
+    console_map(0x8C010000u, 0x3000);  /* both store-queue tests share these pages */
     memset((void *)guest_addr(0xE0010000u), 0x55, 0x2000); /* what the memory held before: never sent but where stored */
 
     store(0xE0010040u, 0x100);                           /* SQ0 */
@@ -109,13 +109,12 @@ int hw_mmu_delete(int entry);
 static void store_queues_mmu(void)
 {
     console_map(0x8C004000u, 0x1000);
-    console_map(0x8C012000u, 0x1000);                       /* where QACR points for the window */
-    memset((void *)(uintptr_t)0x8C004000u, 0, 0x1000);
+    memset((void *)guest_addr(0x8C004000u), 0, 0x1000);
     REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;
     int e = hw_mmu_add(0x0C004000u, 0xE0012000u, 2);       /* a 4 KB window: virtual 0xE0012000 is RAM 0x0C004000 */
     store(0xE0012040u, 0x300);
     hw_sq_flush(0xE0012040u);
-    uint32_t *at = (uint32_t *)(uintptr_t)0x8C004040u;
+    uint32_t *at = (uint32_t *)guest_addr(0x8C004040u);
     CHECK(at[0] == 0x300 && at[7] == 0x307, "mapped: the block at the entry's physical address, got %08X", at[0]);
     CHECK(DST(0xE0012040u)[0] != 0x300, "mapped: and not where QACR points, got %08X", DST(0xE0012040u)[0]);
 
