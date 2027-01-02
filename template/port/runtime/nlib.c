@@ -7,8 +7,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-#define U8(a) (*(volatile uint8_t *)(uintptr_t)(a))
+#define U32(a) (*(volatile uint32_t *)guest_addr(a))
+#define U8(a) (*(volatile uint8_t *)guest_addr(a))
 
 /* nlSetIntrFunction's setters for events 0-2 are functions of their own in Crazy Taxi (nlIntrSetEORFunction,
    nlIntrSetEvent900Function, nlIntrSetEvent920Function, with C): no host entry is needed for them here */
@@ -23,7 +23,7 @@ static void multi(uint32_t m)
 {
     float r[16], c[4];
     for (int i = 0; i < 4; i++) {
-        memcpy(c, (const void *)(uintptr_t)(m + 16u * (uint32_t)i), sizeof c);
+        memcpy(c, (const void *)guest_addr(m + 16u * (uint32_t)i), sizeof c);
         sa_ftrv(port_xmtrx, c, r + 4 * i);
     }
     memcpy(port_xmtrx, r, sizeof r);
@@ -65,10 +65,10 @@ void nl_obj_put_init(void) __asm__("nlObjPutInit");
 void nl_obj_put_init(void)
 {
     float k1, k2, k3;
-    memcpy(&k1, (const void *)(uintptr_t)0x8C07AE58u, 4);
-    memcpy(&k3, (const void *)(uintptr_t)0x8C07AE5Cu, 4);
-    memcpy(&k2, (const void *)(uintptr_t)0x8C07AE60u, 4);
-    *(volatile float *)(uintptr_t)0x8C2B316Cu = *(volatile float *)(uintptr_t)0x8C14A910u;
+    memcpy(&k1, (const void *)guest_addr(0x8C07AE58u), 4);
+    memcpy(&k3, (const void *)guest_addr(0x8C07AE5Cu), 4);
+    memcpy(&k2, (const void *)guest_addr(0x8C07AE60u), 4);
+    *(volatile float *)guest_addr(0x8C2B316Cu) = *(volatile float *)guest_addr(0x8C14A910u);
     U32(0x8C2B3568u) = 0;
     for (int row = 0; row < 32; row++)
         for (int col = 0; col < 128; col++) {
@@ -86,7 +86,7 @@ void nl_obj_put_init(void)
                 for (int k = 0; k < row; k++)
                     v = v * x;
             }
-            *(volatile float *)(uintptr_t)(0x8C2B3578u + (uint32_t)row * 512u + (uint32_t)col * 4u) = v;
+            *(volatile float *)guest_addr(0x8C2B3578u + (uint32_t)row * 512u + (uint32_t)col * 4u) = v;
         }
 }
 
@@ -112,7 +112,7 @@ void nl_obj_put_init(void)
 void hw_bus_write(uint32_t a, const void *src, uint32_t n);
 int32_t nlPopMatrix(int32_t n);
 
-#define F32(a) (*(volatile float *)(uintptr_t)(a))
+#define F32(a) (*(volatile float *)guest_addr(a))
 
 struct mvert { float w, xw, yw, u, v, i, o, c[4]; };  /* i, o: base and offset intensity */  /* c: A R G B, for meshes with vertex colours */
 
@@ -547,11 +547,11 @@ void nl_push_matrix(uint32_t m) __asm__("nlPushMatrix");
 void nl_push_matrix(uint32_t m)
 {
     uint32_t top = U32(NL_STACK + 8);
-    memcpy((void *)(uintptr_t)top, port_xmtrx, 64);
+    memcpy((void *)guest_addr(top), port_xmtrx, 64);
     U32(NL_STACK + 8) = top + 64;
-    *(volatile uint16_t *)(uintptr_t)NL_STACK = (uint16_t)(*(volatile int16_t *)(uintptr_t)NL_STACK + 1);
+    *(volatile uint16_t *)guest_addr(NL_STACK) = (uint16_t)(*(volatile int16_t *)guest_addr(NL_STACK) + 1);
     if (m)
-        memcpy(port_xmtrx, (const void *)(uintptr_t)m, 64);
+        memcpy(port_xmtrx, (const void *)guest_addr(m), 64);
 }
 
 int32_t nl_pop_matrix(int32_t n) __asm__("nlPopMatrix");
@@ -559,14 +559,14 @@ int32_t nl_pop_matrix(int32_t n)
 {
     if (n <= 0)
         n = 1;
-    int32_t depth = *(volatile int16_t *)(uintptr_t)NL_STACK, limit = *(volatile int16_t *)(uintptr_t)(NL_STACK + 2);
+    int32_t depth = *(volatile int16_t *)guest_addr(NL_STACK), limit = *(volatile int16_t *)guest_addr(NL_STACK + 2);
     int32_t ok = depth >= n;
     int32_t nd = ok ? depth - n : 0;
     uint32_t p = U32(NL_STACK + 4) + (uint32_t)nd * 64;
-    *(volatile uint16_t *)(uintptr_t)NL_STACK = (uint16_t)nd;
+    *(volatile uint16_t *)guest_addr(NL_STACK) = (uint16_t)nd;
     if (!(nd >= limit))
         U32(NL_STACK + 8) = p;
-    memcpy(port_xmtrx, (const void *)(uintptr_t)p, 64);
+    memcpy(port_xmtrx, (const void *)guest_addr(p), 64);
     return ok;
 }
 
@@ -575,7 +575,7 @@ uint32_t nl_get_matrix8(uint32_t dst)
 {
     if (!dst)
         dst = U32(NL_STACK + 8);
-    memcpy((void *)(uintptr_t)dst, port_xmtrx, 64);
+    memcpy((void *)guest_addr(dst), port_xmtrx, 64);
     return dst;
 }
 
@@ -584,7 +584,7 @@ void nl_load_matrix8(uint32_t src)
 {
     if (!src)
         src = U32(NL_STACK + 8);
-    memcpy(port_xmtrx, (const void *)(uintptr_t)src, 64);
+    memcpy(port_xmtrx, (const void *)guest_addr(src), 64);
 }
 
 /* nlMultiMatrixRevOrder8(m): XMTRX = M . XMTRX (each column of the old XMTRX through M) */
@@ -592,7 +592,7 @@ void nl_multi_matrix_rev8(uint32_t m) __asm__("nlMultiMatrixRevOrder8");
 void nl_multi_matrix_rev8(uint32_t m)
 {
     float mm[16], r[16];
-    memcpy(mm, (const void *)(uintptr_t)m, 64);
+    memcpy(mm, (const void *)guest_addr(m), 64);
     for (int i = 0; i < 4; i++)
         sa_ftrv(mm, port_xmtrx + 4 * i, r + 4 * i);
     memcpy(port_xmtrx, r, sizeof r);

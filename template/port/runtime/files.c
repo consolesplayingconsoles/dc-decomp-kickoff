@@ -100,7 +100,7 @@ int32_t adxf_load_partition(int32_t id, uint32_t name, uint32_t dir, uint32_t in
 {
     (void)dir;
     (void)info;
-    return load_partition(id, (const char *)(uintptr_t)name);
+    return load_partition(id, (const char *)guest_addr(name));
 }
 
 /* ADXF_AddPartition(id, file name, its directory, information, the base partition, the entry) */
@@ -135,8 +135,13 @@ static struct adxf handles[HANDLES];
 
 static struct adxf *handle(uint32_t h)
 {
-    struct adxf *a = (struct adxf *)(uintptr_t)h;
-    return a >= handles && a < handles + HANDLES && a->used ? a : 0;
+    /* The handle is the low word of a host slot, never a guest pointer.
+       Recover the slot by its offset, even when the table lies above 4 GiB. */
+    uint32_t offset = h - (uint32_t)(uintptr_t)handles;
+    if (!h || offset >= sizeof handles || offset % sizeof handles[0])
+        return 0;
+    struct adxf *a = &handles[offset / sizeof handles[0]];
+    return a->used ? a : 0;
 }
 
 static uint32_t open_range(const char *path, uint32_t base, uint32_t size, const char *what)
@@ -169,7 +174,7 @@ static uint32_t open_range(const char *path, uint32_t base, uint32_t size, const
 uint32_t adxf_open(uint32_t name, uint32_t atr) __asm__("ADXF_Open");
 uint32_t adxf_open(uint32_t name, uint32_t atr)
 {
-    const char *n = (const char *)(uintptr_t)name;
+    const char *n = (const char *)guest_addr(name);
     char path[1024];
     (void)atr;
     if (!port_data_path(n, path, sizeof path)) {
@@ -214,9 +219,9 @@ int32_t adxf_read_nw32(uint32_t h, int32_t sectors, uint32_t buf)
     uint64_t at = (uint64_t)a->pos * 2048;
     size_t want = (size_t)sectors * 2048, have = at < a->size ? a->size - at : 0, n = want < have ? want : have;
     fseek(a->f, (long)(a->base + at), SEEK_SET);
-    size_t got = n ? fread((void *)(uintptr_t)buf, 1, n, a->f) : 0;
+    size_t got = n ? fread((void *)guest_addr(buf), 1, n, a->f) : 0;
     if (got < want && (got & 2047)) /* the last sector's tail: zeros, as the disc's padding */
-        memset((char *)(uintptr_t)buf + got, 0, 2048 - (got & 2047));
+        memset((char *)guest_addr(buf) + got, 0, 2048 - (got & 2047));
     a->req = (uint32_t)sectors;
     a->done = (uint32_t)((got + 2047) / 2048);
     a->pos += a->done;
@@ -274,7 +279,7 @@ int32_t adxf_get_num_req_sct(uint32_t h, uint32_t out)
 {
     struct adxf *a = handle(h);
     if (out)
-        *(int32_t *)(uintptr_t)out = a ? (int32_t)a->pos - (int32_t)a->done : 0;
+        *(int32_t *)guest_addr(out) = a ? (int32_t)a->pos - (int32_t)a->done : 0;
     return a ? (int32_t)a->req : 0;
 }
 

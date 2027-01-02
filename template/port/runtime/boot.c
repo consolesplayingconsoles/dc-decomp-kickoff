@@ -12,7 +12,7 @@
 #include "port.h"
 #include "game.h"
 
-#define I32(a) (*(volatile int32_t *)(uintptr_t)(a))
+#define I32(a) (*(volatile int32_t *)guest_addr(a))
 
 #ifndef GAME_MAIN_MODE
 #define GAME_MAIN_MODE 0                  /* not in game.h: no boot log */

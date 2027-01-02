@@ -84,8 +84,8 @@ static void host_call(const void *fn, int flags)
         float fv;
         port_host_depth--;                       /* C code runs here: an interrupt may be delivered (hw_deliver saves the interpreter's state) */
         int v = ((int (*)(int, int, int, int, int, int, int, int, float, float, float, float, float, float, float, float))fn)(a0, a1, a2, a3, a4, a5, a6, a7, f4, f5, f6, f7, f8, f9, f10, f11);
+        PORT_READ_FR0(fv);
         port_host_depth++;
-        __asm__ volatile("movss %%xmm0, %0" : "=m"(fv));
         c.r[0] = (u32)v; c.fr[0] = fb(fv);
     }
     host_depth = old_host;

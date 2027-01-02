@@ -1,8 +1,13 @@
-/* port.h: what the native runtime's x86-64 C shares (port/runtime/). The game's own C never includes it. */
+/* port.h: what the native runtime's C shares (port/runtime/). The game's own C never includes it. */
 #ifndef PORT_H
 #define PORT_H
 
 #include <stdint.h>
+
+/* Translate a console data address only when the host accesses it. Words in
+   guest memory and keys for port_lookup stay 32 bits on every host. */
+#include "guest_memory.h"
+#include "port_cpu.h"
 
 /* the picture's shape: PORT_WIDESCREEN in the repo's .env, 1 or 0, which native_build.py passes as two numbers, 16:9 or the
    console's 4:3. PORT_WIDE: the view's width over the console's 4:3 width, 1 for 4:3, 4/3 for 16:9 */
@@ -57,6 +62,6 @@ float *interp_xf(void);
                            float x5, float x6, float x7) __asm__(#name); \
     int port_interp_##name(int a, int b, int c, int d, int e, int f, int g, int h, float x0, float x1, float x2, float x3, float x4, \
                            float x5, float x6, float x7) \
-    { int r = interp_call(addr, a, b, c, d, e, f, g, h, x0, x1, x2, x3, x4, x5, x6, x7); __asm__ volatile("movss %0, %%xmm0" :: "m"(interp_f0)); return r; }
+    { int r = interp_call(addr, a, b, c, d, e, f, g, h, x0, x1, x2, x3, x4, x5, x6, x7); PORT_RETURN_FR0(interp_f0); return r; }
 
 #endif

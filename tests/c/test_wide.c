@@ -22,7 +22,7 @@
 #include "test_draw_game.h"
 #include "draw.c"
 
-#define MODE (*(volatile int32_t *)(uintptr_t)GAME_MAIN_MODE)
+#define MODE (*(volatile int32_t *)guest_addr(GAME_MAIN_MODE))
 
 static struct rdraw flat(unsigned texture, int fill)
 {

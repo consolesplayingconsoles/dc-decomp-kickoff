@@ -36,9 +36,9 @@ int main(void)
     static const uint16_t code[] = {0xE000, 0xE105, 0x301C, 0x4110, 0x8BFC, 0x2402, 0x000B, 0x7001};   /* the same words as the test's */
     int r0;
     console_map(0x8C000000u, 0x01000000u);
-    memcpy((void *)(uintptr_t)CODE, code, sizeof code);
-    *(uint32_t *)(uintptr_t)WORD = 0;
+    memcpy((void *)guest_addr(CODE), code, sizeof code);
+    *(uint32_t *)guest_addr(WORD) = 0;
     r0 = interp_call(CODE, (int)WORD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    printf("r0=%d mem=%u xlated=%d\n", r0, *(uint32_t *)(uintptr_t)WORD, interp_xlate_on());
+    printf("r0=%d mem=%u xlated=%d\n", r0, *(uint32_t *)guest_addr(WORD), interp_xlate_on());
     return 0;
 }

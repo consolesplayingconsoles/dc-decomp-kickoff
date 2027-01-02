@@ -54,8 +54,8 @@ void pvr_start_render(void) {}
 void pvr_vram_write(uint32_t addr, const void *src, uint32_t bytes, int path32) { (void)addr; (void)src; (void)bytes; (void)path32; }
 
 #define READY 0xA080005Cu
-#define SQ(a) ((volatile uint32_t *)(uintptr_t)(a))
-#define DST(a) ((volatile uint32_t *)(uintptr_t)(0x8C000000u | ((a) & 0x00FFFFE0u)))
+#define SQ(a) ((volatile uint32_t *)guest_addr(a))
+#define DST(a) ((volatile uint32_t *)guest_addr(0x8C000000u | ((a) & 0x00FFFFE0u)))
 
 static void store(uint32_t a, uint32_t first)            /* eight words first, first+1 ... at a store-queue address */
 {
@@ -76,8 +76,8 @@ static void store_queues(void)
     console_map(0xFF000038u, 8);
     REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;          /* both queues to RAM at 0x0C000000 */
     console_map(0xE0010000u, 0x4000);              /* the runtime maps the whole area: a flush marks the next page too */
-    console_map(0x8C010000u, 0x2000);
-    memset((void *)(uintptr_t)0xE0010000u, 0x55, 0x2000); /* what the memory held before: never sent but where stored */
+    console_map(0x8C010000u, 0x3000);  /* both store-queue tests share these pages */
+    memset((void *)guest_addr(0xE0010000u), 0x55, 0x2000); /* what the memory held before: never sent but where stored */
 
     store(0xE0010040u, 0x100);                           /* SQ0 */
     hw_sq_flush(0xE0010040u);
@@ -109,13 +109,12 @@ int hw_mmu_delete(int entry);
 static void store_queues_mmu(void)
 {
     console_map(0x8C004000u, 0x1000);
-    console_map(0x8C012000u, 0x1000);                       /* where QACR points for the window */
-    memset((void *)(uintptr_t)0x8C004000u, 0, 0x1000);
+    memset((void *)guest_addr(0x8C004000u), 0, 0x1000);
     REG(0xFF000038u) = REG(0xFF00003Cu) = 0x0C;
     int e = hw_mmu_add(0x0C004000u, 0xE0012000u, 2);       /* a 4 KB window: virtual 0xE0012000 is RAM 0x0C004000 */
     store(0xE0012040u, 0x300);
     hw_sq_flush(0xE0012040u);
-    uint32_t *at = (uint32_t *)(uintptr_t)0x8C004040u;
+    uint32_t *at = (uint32_t *)guest_addr(0x8C004040u);
     CHECK(at[0] == 0x300 && at[7] == 0x307, "mapped: the block at the entry's physical address, got %08X", at[0]);
     CHECK(DST(0xE0012040u)[0] != 0x300, "mapped: and not where QACR points, got %08X", DST(0xE0012040u)[0]);
 
@@ -166,7 +165,7 @@ static void *driver(void *arg)          /* the sound driver: writes its ready wo
 {
     (void)arg;
     sleep_ms(200);
-    *(volatile uint32_t *)(uintptr_t)READY = 1;
+    *(volatile uint32_t *)guest_addr(READY) = 1;
     return 0;
 }
 
@@ -174,12 +173,12 @@ int main(void)
 {
     console_map(READY, 4);
 
-    *(volatile uint32_t *)(uintptr_t)READY = 1;
+    *(volatile uint32_t *)guest_addr(READY) = 1;
     double t0 = ms();
     uint32_t v = port_mmio_r32(0x0080005Cu);
     CHECK(v == 1 && ms() - t0 < 50, "ready: 1 at once, got %u after %.0f ms", v, ms() - t0);
 
-    *(volatile uint32_t *)(uintptr_t)READY = 0;
+    *(volatile uint32_t *)guest_addr(READY) = 0;
     sleep_ms(150);                                   /* a new wait: over 100 ms since the last read */
     pthread_t th;
     pthread_create(&th, 0, driver, 0);
@@ -190,7 +189,7 @@ int main(void)
     CHECK(v == 1, "waits: the read gives the driver's 1, got %u", v);
     CHECK(took > 150 && took < 1000, "waits: it took about the driver's 200 ms, took %.0f ms", took);
 
-    *(volatile uint32_t *)(uintptr_t)READY = 0;
+    *(volatile uint32_t *)guest_addr(READY) = 0;
     sleep_ms(150);
     t0 = ms();
     v = port_mmio_r32(0x0080005Cu);
