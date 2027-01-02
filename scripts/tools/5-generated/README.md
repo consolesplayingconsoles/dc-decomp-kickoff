@@ -148,6 +148,8 @@ Notes:
   value re-read from memory versus the one just stored (`if ((e->prev = p->prev) == 0)`).
 - A difference that no rewording moves is worth checking against another compiler version before
   more rewording; if two versions give the same bytes, it is the C.
+- Read the first divergence, name it and change one thing per compile; which SHC phase decides each kind of difference,
+  literal pools (constants against symbols) and the `-extra=a=` options: [getting a source file to match](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/matching-c.md#symptom-first-matching-loop).
 - Idioms that decide matches (details in the kickoff skill: [getting a source file to match](https://github.com/consolesplayingconsoles/dc-decomp-kickoff/blob/main/docs/matching-c.md)):
   `x ? 1 : 0` for a bit field set from a call (not `!= 0`); one-bit fields rather than `& mask`
   tests on a flags byte (no `extu.b`); a whole-word field (`unsigned int f : 32`) when the original

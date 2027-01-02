@@ -8,7 +8,7 @@ told once, in that step's own README beside the tools. What an agent does is in 
 | doc | what it explains |
 |---|---|
 | [equivalent-pipeline.md](equivalent-pipeline.md) | Equivalent C at scale: what the check compares, how good a pass is, the generator, the cases, the agentic decomp |
-| [matching-c.md](matching-c.md) | Getting a source file to match: units, flags, layout, idioms, the compare loop |
+| [matching-c.md](matching-c.md) | Getting a source file to match: units, flags, SHC's phases, literal pools, layout, idioms, the compare loop |
 | [sdk-signatures.md](sdk-signatures.md) | Naming library code by signature, masked comparison, position and listings |
 | [port-symbols.md](port-symbols.md) | Names from a later port that kept its symbols |
 
